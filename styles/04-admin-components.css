@@ -96,8 +96,118 @@
 .invite-rsvp-food strong {
   color: var(--ink);
 }
+/* Household RSVP and Invitation share the same popup chrome. */
+#adminApp :is(.rsvp-household-dialog, .invite-invitation-dialog) {
+  width: min(42rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+}
+.rsvp-popup-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.rsvp-popup-header :is(h2, p) { margin: 0; }
+.rsvp-popup-household { color: var(--muted); font-size: .78rem; }
+.rsvp-popup-close {
+  flex: none;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+  color: var(--action-text);
+  line-height: 1.15;
+}
+.rsvp-popup-close:hover { background: var(--light); }
+.rsvp-popup-content { padding: 12px 16px 16px; }
+.rsvp-popup-content .invite-rsvp-body { padding: 0; }
+.rsvp-popup-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rsvp-popup-toolbar .invite-rsvp-state { margin-inline-start: 0; }
+.rsvp-popup-content .invite-household-submenus { padding: 0; }
+.rsvp-history { margin-block: 4px 0; }
+.rsvp-history-entries { border-top: 1px solid var(--line); }
+.rsvp-history-entry + .rsvp-history-entry { border-top: 1px solid var(--line); }
+.rsvp-history-entry-summary {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  grid-template-areas: "marker time actor" "marker heading heading";
+  align-items: center;
+  gap: 2px 8px;
+  padding: 7px 10px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.rsvp-history-entry-summary::-webkit-details-marker { display: none; }
+summary.rsvp-history-entry-summary::before {
+  content: "";
+  grid-area: marker;
+  width: 6px;
+  height: 6px;
+  border: solid var(--action-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.rsvp-history-entry[open] > summary::before { transform: rotate(45deg); }
+.rsvp-history-time { grid-area: time; }
+.rsvp-history-actor { grid-area: actor; text-align: end; }
+.rsvp-history-heading {
+  grid-area: heading;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  color: var(--ink);
+}
+.rsvp-history-time, .rsvp-history-context, .rsvp-history-actor {
+  color: var(--muted);
+  font-size: .75rem;
+}
+.rsvp-history-time { font-variant-numeric: tabular-nums; }
+.rsvp-history-details {
+  margin: 0 9px 8px;
+  padding: 6px 9px;
+  background: var(--light);
+  border-radius: 7px;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.rsvp-history-details :is(p, ul) { margin-block: 0; }
+.rsvp-history-details ul { padding-inline-start: 1.1em; }
+.rsvp-history-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 9px; }
+.rsvp-history-actions:empty { display: none; }
+.rsvp-history-status { margin: 0; }
+.rsvp-history-status:empty { display: none; }
+.rsvp-history-actions:has(> .rsvp-history-status:empty + [hidden]) { display: none; }
+@media (max-width: 520px) {
+  .rsvp-popup-header, .rsvp-popup-content { padding-inline: 10px; }
+}
+@media (max-width: 380px) {
+  .rsvp-history-entry-summary {
+    grid-template-columns: 8px minmax(0, 1fr);
+    grid-template-areas: "marker time" "marker actor" "marker heading";
+  }
+  .rsvp-history-actor { text-align: start; }
+}
+@media (pointer: coarse) {
+  .rsvp-popup-close { min-width: 44px; min-height: 44px; }
+}
 #adminApp .rsvp-admin-dialog {
   width: min(30rem, calc(100vw - 24px));
+}
+#adminApp .rsvp-admin-dialog.rsvp-household-dialog {
+  width: min(42rem, calc(100vw - 24px));
 }
 #adminApp :is(.rsvp-admin-dialog.rsvp-dialog-with-fields, .rsvp-guest-dialog) {
   width: min(42rem, calc(100vw - 24px));

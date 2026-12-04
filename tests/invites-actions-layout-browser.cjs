@@ -4,6 +4,7 @@ const fs = require("node:fs"), path = require("node:path");
 const { chromium } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { refreshFixture, toggleFixtureTheme, setFixtureInviteRows, ensureInviteSelection } = require("./helpers/admin-toolbar.cjs");
+const { householdPopup, expandInvitedHousehold, openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("invites-actions-layout");
 const seed = `
  fixtures.event_settings[0].food_enabled=true;
@@ -38,97 +39,100 @@ async function assertRightmostSelection(page) {
  assert.equal(aligned,true,'selection labels align to the far right of every row');
 }
 
-async function tabletInlineActions(page) {
- const host = page.locator('#inviteRows');
- const household = host.locator('.invite-household').first();
- const row = household.locator(':scope > summary');
- const inline = row.locator('.invite-preview,.invite-edit-household');
- const expanded = household.locator('.invite-expanded-actions .invite-preview,.invite-expanded-actions .invite-edit-household');
- const select = page.locator('#inviteSelectionToggle');
- const configure = async (showInlineActions, showActions, rows) => {
-  await page.evaluate(profile => { window.__fixtureInviteProfiles = { tablet: profile }; }, { showInlineActions, showActions });
-  await setFixtureInviteRows(page, rows);
- };
- await configure(false, true, 2);
- assert.equal(await inline.count(), 0, 'the saved Tablet setting can turn off two-row inline actions');
- assert.equal(await expanded.count(), 2, 'a saved Expanded household setting remains active');
- await configure(true, true, 2);
- assert.equal(await inline.count(), 2);
- assert.equal(await expanded.count(), 2);
- assert.equal(await inline.first().getAttribute('href'), await expanded.first().getAttribute('href'));
- await assertRightmostSelection(page);
- await select.press('Enter');
- assert.equal(await host.locator('[data-bulk-select], .invite-overview-heading > .invite-overview-select').count(), 0);
- await select.press('Enter');
- await assertRightmostSelection(page);
- const fits = await host.locator('.invite-household > summary').evaluateAll(rows => rows.every(row => {
-  const controls = row.querySelector('.invite-overview-select');
-  const actions = [...controls.querySelectorAll('.admin-row-icon')].map(node => node.getBoundingClientRect());
-  const checkbox = controls.querySelector('.bulk-invite-select').getBoundingClientRect();
-  const cells = [...row.children];
-  return actions.length === 2 && actions.every(action => action.width >= 43.5 && action.height >= 43.5) &&
-   actions[0].right <= actions[1].left && actions[1].right <= checkbox.left &&
-   cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth + 1;
- }));
- assert.equal(fits, true, 'Tablet action targets, selection and the two-row field text fit together');
+const compactActionSelector = [
+ '[data-household-popup-menu]',
+ '.invite-popup-menu',
+ '.invite-preview',
+ '.invite-edit-household',
+ '[data-invitation-popup-trigger]',
+ '[data-rsvp-popup-trigger]',
+].join(',');
 
- const edit = row.locator('.invite-edit-household');
- await edit.press('Enter');
- const dialog = page.locator('dialog.household-details-dialog[open]');
- await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
- await dialog.waitFor({ state: 'hidden' });
- await edit.and(page.locator(':focus')).waitFor();
-
- await configure(true, false, 2);
- assert.equal(await inline.count(), 2);
- assert.equal(await expanded.count(), 0, 'inline actions respect the independent expanded preference');
- await page.evaluate(() => { fixtures.event_settings[0].is_published = true; });
- await refresh(page);
- assert.equal(await row.locator('.invite-preview').count(), 1);
- assert.equal(await row.locator('.invite-edit-household').count(), 0);
- await assertRightmostSelection(page);
- await page.evaluate(() => { fixtures.event_settings[0].is_published = false; });
- await refresh(page);
- await configure(true, true, 1);
- assert.equal(await inline.count(), 0, 'the Tablet preference applies only while 2 Row is active');
- assert.equal(await expanded.count(), 2);
- await configure(false, true, 1);
+function householdActionLabels(actions) {
+ return actions.locator('[data-expanded-popup-action]').allTextContents();
 }
 
-async function geometry(page, published = false) {
- const rows = page.locator('#inviteRows'), household = rows.locator('.invite-household').first();
+async function expandedHouseholdGeometry(page, initialRows) {
+ const host = page.locator('#inviteRows');
+ const household = host.locator('[data-invite-household="22222222-2222-4222-8222-222222222222"]');
  const row = household.locator(':scope > summary');
- const desktop = await rows.getAttribute('data-screen') === 'desktop';
- assert.equal(await row.locator('.invite-create,.invite-share,.invite-row-actions').count(),0);
- assert.equal(await page.locator('.invite-overview-heading').getByText('Actions',{exact:true}).count(),0);
- const selection = row.locator('.invite-overview-select');
- const open = await household.evaluate(node => node.open);
- if (!desktop) {
-  assert.equal(await selection.locator('.invite-preview,.invite-edit-household').count(),0);
-  if (!open) await household.evaluate(node => { node.open = true; });
+ const expandedActions = household.locator('.invite-expanded-popup-actions');
+ for (const rows of [1,2]) {
+  await setFixtureInviteRows(page, rows);
+  assert.equal(await host.getAttribute('data-rows'), String(rows));
+  assert.equal(await row.locator(compactActionSelector).count(), 0, 'compact rows contain no household action shortcuts');
+  assert.equal(await expandedActions.isVisible(), false, 'household actions are hidden while the row is collapsed');
+  await expandInvitedHousehold(household);
+  assert.deepEqual(await householdActionLabels(expandedActions), ['Household','Invitation','RSVP','Preview']);
+  const chips = expandedActions.locator('.invite-copy-pill');
+  assert.equal(await chips.count(), 4, 'expanded actions use the rounded Invites chips');
+  const placement = await expandedActions.evaluate(group => {
+   const buttons = [...group.querySelectorAll('[data-expanded-popup-action]')];
+   const groupBox = group.getBoundingClientRect();
+   const boxes = buttons.map(control => control.getBoundingClientRect());
+   return {
+    leftAligned: boxes[0].left <= groupBox.left + 2,
+    separate: boxes.every((box,i) => !i || boxes[i-1].right <= box.left + 1 || boxes[i-1].bottom <= box.top + 1),
+    within: boxes.every(box => box.left >= groupBox.left - 1 && box.right <= groupBox.right + 1),
+   };
+  });
+  assert.deepEqual(placement, {leftAligned:true,separate:true,within:true}, 'expanded actions start at the left and fit their group');
+  for (const panel of ['invitation','rsvp']) {
+   const direct = expandedActions.locator(`[data-${panel}-popup-trigger]`);
+   const popup = await openHouseholdPopup(page, household, panel);
+   await closeHouseholdPopup(popup);
+   await direct.and(page.locator(':focus')).waitFor();
+   assert.equal(await household.evaluate(node=>node.open),true,'popup actions keep the household expanded');
+  }
+  await row.locator('.invite-compact-name').click();
+  await expandedActions.waitFor({state:'hidden'});
+  await ensureInviteSelection(page);
+  await assertRightmostSelection(page);
+  await page.locator('#inviteSelectionToggle').click();
  }
- const actions = desktop ? selection : household.locator('.invite-expanded-actions');
- assert.equal(await actions.locator('.invite-preview + .invite-edit-household').count(),published?0:1);
- assert.equal(await actions.locator('.invite-preview').count(),1);
- assert.equal(await actions.locator((published ? '.invite-preview' : '.invite-edit-household') + ' + .bulk-invite-select').count(),desktop?1:0);
- const result = await actions.evaluate((node, desktop) => {
-  const line=node.getBoundingClientRect();
-  const controls=[...node.querySelectorAll('.invite-preview,.invite-edit-household')];
-  const boxes=controls.map(control=>control.getBoundingClientRect());
-  const checkbox=node.querySelector('[data-bulk-select]')?.getBoundingClientRect();
-  const touch=!desktop||matchMedia('(pointer: coarse)').matches;
-  return {
-   touch:!touch||boxes.every(box=>box.width>=43.5&&box.height>=43.5),
-   sameSize:boxes.every(box=>box.width===boxes[0].width&&box.height===boxes[0].height),
-   contained:boxes.every(box=>box.left>=line.left-1&&box.right<=line.right+1),
-   round:controls.every(control=>getComputedStyle(control).borderRadius==='50%'),
-   aligned:boxes.every(box=>Math.abs((box.top+box.bottom)-(boxes[0].top+boxes[0].bottom))<=2 &&
-    (!checkbox || box.right < checkbox.left && Math.abs((box.top+box.bottom)-(checkbox.top+checkbox.bottom))<=2)),
-   pageFits:document.documentElement.scrollWidth<=innerWidth+1,
-  };
- }, desktop);
- if (!desktop && !open) await household.evaluate(node => { node.open = false; });
- assert.deepEqual(result,{touch:true,sameSize:true,contained:true,round:true,aligned:true,pageFits:true},'round controls fit in their action area and retain their touch targets');
+ await setFixtureInviteRows(page, initialRows);
+}
+
+async function expandedHouseholdPermissions(page) {
+ const household = page.locator('#inviteRows .invite-household').first();
+ const actions = await expandInvitedHousehold(household);
+ const edit = actions.locator('[data-expanded-popup-action="household"]');
+ const preview = actions.locator('[data-expanded-popup-action="preview"]');
+ await edit.press('Enter');
+ const dialog = page.locator('dialog.household-details-dialog[open]');
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await dialog.waitFor({state:'hidden'});
+ await edit.and(page.locator(':focus')).waitFor();
+ assert.equal(await preview.getAttribute('target'), '_blank');
+ const previewUrl = await household.evaluate(row=>window.RSVP.guestPreviewURL(row.dataset.inviteHousehold));
+ assert.equal(await preview.getAttribute('href'), previewUrl);
+
+ const permissions = await page.evaluate(()=>structuredClone(window.__accessPermissions));
+ await page.evaluate(original=>{
+  window.__accessPermissions = {...original,preset:'custom',sections:{...original.sections,households:'view'}};
+ }, permissions);
+ await refresh(page);
+ await expandInvitedHousehold(household);
+ assert.deepEqual(await householdActionLabels(actions), ['Invitation','RSVP','Preview'], 'Household requires edit access');
+
+ await page.evaluate(original=>{
+  window.__accessPermissions = {...original,preset:'custom',sections:{...original.sections,venues:'none'}};
+ }, permissions);
+ await refresh(page);
+ await expandInvitedHousehold(household);
+ assert.deepEqual(await householdActionLabels(actions), ['Household','Invitation','RSVP'], 'Preview requires view access to its guest page data');
+
+ await page.evaluate(original=>{ window.__accessPermissions = original; }, permissions);
+ await refresh(page);
+ if (await household.evaluate(row=>row.open)) await household.locator(':scope > summary .invite-compact-name').click();
+}
+
+async function geometry(page) {
+ const rows = page.locator('#inviteRows'), row = rows.locator('.invite-household > summary');
+ assert.equal(await row.locator(compactActionSelector).count(), 0, 'the compact list has no household action shortcuts');
+ assert.equal(await row.locator('.invite-create,.invite-share,.invite-row-actions').count(), 0);
+ assert.equal(await page.locator('.invite-overview-heading').getByText('Actions',{exact:true}).count(), 0);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), true, 'the compact list fits the viewport');
  await assertRightmostSelection(page);
 }
 
@@ -458,8 +462,9 @@ async function mergedInvitesGeometry(page) {
    const initialRows=screen==='phone'?1:2;
    const rows=page.locator('#inviteRows'), first=rows.locator('.invite-household').first();
    assert.equal(await rows.getAttribute('data-rows'),String(initialRows),'a fresh account uses the starting row count for its screen');
-   assert.equal(await first.locator(':scope > summary .invite-preview').count(),screen==='phone'?0:1,'fresh Tablet and Desktop profiles show preview in the list');
-   assert.equal(await first.locator('.invite-expanded-actions').count(),0,'fresh profiles keep expanded action buttons off');
+   assert.equal(await first.locator(':scope > summary').locator(compactActionSelector).count(),0,'fresh profiles leave actions out of compact rows');
+   assert.equal(await first.locator('.invite-expanded-popup-actions').isVisible(),false);
+   if([320,820,1366].includes(width))await expandedHouseholdGeometry(page,initialRows);
    if(width===1024){
     const fields=page.locator('#inviteShownFieldsHost .invite-shown-fields');
     await fields.locator('summary').click();
@@ -475,12 +480,11 @@ async function mergedInvitesGeometry(page) {
     await page.waitForFunction(defaultRows=>document.querySelector('#inviteRows').dataset.screen==='desktop'&&
      document.querySelector('#inviteRows').dataset.rows===String(defaultRows),initialRows);
    }
-   // The remaining layout checks exercise an account with optional actions and Recipient enabled.
+   // The remaining layout checks exercise an account with Recipient enabled.
    await page.evaluate(()=>{
     const shownFields=['recipient','serviceInfo','delivery','reply','food'];
     window.__fixtureInviteProfiles={
-     phone:{showActions:true},
-     tablet:{showActions:true,showInlineActions:false,shownFields},
+     tablet:{shownFields},
      desktop:{shownFields},
     };
    });
@@ -572,31 +576,36 @@ async function mergedInvitesGeometry(page) {
    assert.match(await page.locator('#inviteRows .invite-overview-reply').allTextContents().then(text=>text.join(' ')),/F: Y/,'a saved answer still appears with RSVP after food choices open');
    await toggleField('food',false);await geometry(page);await toggleField('food',true);await geometry(page);
    }
-   if(screen==='tablet')await tabletInlineActions(page);
+   if(width===820)await expandedHouseholdPermissions(page);
    await page.evaluate(()=>{
     fixtures.event_settings[0].is_published=true;
     const h=fixtures.households.find(h=>h.id===h2);
     h.visit_count=2;
     fixtures.invitation_send_queue=[{id:'action-layout-draft',household_id:h.id,channel:'manual',status:'draft',revision:1,created_at:'2026-11-16T12:00:00Z',updated_at:'2026-11-16T12:00:00Z',invitation_code_snapshot:h.invite_code,recipient_snapshot:{contact_name:'Example',contact_type:'manual',contact_value:'Example'},message_body:'Synthetic invitation '+window.RSVP.invitationURL(h.invite_code)}];
    });
-   await refresh(page);await geometry(page,true);
+   await refresh(page);await geometry(page);
    const review=page.locator('#inviteRows .invite-review-action');
    assert.equal(await review.innerText(),'Seen (2)','Seen updates the draft label');
    assert.match(await review.getAttribute('aria-label'),/^Review · /,'the visited draft still announces the Review action');
    const draft=review.locator('xpath=ancestor::details[@data-invite-household]');
    assert.equal(await draft.locator(':scope > summary [data-invite-copy="invitation"], :scope > summary [data-invite-copy="message"]').count(),0);
    await review.press('Enter');
-   const current=draft.locator('[data-invite-delivery-submenu="drafts"] [data-delivery-id="action-layout-draft"]');
+   const invitationPopup=householdPopup(page,'invitation');
+   const current=invitationPopup.locator('[data-invite-delivery-submenu="drafts"] [data-delivery-id="action-layout-draft"]');
    assert.ok(await current.locator(':scope > .delivery-message').isVisible());
    const ready=current.locator('[data-mark-delivery-ready]');
    assert.equal(await ready.evaluate(node=>node===document.activeElement),true,'Review opens the current draft and focuses Make invitation(s)');
    assert.equal(await current.getByRole('button',{name:'Copy message',exact:true}).count(),0);
    assert.equal(await draft.locator(':scope > summary [data-bulk-select]').isChecked(),false,'opening Review does not select the household');
+   await closeHouseholdPopup(invitationPopup);
+   assert.equal(await review.evaluate(node=>node===document.activeElement),true,'closing Review restores focus to the draft shortcut');
 
-   const row=page.locator('#inviteRows .invite-household').first();
-   assert.equal(await row.locator('.invite-preview').count(),1,'published invitations retain the preview eye');
-   assert.equal(await row.locator('.invite-edit-household').count(),0,'the pencil is reserved for unpublished planning');
-   assert.equal(await row.locator('.invite-share,.invite-create').count(),0);
+   const household=page.locator('#inviteRows .invite-household').first();
+   const publishedActions=await expandInvitedHousehold(household);
+   assert.deepEqual(await householdActionLabels(publishedActions),['Invitation','RSVP','Preview'],
+    'published rows offer Preview while Household editing is reserved for planning');
+   await household.locator(':scope > summary .invite-compact-name').click();
+   assert.equal(await household.locator('.invite-share,.invite-create').count(),0);
    if(process.env.RSVP_INVITE_PREVIEW_DIR&&[390,820,1366].includes(width)){
     await page.evaluate(()=>{
      const base=fixtures.households.find(h=>h.id===h2);
@@ -672,6 +681,6 @@ async function mergedInvitesGeometry(page) {
    assert.deepEqual(errors,[]);
    await page.close();
   }
-  console.log('PASS Invites Overview, toolbar and Review: screen profiles, View and Search disclosure, selection mode, Overview cards, draft keyboard focus, publication gates, and no overflow.');
+  console.log('PASS Invites Overview, toolbar and Review: screen profiles, View and Search disclosure, selection mode, Overview cards, expanded household actions, draft keyboard focus, publication gates, and no overflow.');
  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));cleanup();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

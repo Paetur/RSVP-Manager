@@ -3,8 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 (async()=>{
  const source=fs.readFileSync('js/core.js','utf8'),storage=new Map(),created=[];
  storage.set('rsvp-manager-setup-preview-v1',JSON.stringify({supabaseUrl:'https://old.invalid',supabaseKey:'sb_publishable_old'}));
- function browser(base,page='setup.html'){
-  const root=new URL(base),context={URL,URLSearchParams,Intl,Date,atob,window:{location:{href:new URL(page,root).href,origin:root.origin},RSVP_CONFIG:{},supabase:{createClient:(...args)=>{created.push(args);return {};}}},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},document:{querySelector:()=>({src:new URL('js/core.js',root).href})}};
+ function browser(base,page='setup.html',config={},managerLink={hidden:true}){
+  const root=new URL(base),context={URL,URLSearchParams,Intl,Date,atob,window:{location:new URL(page,root),RSVP_CONFIG:config,supabase:{createClient:(...args)=>{created.push(args);return {};}}},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},document:{querySelector:()=>({src:new URL('js/core.js',root).href}),querySelectorAll:()=>[managerLink]}};
   vm.runInNewContext(source,context);return context.window.RSVP;
  }
  const root=browser('https://site.example.invalid/'),marriage=browser('https://site.example.invalid/marriage/'),other=browser('https://site.example.invalid/other/');
@@ -12,6 +12,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
  marriage.savePreview('https://marriage-api.invalid','sb_publishable_marriage');root.savePreview('https://root-api.invalid','sb_publishable_root');
  assert.equal(other.getClient(),null);assert.equal(marriage.config().supabaseUrl,'https://marriage-api.invalid');
  const admin=browser('https://site.example.invalid/marriage/','admin/');assert.equal(admin.config().supabaseUrl,'https://marriage-api.invalid');
+ const manager={pagesManagementUrl:'https://manager.example.invalid/'},secureLink={hidden:true},insecureLink={hidden:true};
+ assert.equal(browser('https://site.example.invalid/marriage/','admin/',manager,secureLink).pagesManagementOrigin(),'https://manager.example.invalid');
+ assert.equal(secureLink.hidden,false);
+ assert.equal(browser('http://site.example.invalid/marriage/','admin/',manager,insecureLink).pagesManagementOrigin(),'');
+ assert.equal(insecureLink.hidden,true);
  marriage.getClient();admin.getClient();root.getClient();assert.equal(created[0][2].auth.storageKey,created[1][2].auth.storageKey);assert.notEqual(created[0][2].auth.storageKey,created[2][2].auth.storageKey);
  assert.equal(marriage.invitationURL('ABCDEFGH'),'https://site.example.invalid/marriage/?=ABCDEFGH');assert.equal(admin.guestPreviewURL('sample',true),'https://site.example.invalid/marriage/admin/#guest-preview=sample');assert.equal(admin.guestPreviewURL(),'https://site.example.invalid/marriage/#guest-preview=landing');
  const {siteOrigin,siteURL}=await import('../supabase/functions/_shared/site-origin.mjs');const origin=siteOrigin('https://site.example.invalid');

@@ -2,6 +2,7 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
+const { openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { server, mock, extra } = createFoodHarness("invitation-share");
 async function openHouseholdDelivery(page, household) {
   await page.locator('[data-tab="households"]').click();
@@ -77,12 +78,13 @@ async function openHouseholdDelivery(page, household) {
       await page.locator("[data-tab=invites]").click();
       const household = await page.evaluate(() => window.__shareHousehold);
       const row = page.locator(`#inviteRows [data-invite-household="${household}"]`);
-      await row.locator(":scope > summary .invite-compact-name").click();
-      const logs = row.locator('[data-invite-delivery-submenu="logs"]');
+      const popup = await openHouseholdPopup(page, row, "invitation");
+      const logs = popup.locator('[data-invite-delivery-submenu="logs"]');
       await logs.locator(":scope > summary").click();
       assert.equal(await logs.getByRole("button", { name: "Share invitation", exact: true }).count(), 0);
-      assert.equal(await row.locator('[data-invite-delivery-submenu="current"]')
+      assert.equal(await popup.locator('[data-invite-delivery-submenu="current"]')
         .getByRole("button", { name: "Share invitation", exact: true }).count(), 0);
+      await closeHouseholdPopup(popup);
       const delivery = await openHouseholdDelivery(page, household);
       const ready = delivery.locator("[data-delivery-id=share-ready]"),
         trigger = ready.getByRole("button", {

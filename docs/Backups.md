@@ -4,6 +4,16 @@ Application backups are private downloads and may contain names, contacts, invit
 
 Open **Settings → Database**. **Backup** contains the export options, **Restore** imports a backup file, and **Wipe** contains **Wipe all**. Switching tabs or resizing preserves your selections and file options. Validation and confirmation are required before restoring.
 
+## Check the database connection
+
+Open **Settings → Database → Connection** to see the configuration source and the active Supabase project URL. Click the URL or masked public browser key to copy it.
+
+Open **Manage Backend Profiles** to test the connection or download its public `config.js`. On VM installations with backend profile management enabled, Full administrators can edit the deployed profile or add more profiles. **Test connection** checks the URL and key entered in the editor, and **Download config.js** exports those values. **Save profile** stores the profile for future use. The website connects using its deployed configuration.
+
+On GitHub Pages with hosted backend management enabled, **Manage Backend Profiles** opens the deployment controls. You can also reach them from the administrator sign-in page and the setup wizard, including while the event database is offline. Sign in with GitHub, choose a saved profile, and test the connection. The test checks the RSVP schema, Auth and both RSVP Edge Functions from the hosted site. Choose **Deploy to GitHub Pages** and confirm. Follow the deployment link to see when it finishes. Open Admin in a new tab and verify sign-in on the target. **Restore previous connection** starts another deployment with the previous configuration.
+
+For GitHub Pages without the management service, use the **Deploy RSVP** workflow or the existing two Actions variables. For direct static hosting, install the downloaded file as `js/config.js`. Use the setup wizard to prepare a new database and its first RSVP administrator. [Installation and GitHub Pages setup](../INSTALL.md#configure-jsconfigjs-with-github-actions)
+
 ## Full and Partial modes
 
 Choose **Full** or **Partial** when you export a backup. When you open a restore file, the app detects its type, shows the sections available for that destination, and disables incompatible destinations. Choose one **Restore destination** using the checkmarks.

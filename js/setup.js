@@ -55,14 +55,9 @@
         : "interface.messages.setup_site_secrets",
       { origin: R.siteRoot.origin, siteUrl: R.siteRoot.href },
     );
-    for (const id of ["setupDeploymentGuide"]) {
-      $(id).href = isLocal ? "docs/LocalSetup.html" : "docs/StudioSetup.html";
-      $(id).textContent = T(
-        isLocal
-          ? "Local Supabase setup guide"
-          : "Edge Function deployment guide",
-      );
-    }
+    const guide = R.connectionGuide(isLocal ? "local" : "cloud");
+    $("setupDeploymentGuide").href = guide.path;
+    $("setupDeploymentGuide").textContent = T(guide.title);
     document
       .querySelectorAll("[data-setup-local]")
       .forEach((el) => el.classList.toggle("hidden", !isLocal));

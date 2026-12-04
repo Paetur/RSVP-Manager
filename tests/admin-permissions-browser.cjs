@@ -20,10 +20,42 @@ client.rpc=async(name,args)=>{
   }
   return readyRpc(name,args);
 };`;
+const connectionProbe = `
+const connectionRpc=client.rpc;
+window.__connectionRequests=[];
+window.RSVP_CONFIG=location.search==='?browser-only' ? {} : {...window.RSVP_CONFIG, serverOnly:'synthetic-unrelated-value'};
+client.rpc=(name,args)=>{
+  if(name!=='get_setup_status') return connectionRpc(name,args);
+  return {abortSignal(signal) {
+    window.__connectionRequests.push({name, hasAbortSignal: signal instanceof AbortSignal});
+    return new Promise(resolve=>{
+      window.__finishConnectionProbe=result=>{
+        delete window.__finishConnectionProbe;
+        resolve(result);
+      };
+    });
+  }};
+};`;
+async function readConnectionDownload(page, button) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  assert.equal(download.suggestedFilename(), 'config.js');
+  const source = fs.readFileSync(await download.path(), 'utf8');
+  const assignment = source.match(/window\.RSVP_CONFIG = Object\.freeze\((\{[\s\S]*\})\);\s*$/);
+  assert.ok(assignment, 'uses the existing static browser configuration format');
+  assert.equal(source.includes('synthetic-unrelated-value'), false);
+  assert.equal(source.includes('synthetic-session-token'), false);
+  return JSON.parse(assignment[1]);
+}
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await (process.env.RSVP_TEST_BROWSER==='chromium'?chromium:webkit).launch();try{const page=await browser.newPage({viewport:{width:1100,height:1050},hasTouch:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
 await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
-await page.addInitScript(()=>localStorage.setItem('rsvp-interface-language','en'));
-await page.route('**/supabase.min.js',r=>r.fulfill({contentType:'text/javascript',body:mock+'\n'+extra+'\n'+eventLoadGate}));
+await page.addInitScript(() => {
+  localStorage.setItem('rsvp-interface-language', 'en');
+  localStorage.setItem('rsvp-manager-setup:' + location.origin + '/', JSON.stringify({
+    supabaseUrl: 'https://browser-preview.invalid',
+    supabaseKey: 'sb_publishable_preview',
+  }));
+});
+await page.route('**/supabase.min.js',r=>r.fulfill({contentType:'text/javascript',body:mock+'\n'+extra+'\n'+eventLoadGate+'\n'+connectionProbe}));
 await page.goto('http://127.0.0.1:'+server.address().port+'/admin/');
 await page.waitForFunction(()=>typeof window.__finishEventLoad==='function');
 assert.equal(await page.locator('#adminApp').isVisible(),false,'event boxes wait for the first successful load');
@@ -55,6 +87,43 @@ assert.match(await sessionRows.first().innerText(),/Session refreshed/);
 assert.match(await sessionRows.nth(1).innerText(),/Browser session/);
 assert.doesNotMatch(await sessionRows.nth(1).innerText(),/Session refreshed|Last activity/);
 assert.equal(await page.getByRole('button',{name:'Suspend access',exact:true}).last().isVisible(),true);
+await page.locator('[data-settings-tab=backups]').click();
+const connectionTab = page.locator('#databaseTabConnection');
+const connection = page.locator('#databaseConnectionPanel');
+const manageProfiles = connection.locator('#databaseManageProfiles');
+const profileForm = connection.locator('#databaseBackendForm');
+assert.equal(await page.locator('#databaseTabBackup').getAttribute('aria-selected'), 'true');
+assert.equal(await connection.isHidden(), true);
+await connectionTab.click();
+await connection.locator('#databaseConnectionUrl').filter({ hasText: /^https:\/\/synthetic\.invalid$/ }).waitFor();
+assert.equal(await connection.locator('#databaseConnectionSource').innerText(), 'Deployed configuration');
+assert.equal(await connection.getByText('https://browser-preview.invalid').count(), 0);
+assert.deepEqual(await page.evaluate(() => window.__connectionRequests), [], 'opening the tab makes no connection probe');
+assert.equal(await profileForm.isHidden(), true);
+await manageProfiles.click();
+assert.equal(await profileForm.locator('[name="profileUrl"]').isEditable(), false, 'a static install shows the deployed profile read-only');
+assert.equal(await connection.locator('#databaseAddBackend').isVisible(), false, 'adding a backend needs the profile service');
+assert.equal(await connection.locator('#databaseSaveBackend').isVisible(), false);
+const testConnection = connection.getByRole('button', { name: 'Test connection', exact: true });
+const connectionStatus = connection.locator('#databaseBackendStatus');
+await testConnection.click();
+await connectionStatus.getByText('Testing database connection…', { exact: true }).waitFor();
+assert.equal(await testConnection.isDisabled(), true);
+await page.evaluate(() => window.__finishConnectionProbe({ error: { message: 'Synthetic network details' } }));
+await connectionStatus.getByText('Could not verify the database connection. Try again.', { exact: true }).waitFor();
+assert.equal(await testConnection.isEnabled(), true, 'failed probe can be retried');
+await testConnection.click();
+await page.evaluate(() => window.__finishConnectionProbe({ data: { initialized: true } }));
+await connectionStatus.getByText('Database connection successful.', { exact: true }).waitFor();
+assert.deepEqual(await page.evaluate(() => window.__connectionRequests), [
+  { name: 'get_setup_status', hasAbortSignal: true },
+  { name: 'get_setup_status', hasAbortSignal: true },
+]);
+const downloadConfig = connection.getByRole('button', { name: 'Download config.js', exact: true });
+assert.deepEqual(await readConnectionDownload(page, downloadConfig), {
+  supabaseUrl: 'https://synthetic.invalid',
+  supabaseKey: 'sb_publishable_synthetic',
+});
 await page.evaluate(()=>{window.__accessPermissions.preset='custom';for(const k of Object.keys(window.__accessPermissions.sections))window.__accessPermissions.sections[k]='none';window.__accessPermissions.sections.food='view';window.__accessPermissions.sections.other='edit';for(const k of ['sendInvites','exportBackup','restoreBackup','revokeSessions'])window.__accessPermissions[k]=false;});await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);await page.locator('#mainSectionToggle').click();assert.equal(await page.locator('[data-tab=households]').isVisible(),false);assert.equal(await page.locator('#contentLanguagesToggle').isVisible(),false);assert.equal(await page.locator('[data-tab=overview]').count(),0);assert.equal(await page.locator('[data-tab=invites]').isVisible(),false,'Food access does not grant Invites access');assert.equal(await page.locator('[data-tab=food]').getAttribute('aria-selected'),'true','the first allowed work tab opens');await page.locator('[data-tab=food]').focus();await page.keyboard.press('ArrowRight');assert.equal(await page.locator('[data-tab=other]').getAttribute('aria-selected'),'true','keyboard skips permission-hidden work tabs');assert.equal(await page.locator('[data-tab=other]').evaluate(n=>n===document.activeElement),true);await page.locator('[data-tab=food]').click();assert.equal(await page.locator('#adminFoodList .edit-only:visible').count(),0);assert.equal(await page.locator('#statsGrid .stat-card').count(),1);assert.equal(await page.locator('#statsGrid').isVisible(),false,'merged Invites statistics stay behind Invites permission');
 await page.evaluate(()=>window.__accessPermissions.sections.food='none');await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);assert.equal(await page.locator('[data-panel=food]').isVisible(),false);assert.equal(await page.locator('[data-panel=other]').isVisible(),true,'permission loss falls back to an allowed work tab');
 await page.locator('#settingsToggle').click();assert.equal(await page.locator('[data-settings-tab=checklist]').isVisible(),true);assert.equal(await page.locator('[data-settings-tab=application]').isVisible(),false);assert.equal(await page.locator('[data-tab=events]').isVisible(),false);assert.equal(await page.locator('[data-settings-tab=administrators]').isVisible(),false);assert.equal(await page.locator('[data-settings-panel=checklist] #adminSessionsPanel').isVisible(),true);assert.equal(await page.locator('[data-settings-tab=backups]').isVisible(),false);
@@ -67,11 +136,16 @@ for(const power of ['exportBackup','restoreBackup']) {
   await page.locator('[data-settings-tab=backups]').click();
   const activeTab=power==='exportBackup'?'backup':'restore';
   const tabs=page.locator('#databaseTabs').getByRole('tab');
-  assert.equal(await tabs.count(),1,'the other Database tab and Wipe require their own permissions');
+  assert.equal(await tabs.count(),2,'only Connection and the separately permitted backup or restore tab are visible');
   assert.equal(await tabs.first().getAttribute('data-database-tab'),activeTab);
   assert.equal(await tabs.first().getAttribute('aria-selected'),'true');
   await tabs.first().press('ArrowRight');
-  assert.equal(await tabs.first().getAttribute('aria-selected'),'true','keyboard cycles only through permitted tabs');
+  assert.equal(await connectionTab.getAttribute('aria-selected'),'true','keyboard skips the restricted tabs');
+  if (await profileForm.isHidden()) await manageProfiles.click();
+  assert.equal(await profileForm.locator('[name="profileUrl"]').isEditable(), false, 'a backup or restore viewer can inspect the connection');
+  assert.equal(await connection.locator('#databaseSaveBackend').isVisible(), false);
+  await connectionTab.press('ArrowRight');
+  assert.equal(await tabs.first().getAttribute('aria-selected'),'true','keyboard wraps to the permitted backup or restore tab');
 }
 await page.evaluate(()=>window.__accessPermissions.exportBackup=true);
 await refreshFixture(page);
@@ -79,7 +153,7 @@ await page.waitForFunction(()=>!document.getElementById('refreshButton').disable
 const backupTab=page.locator('#databaseTabs [data-database-tab=backup]');
 const restoreTab=page.locator('#databaseTabs [data-database-tab=restore]');
 await backupTab.click();
-for(const [from,key,to] of [[backupTab,'End',restoreTab],[restoreTab,'ArrowRight',backupTab],[backupTab,'ArrowLeft',restoreTab],[restoreTab,'Home',backupTab]]) {
+for(const [from,key,to] of [[backupTab,'End',connectionTab],[connectionTab,'ArrowRight',backupTab],[backupTab,'ArrowLeft',connectionTab],[connectionTab,'ArrowLeft',restoreTab],[restoreTab,'Home',backupTab]]) {
   await from.focus();
   await page.keyboard.press(key);
   assert.equal(await to.getAttribute('aria-selected'),'true','keyboard activates the next available Database tab');
@@ -90,4 +164,26 @@ await page.evaluate(()=>{window.__accessPermissions.exportBackup=false;window.__
 await page.evaluate(()=>window.__accessPermissions.sections.settings='view');await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);await page.locator('#mainSectionToggle').click();await page.locator('[data-tab=events]').click();assert.equal(await page.locator('[data-panel=events]').isVisible(),true);assert.equal(await page.locator('[data-panel=events]').getAttribute('data-permission-edit'),'false');assert.equal(await page.locator('[data-panel=events] .settings-card-pencil:visible').count(),0);await page.locator('#settingsToggle').click();await page.locator('[data-settings-tab=application]').click();assert.equal(await page.locator('[data-settings-panel=application]').isVisible(),true);assert.equal(await page.locator('[data-settings-panel=application] .publication-card').isVisible(),true);assert.equal(await page.locator('[data-settings-panel=application] .publication-actions').isVisible(),false);assert.equal(await page.locator('#launchChecklist').isVisible(),false,'launch checklist remains Full-administrator only');
 await page.evaluate(()=>window.__accessPermissions.sections.settings='edit');await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);await page.locator('#mainSectionToggle').click();await page.locator('[data-tab=events]').click();assert.equal(await page.locator('[data-panel=events]').getAttribute('data-permission-edit'),'true');assert.equal(await page.locator('[data-panel=events] .settings-card-pencil:visible').count(),3);await page.locator('#settingsToggle').click();assert.equal(await page.locator('[data-settings-panel=application] .publication-actions').isVisible(),true,'publication retains Settings edit permission');
 await page.evaluate(()=>{window.__accessPermissions.sections.settings='none';window.__accessPermissions.sections.other='none';});await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);await page.locator('#mainSectionToggle').click();assert.equal(await page.locator('#settingsPage').isVisible(),true,'no allowed main tab falls back to personal settings');assert.equal(await page.locator('[data-settings-panel=checklist]').isVisible(),true);
-await page.setViewportSize({width:820,height:1180});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:path.join(out,'limited-access-ipad.png'),fullPage:true});await page.evaluate(()=>window.__revoked=true);await refreshFixture(page);await page.locator('#loginPanel:not(.hidden)').waitFor();assert.equal(await page.locator('#adminApp').isVisible(),false);assert.deepEqual(errors,[]);console.log('PASS real access UI: event load gate and retry, unchanged/draft/confirmed save, independent section and Database tab visibility, view-only editing controls, own sessions without administrator access, iPad layout and revoked-session login.');}finally{await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;server.close();});
+await page.setViewportSize({width:820,height:1180});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:path.join(out,'limited-access-ipad.png'),fullPage:true});await page.evaluate(()=>window.__revoked=true);await refreshFixture(page);await page.locator('#loginPanel:not(.hidden)').waitFor();assert.equal(await page.locator('#adminApp').isVisible(),false);
+
+await page.goto('http://127.0.0.1:' + server.address().port + '/admin/?browser-only');
+await page.waitForFunction(() => typeof window.__finishEventLoad === 'function');
+await page.evaluate(() => window.__finishEventLoad(true));
+await page.locator('#adminApp').waitFor();
+await page.locator('#settingsToggle').click();
+await page.locator('[data-settings-tab=backups]').click();
+await connectionTab.click();
+assert.equal(await connection.locator('#databaseConnectionSource').innerText(), 'Browser-only setup');
+await manageProfiles.click();
+await page.evaluate(() => localStorage.setItem('rsvp-manager-setup:' + location.origin + '/', JSON.stringify({
+  supabaseUrl: 'https://other-browser-preview.invalid',
+  supabaseKey: 'sb_publishable_other_preview',
+})));
+await refreshFixture(page);
+await page.waitForFunction(() => !document.getElementById('refreshButton').disabled);
+await connection.locator('#databaseConnectionUrl').filter({ hasText: /^https:\/\/browser-preview\.invalid$/ }).waitFor();
+assert.deepEqual(await readConnectionDownload(page, downloadConfig), {
+  supabaseUrl: 'https://browser-preview.invalid',
+  supabaseKey: 'sb_publishable_preview',
+}, 'export continues to use the active browser-only connection after setup storage changes');
+assert.deepEqual(errors,[]);console.log('PASS real access UI: event load gate and retry, scope and Database tab permissions, connection probe and public config download, browser-only config snapshot, view-only editing controls, own sessions, iPad layout and revoked-session login.');}finally{await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;server.close();});

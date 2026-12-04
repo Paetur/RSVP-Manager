@@ -1,5 +1,6 @@
 const {selectWorkTab}=require('./helpers/language-ui.cjs');
 const {ensureInviteSelection}=require('./helpers/admin-toolbar.cjs');
+const {openHouseholdPopup,closeHouseholdPopup}=require('./helpers/household-popups.cjs');
 // Geometry regression for native disclosures; uses only synthetic administration data.
 const {chromium,webkit}=require('playwright');
 const {mock}=require('./helpers/admin-fixture.cjs');
@@ -86,17 +87,17 @@ async function run(type){
   const whatsapp=await page.evaluate(()=>fixtures.invitation_send_queue.find(q=>q.household_id==='tree-b'&&q.status==='ready'));
   assert.equal(whatsapp.template_id,'template-0');assert.match(whatsapp.message_body,/^Dear Cousin http:/);
   async function openDelivery(id) {
-   const row=household(id);
-   if(!await row.evaluate(node=>node.open))await row.locator(':scope > summary .invite-compact-name').click();
-   await row.locator('.invite-household-invitation').evaluate(node=>node.open=true);
-   await row.locator('[data-invite-delivery-submenu="current"]').evaluate(node=>node.open=true);
-   const section=page.locator('#invite-delivery-'+id);await section.evaluate(node=>node.open=true);
+   const popup=await openHouseholdPopup(page,household(id),'invitation');
+   assert.equal(await popup.getAttribute('data-household-id'),id);
+   await popup.locator('[data-invite-delivery-submenu="current"]').evaluate(node=>node.open=true);
+   const section=popup.locator('[data-invite-delivery-submenu="logs"]');
+   await section.evaluate(node=>node.open=true);
    await section.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
-   return section;
+   return popup;
   }
-  const delivery=await openDelivery('template-email');
-  const currentEmail=household('template-email').locator('.current-invitation');
-  assert.equal(await delivery.locator('[data-delivery-id="'+email.id+'"]').count(),0);
+  const popup=await openDelivery('template-email');
+  const currentEmail=popup.locator('[data-invite-delivery-submenu="current"] .current-invitation');
+  assert.equal(await popup.locator('[data-invite-delivery-submenu="logs"] [data-delivery-id="'+email.id+'"]').count(),0);
   await currentEmail.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
   const draft=currentEmail.locator('[data-form-key="delivery:'+email.id+'"]');
   const channel=draft.getByLabel('Delivery channel');
@@ -105,11 +106,10 @@ async function run(type){
   await draftBody.fill('Hand-edited text');
   await channel.selectOption('sms');
   assert.equal(await draftBody.inputValue(),'Hand-edited text');
-  const whatsappRow=household('tree-b');
-  await whatsappRow.evaluate(node=>node.open=true);
-  await whatsappRow.locator('.invite-household-invitation').evaluate(node=>node.open=true);
-  await whatsappRow.locator('[data-invite-delivery-submenu="current"]').evaluate(node=>node.open=true);
-  const currentWhatsApp=whatsappRow.locator('.current-invitation');
+  await draft.getByRole('button',{name:'Cancel',exact:true}).click();
+  await closeHouseholdPopup(popup);
+  await openDelivery('tree-b');
+  const currentWhatsApp=popup.locator('[data-invite-delivery-submenu="current"] .current-invitation');
   await currentWhatsApp.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
   const whatsappEditor=currentWhatsApp.locator('[data-form-key="delivery:'+whatsapp.id+'"]');
   const customBody=whatsappEditor.getByLabel('Message text',{exact:true});
@@ -124,9 +124,11 @@ async function run(type){
   assert.equal(await whatsappEditor.getByText('Recipient: +12025550119',{exact:true}).isVisible(),true);
   assert.equal(await page.evaluate(id=>fixtures.invitation_send_queue.find(q=>q.id===id).message_body,whatsapp.id),whatsapp.message_body,
     'previewing a different contact does not change the saved greeting');
-  await whatsappRow.evaluate(node=>node.open=false);
-  const history=await openDelivery(householdId);
-  const current=household(householdId).locator('[data-invite-delivery-submenu="current"]');
+  await whatsappEditor.getByRole('button',{name:'Cancel',exact:true}).click();
+  await closeHouseholdPopup(popup);
+  await openDelivery(householdId);
+  const history=popup.locator('[data-invite-delivery-submenu="logs"]');
+  const current=popup.locator('[data-invite-delivery-submenu="current"]');
   const primary=current.locator("[data-primary-delivery]");
   assert.equal(await primary.getAttribute("data-delivery-id"), "device-current");
   await primary.locator(":scope > summary").click();
@@ -134,6 +136,7 @@ async function run(type){
   assert.equal(await current.locator(".invitation-send-form").count(),0,"the current preview has no sent confirmation form");
   assert.equal(await primary.getByRole("button",{name:"Change to Draft",exact:true}).isVisible(),true);
   assert.equal(await history.locator("button, a, form").count(),0,"historical deliveries have no edit or handoff controls");
+  await closeHouseholdPopup(popup);
   await selectWorkTab(page,'households');
   const profile=page.locator('#householdRows [data-tree-key="household:'+householdId+'"]');
   await profile.evaluate(node=>{for(const parent of [node,...Array.from(document.querySelectorAll('#householdRows details')).filter(parent=>parent.contains(node))])parent.open=true;});
@@ -160,8 +163,8 @@ async function run(type){
   const call=await page.evaluate(()=>window.__calls.findLast(c=>c.name==='admin_save_delivery'));
   assert.equal(call.args.p_id,null);assert.equal(call.args.p_values.status,'draft');
   assert.equal(await page.evaluate(()=>fixtures.invitation_send_queue.find(q=>q.id==='sent-original').status),'sent');
-  await page.locator('[data-invite-household="'+householdId+'"] > summary .invite-compact-name').click();
-  assert.equal(await page.locator('#invite-delivery-'+householdId).isVisible(),false);
+  await closeHouseholdPopup(popup);
+  assert.equal(await history.isVisible(),false);
   assert.ok(await page.locator('#inviteRows [data-invite-household]').count());
   assert.deepEqual(errors,[]);console.log(type.name()+': invitation templates and contact salutations, iPad compose links, stale-code blocking, explicit sending and separate reminder draft passed.');
  }finally{await browser.close();}

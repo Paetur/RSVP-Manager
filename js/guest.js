@@ -130,8 +130,29 @@
     return invitation?.household?.rsvp_state !== "locked" && !rsvpClosed() &&
       !!invitation?.invitations?.some((link) => link.requires_rsvp);
   }
-  function combinedResponseAvailable() {
-    return canReviewRsvp() && foodState != null && foodState.interest == null;
+  function rsvpInputName({ guest_id, session_id }) {
+    return "reply_" + guest_id + "_" + session_id;
+  }
+  function selectedRsvpAnswers() {
+    return new Map(Array.from(
+      $("rsvpRows").querySelectorAll("input[type=radio]:checked"),
+      (input) => [input.name, input.value],
+    ));
+  }
+  function allInvitationsDeclined() {
+    const links = invitation?.invitations;
+    if (!links?.length) return false;
+    const answers = canReviewRsvp() ? selectedRsvpAnswers() : null;
+    // An invitation without an RSVP question leaves attendance unknown.
+    return links.every((link) => link.requires_rsvp &&
+      (answers ? answers.get(rsvpInputName(link)) : link.response) === "declined");
+  }
+  function hasVisibleFoodCommitments() {
+    return !!(foodState?.confirmed || foodState?.claims?.length);
+  }
+  function combinedResponseAvailable(allDeclined = allInvitationsDeclined()) {
+    return canReviewRsvp() && foodState != null && foodState.interest == null &&
+      !(allDeclined && (foodState.has_commitments || hasVisibleFoodCommitments()));
   }
   function returningForFood() {
     return invitation?.household?.rsvp_state === "locked" &&
@@ -174,12 +195,15 @@
       focused.focus({ preventScroll: true });
   }
   function renderResponseActions() {
-    const combined = combinedResponseAvailable();
+    const allDeclined = allInvitationsDeclined();
+    const combined = combinedResponseAvailable(allDeclined);
     const checking = foodAccess !== "resolved";
     const reviewing = !!reviewResponses;
     const editing = canReviewRsvp() && !reviewing;
     const canProceed = editing && !checking;
-    const showFood = foodState != null && reviewFoodInterest === undefined;
+    const showFood = foodState != null && reviewFoodInterest === undefined &&
+      (!allDeclined || hasVisibleFoodCommitments());
+    const showFoodStep = showFood && !allDeclined;
     const returning = returningForFood();
     const reviewTitle = $("rsvpReviewTitle");
     reviewTitle.textContent = t(returning ? "interface.messages.your_rsvp" :
@@ -194,10 +218,10 @@
     $("rsvpNext").classList.toggle("hidden", !canProceed);
     $("rsvpNext").setAttribute(
       "aria-label",
-      t(showFood ? "interface.messages.go_to_food_coordination" : "interface.messages.go_to_response_actions"),
+      t(showFoodStep ? "interface.messages.go_to_food_coordination" : "interface.messages.go_to_response_actions"),
     );
-    $("rsvpNext").setAttribute("aria-controls", showFood ? "foodCard" : "rsvpCommentPanel");
-    $("foodNext").classList.toggle("hidden", !canProceed || !showFood);
+    $("rsvpNext").setAttribute("aria-controls", showFoodStep ? "foodCard" : "rsvpCommentPanel");
+    $("foodNext").classList.toggle("hidden", !canProceed || !showFoodStep);
     $("combinedResponseActions").classList.toggle(
       "hidden", reviewing || (!checking && (!editing || narrowResponseScreen.matches)),
     );
@@ -207,7 +231,7 @@
       ? t(foodAccess === "failed" ? "offline" : "interface.messages.loading_event_data")
       : "";
     $("foodCard").classList.toggle("hidden", !showFood);
-    if (!combined) R.showStatus("foodResponseValidation", "");
+    if (!combined || allDeclined) R.showStatus("foodResponseValidation", "");
     placeResponseButtons();
   }
   async function setLanguage(lang, save = false) {
@@ -253,12 +277,7 @@
     );
     $("confirmRsvp").textContent = t("Confirm RSVP");
     $("editRsvp").textContent = t("Back to edit");
-    const answers = new Map(
-      Array.from(
-        $("rsvpRows").querySelectorAll("input[type=radio]:checked"),
-        (input) => [input.name, input.value],
-      ),
-    );
+    const answers = selectedRsvpAnswers();
     renderEvent();
     if (invitation) renderInvitation(answers);
     if (foodState) renderFood();
@@ -563,7 +582,7 @@
         );
         const options = R.dom("div", { class: "response-options" }),
           group = [];
-        const name = "reply_" + guest.id + "_" + session.id;
+        const name = rsvpInputName(link);
         for (const value of ["attending", "declined"]) {
           const label = R.dom("label", { class: "radio-pill" });
           const input = R.dom("input", {
@@ -676,12 +695,7 @@
         p_last_name: last.value.trim(),
         p_is_child: child.checked,
       };
-      const answers = new Map(
-        Array.from(
-          $("rsvpRows").querySelectorAll("input[type=radio]:checked"),
-          (input) => [input.name, input.value],
-        ),
-      );
+      const answers = selectedRsvpAnswers();
       busy = true;
       update();
       for (const input of [first, last, child]) input.disabled = true;
@@ -755,7 +769,10 @@
     $("editRsvp").textContent = t(combined ? "interface.messages.edit_answers" : "Back to edit");
     const foodPreview = $("foodInterestPreview");
     foodPreview.classList.toggle("hidden", !combined);
-    foodPreview.querySelector("p").textContent = combined ? foodInterestLabel(reviewFoodInterest) : "";
+    foodPreview.querySelector("p").textContent = !combined ? "" :
+      reviewFoodInterest === false && allInvitationsDeclined()
+        ? t("interface.messages.food_interest_no_attendance") : foodInterestLabel(reviewFoodInterest);
+    if (hasVisibleFoodCommitments()) renderFoodReview();
     renderResponseActions();
     $("householdGuestHost").classList.toggle("hidden", reviewing);
     $("rsvpEditor").classList.toggle("hidden", reviewing);
@@ -873,15 +890,10 @@
   function readRequiredRsvp(showEventWarning = false) {
     const responses = [];
     const missing = new Set();
-    const checked = new Map(
-      Array.from(
-        $("rsvpRows").querySelectorAll("input[type=radio]:checked"),
-        (input) => [input.name, input.value],
-      ),
-    );
+    const checked = selectedRsvpAnswers();
     for (const link of invitation.invitations || []) {
       if (!link.requires_rsvp) continue;
-      const name = "reply_" + link.guest_id + "_" + link.session_id,
+      const name = rsvpInputName(link),
         answer = checked.get(name);
       if (!answer) {
         missing.add(name);
@@ -910,8 +922,8 @@
     focusGuestResponsePanel(question || validation, firstMissing || $("rsvpNext"));
     return null;
   }
-  function foodAnswerMissing() {
-    const missing = combinedResponseAvailable() && foodInterestDraft === undefined;
+  function foodAnswerMissing(allDeclined = allInvitationsDeclined()) {
+    const missing = !allDeclined && combinedResponseAvailable(allDeclined) && foodInterestDraft === undefined;
     R.showStatus(
       "foodResponseValidation",
       missing ? t("interface.messages.food_interest_required") : "",
@@ -927,7 +939,7 @@
   function advanceFromRsvp() {
     if (!readRequiredRsvp()) return;
     const food = $("foodCard");
-    if (!food.classList.contains("hidden")) {
+    if (!allInvitationsDeclined() && !food.classList.contains("hidden")) {
       focusGuestResponsePanel(food, $("foodInterestYes")?.disabled === false
         ? $("foodInterestYes")
         : food.querySelector("h2"));
@@ -954,8 +966,9 @@
       rsvpSubmitting
     )
       return;
-    const combined = combinedResponseAvailable();
-    const missingFood = foodAnswerMissing();
+    const allDeclined = allInvitationsDeclined();
+    const combined = combinedResponseAvailable(allDeclined);
+    const missingFood = foodAnswerMissing(allDeclined);
     const responses = readRequiredRsvp(!combined);
     if (!responses?.length) return;
     if (missingFood) {
@@ -971,7 +984,7 @@
     rsvpCommentDraft = $("rsvpComment").value;
     reviewComment = rsvpCommentDraft.trim();
     reviewResponses = responses;
-    reviewFoodInterest = combined ? foodInterestDraft : undefined;
+    reviewFoodInterest = combined ? !allDeclined && foodInterestDraft : undefined;
     if (combined) ++foodLoadVersion;
     R.showStatus("responseSubmitError", "");
     status("");
@@ -1110,7 +1123,7 @@
   }
   async function saveFoodInterest() {
     const chosen = foodInterestDraft;
-    if (!foodState || foodInterestSaving || foodSavePending || rsvpSubmitting || foodState.interest != null ||
+    if (!foodState || allInvitationsDeclined() || foodInterestSaving || foodSavePending || rsvpSubmitting || foodState.interest != null ||
         combinedResponseAvailable() || typeof chosen !== "boolean") return;
     const restoreFocus = document.activeElement === $("confirmFoodInterest");
     foodInterestSaving = true;
@@ -1641,7 +1654,7 @@
     $("foodHint").textContent = "";
   }
   async function saveFoodGroup(group, quantity, button) {
-    if (foodSavePending || foodConfirmSaving || foodInterestSaving) return;
+    if (allInvitationsDeclined() || foodSavePending || foodConfirmSaving || foodInterestSaving) return;
     foodSavePending = true;
     button.disabled = true;
     try {
@@ -1680,6 +1693,7 @@
   }
   async function saveFood(itemId, quantity, button) {
     if (
+      allInvitationsDeclined() ||
       !Number.isInteger(quantity) ||
       quantity < 0 ||
       quantity > 1000 ||
@@ -1753,6 +1767,7 @@
   }
   function reviewFood() {
     if (
+      allInvitationsDeclined() ||
       !foodState?.claims?.length ||
       foodInterestSaving ||
       foodConfirmSaving ||
@@ -1780,7 +1795,8 @@
     }
     const returning = returningForFood(),
       confirmed = !!foodState?.confirmed,
-      show = confirmed || !!foodReviewSignature,
+      commitmentsOnly = hasVisibleFoodCommitments() && allInvitationsDeclined(),
+      show = commitmentsOnly || confirmed || !!foodReviewSignature,
       hideSelection = show || foodState?.stage === "interest" || foodState?.interest !== true;
     let followup = $("foodFollowup");
     if (!followup) {
@@ -1791,10 +1807,13 @@
       $("foodNext").before(followup);
     }
     followup.textContent = t("interface.messages.food_followup");
-    followup.classList.toggle("hidden", returning || !foodState?.claims?.length);
+    followup.classList.toggle("hidden", returning || commitmentsOnly || !foodState?.claims?.length);
     review.classList.toggle("hidden", !show);
-    $("foodCard").classList.toggle("food-reviewing", show);
-    $("foodCard").querySelector("h2").classList.toggle("hidden", returning && confirmed);
+    const foodCard = $("foodCard");
+    foodCard.classList.toggle("food-reviewing", show);
+    foodCard.querySelector("h2").classList.toggle("hidden", commitmentsOnly || (returning && confirmed));
+    const intro = foodCard.querySelector("p");
+    intro.classList.toggle("hidden", commitmentsOnly || !intro.textContent);
     $("foodInterestHost").classList.toggle("hidden", returning || show);
     $("foodList").classList.toggle("hidden", hideSelection);
     $("foodSelectionPrompt")?.classList.toggle("hidden", hideSelection);
@@ -1816,6 +1835,7 @@
       language,
       confirmed,
       returning,
+      commitmentsOnly,
       foodConfirmSaving,
       foodConfirmError,
       (foodState.items || []).map((i) => [i.id, i.name_en, i.recipe_text]),
@@ -1827,7 +1847,7 @@
     const title = R.dom(
       "h3",
       { id: "foodReviewTitle" },
-      t(returning && confirmed ? "interface.messages.you_are_bringing" : "interface.messages.food_review"),
+      t(confirmed && (returning || commitmentsOnly) ? "interface.messages.you_are_bringing" : "interface.messages.food_review"),
     );
     title.tabIndex = -1;
     const summary = R.dom("section", {
@@ -1880,7 +1900,9 @@
       list.append(row);
     }
     summary.append(list);
-    if (!confirmed) {
+    if (commitmentsOnly) {
+      review.append(R.dom("p", { class: "small" }, t("interface.messages.food_commitments_contact")));
+    } else if (!confirmed) {
       const actions = R.dom("div", { class: "form-actions" }),
         feedback = R.dom("p", { id: "foodReviewError", class: "notice form-feedback hidden" }),
         confirm = R.dom(
@@ -1913,6 +1935,7 @@
   async function confirmFood() {
     if (
       (!code && !previewTarget) ||
+      allInvitationsDeclined() ||
       !foodReviewSignature ||
       foodConfirmSaving ||
       foodSavePending
@@ -2046,8 +2069,10 @@
     window.visualViewport?.addEventListener("resize", measureResponseFooter);
     window.visualViewport?.addEventListener("scroll", measureResponseFooter);
     $("rsvpRows").addEventListener("change", (event) => {
-      if (event.target.matches('input[type="radio"][form="rsvpForm"]'))
-        clearRsvpValidation();
+      if (!event.target.matches('input[type="radio"][form="rsvpForm"]')) return;
+      clearRsvpValidation();
+      if (hasVisibleFoodCommitments()) renderFoodReview();
+      renderResponseActions();
     });
     $("confirmRsvp").addEventListener("click", confirmRsvp);
     $("editRsvp").addEventListener("click", editRsvp);

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Local VM deployment</title>
+  <script src="../js/theme.js?v=20261114-guest-food-maintenance"></script>
+  <link rel="stylesheet" href="../css/app.css?v=20261204-0.11.0">
+  <script src="../js/translations.js?v=20261204-0.11.0" defer></script>
+  <script src="../js/i18n.js?v=20261115-queued-settings-delivery" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js" integrity="sha384-jP+y6mxch/vbLrNpx4basfv6ciZQuHwdRHgZGa6Mhja0Xm4p87ok2OQavTrRIGxH" crossorigin="anonymous" defer></script>
+  <script src="../js/core.js?v=20261204-0.11.0" data-app-core defer></script>
+  <script src="../js/backend-deployment.js?v=20261129-local-vm-deployment" defer></script>
+</head>
+<body>
+  <main class="site-width backend-deployment">
+    <a class="quiet-link backend-deployment-back" href="./">Back to administration</a>
+    <section class="panel backend-deployment-panel" aria-labelledby="backendDeploymentTitle">
+      <h1 id="backendDeploymentTitle">Local VM deployment</h1>
+      <p id="deploymentError" class="notice error" role="alert" hidden></p>
+      <form id="deploymentLogin" class="stacked-form" hidden>
+        <p class="muted">Sign in with a MacMini administrator account.</p>
+        <label>Email<input name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="form-actions">
+          <button class="btn" type="submit">Sign in</button>
+        </div>
+      </form>
+      <div id="deploymentControls" hidden>
+        <dl class="record-read-grid backend-deployment-summary">
+          <dt>Active backend</dt><dd id="deploymentActiveUrl"></dd>
+          <dt id="deploymentProposedLabel" hidden>Proposed backend</dt><dd id="deploymentProposedUrl" hidden></dd>
+          <dt id="deploymentPreviousLabel" hidden>Previous backend</dt><dd id="deploymentPreviousUrl" hidden></dd>
+        </dl>
+        <p id="deploymentOutcome" class="notice success" role="status" hidden></p>
+        <p id="deploymentInstructions" class="muted" hidden>Choose and test a backend profile in Settings to start a deployment.</p>
+        <section id="deploymentReview" class="backend-deployment-section" aria-labelledby="deploymentReviewTitle" hidden>
+          <h2 id="deploymentReviewTitle">Review deployment</h2>
+          <p>The Local VM will use the proposed backend for five minutes. The previous backend is restored automatically when the trial expires.</p>
+          <p class="muted">Close other RSVP tabs before starting the trial. Reload Admin after a rollback.</p>
+          <div class="form-actions">
+            <button id="deploymentStart" class="btn" type="button">Deploy for five minutes</button>
+            <a class="btn secondary" href="./">Cancel</a>
+          </div>
+        </section>
+        <section id="deploymentTrial" class="backend-deployment-section" aria-labelledby="deploymentTrialTitle" hidden>
+          <h2 id="deploymentTrialTitle">Trial deployment</h2>
+          <p id="deploymentDeadline" class="notice warning" role="timer"></p>
+          <a class="quiet-link" href="./" target="_blank" rel="noopener noreferrer">Open administration in a new tab</a>
+          <p>Sign in there with an administrator account for the new backend.</p>
+          <label class="checkbox-label backend-deployment-ack">
+            <input id="deploymentAcknowledge" type="checkbox">
+            <span>I signed in using the new backend.</span>
+          </label>
+          <div class="form-actions">
+            <button id="deploymentKeep" class="btn" type="button" disabled>Keep this connection</button>
+            <button id="deploymentTrialRestore" class="btn secondary" type="button">Restore previous connection</button>
+          </div>
+        </section>
+        <section id="deploymentRecovery" class="backend-deployment-section" hidden>
+          <div class="form-actions">
+            <button id="deploymentRestore" class="btn secondary" type="button" aria-controls="deploymentRestoreReview" aria-expanded="false">Restore previous connection</button>
+          </div>
+          <div id="deploymentRestoreReview" class="backend-deployment-section" hidden>
+            <p>Restore the previous Local VM connection?</p>
+            <div class="form-actions">
+              <button id="deploymentRestoreConfirm" class="btn" type="button">Restore previous connection</button>
+              <button id="deploymentRestoreCancel" class="btn secondary" type="button">Cancel</button>
+            </div>
+          </div>
+        </section>
+        <div class="form-actions backend-deployment-footer">
+          <button id="deploymentRefresh" class="btn secondary" type="button">Refresh</button>
+          <button id="deploymentSignOut" class="btn secondary" type="button">Sign out</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -5,6 +5,466 @@
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const expiry = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
   const count = (counts, name) => Math.max(0, Number(counts?.["public." + name] ?? counts?.[name]) || 0);
+  function createConnection({ R, T, getActor, canView, canManage }) {
+    const byId = R.byId;
+    const panel = byId("databaseConnectionPanel");
+    if (!panel) return null;
+    const editor = byId("databaseBackendProfiles");
+    const source = byId("databaseConnectionSource"), urlText = byId("databaseConnectionUrl");
+    const keyText = byId("databaseConnectionKey"), copyStatus = byId("databaseConnectionStatus");
+    const copyButtons = [...panel.querySelectorAll("[data-copy-connection]")];
+    const manage = byId("databaseManageProfiles"), picker = byId("databaseBackendPicker");
+    const form = byId("databaseBackendForm"), add = byId("databaseAddBackend");
+    const save = byId("databaseSaveBackend"), cancel = byId("databaseCancelBackend");
+    const remove = byId("databaseDeleteBackend"), retry = byId("databaseBackendRetry");
+    const test = byId("databaseTestConnection"), download = byId("databaseDownloadConfig");
+    const deploy = byId("databaseDeployBackend");
+    const feedback = byId("databaseBackendStatus"), help = byId("databaseBackendDeploymentHelp");
+    const { profileName, profileUrl, profileKey } = form.elements;
+    const endpoint = "/backend-api/profiles";
+    const deploymentEndpoint = "/backend-api/deployment";
+    const supported = location.protocol === "https:" && window.RSVP_CONFIG?.backendProfilesAvailable === true;
+    const deploymentEnabled = supported && window.RSVP_CONFIG?.backendDeploymentAvailable === true;
+    const recoveryPage = new URL("admin/backend-deployment.html", R.siteRoot);
+    if (deploymentEnabled) {
+      for (const link of document.querySelectorAll("[data-local-backend-recovery]")) link.hidden = false;
+    }
+    const canUseProfiles = () => supported && canView() && canManage();
+    const activeConnection = () => canView() && R.activeConnection();
+    const connectionFailed = "Could not verify the database connection. Try again.";
+    const loadFailed = "Could not load backend profiles.";
+    const validProfile = profile => typeof profile?.name === "string" && typeof profile.url === "string";
+    const validSavedProfile = profile => validProfile(profile) && UUID.test(profile.id || "");
+    let shown = false, registry = null, baseline = null, pending = null, failed = false, confirming = false;
+    let focusEditorOnReady = false;
+    let deploymentCheck = null, deploymentCheckTimer = null;
+
+    function status(text = "", kind = "", node = feedback) {
+      node.textContent = text ? T(text) : "";
+      node.dataset.state = kind;
+    }
+
+    function activeName(current) {
+      if (current?.source === "github-actions") return T("GitHub Actions variables");
+      if (current?.deployed || current?.source === "deployed")
+        return registry?.deployed?.name || T("Deployed configuration");
+      return T("Browser-only setup");
+    }
+
+    function activeProfile() {
+      const current = activeConnection();
+      return current ? { name: activeName(current), url: current.supabaseUrl, key: current.supabaseKey } : null;
+    }
+
+    function renderSummary() {
+      const current = activeConnection();
+      const opening = !editor.hidden;
+      if (!supported && R.pagesManagementOrigin?.())
+        manage.textContent = T("Test or download configuration");
+      manage.setAttribute("aria-expanded", String(opening));
+      manage.disabled = !current || confirming || Boolean(opening && pending);
+      source.textContent = current ? activeName(current) : "";
+      urlText.textContent = current?.supabaseUrl || T("Database not configured");
+      keyText.textContent = current ? "••••••••••••••••••••••••" : "";
+      for (const button of copyButtons) button.disabled = !current;
+    }
+
+    function populate(selection = "") {
+      const records = registry?.profiles || [];
+      picker.replaceChildren(new Option(activeName(activeConnection()), ""),
+        ...records.map(record => new Option(record.name, record.id)));
+      if (selection === "new") picker.add(new Option(T("Add backend profile"), "new"));
+      picker.value = selection === "new" || records.some(record => record.id === selection) ? selection : "";
+    }
+
+    function fill(profile) {
+      clearDeploymentCheck();
+      baseline = profile;
+      profileName.value = profile?.name || "";
+      profileUrl.value = profile?.url || "";
+      profileKey.value = profile?.key || "";
+    }
+
+    function clearDeploymentCheck() {
+      clearTimeout(deploymentCheckTimer);
+      deploymentCheckTimer = deploymentCheck = null;
+    }
+
+    function canDeploy(target) {
+      return deploymentEnabled && canUseProfiles() && registry?.deploymentUrls?.includes(target.url) && !matchesActive(target);
+    }
+
+    function hasDeploymentCheck(target) {
+      return canDeploy(target) && deploymentCheck?.url === target.url &&
+        deploymentCheck.key === target.key && expiry(deploymentCheck.expiresAt) > Date.now();
+    }
+
+    function deploymentDraft() {
+      try {
+        return { url: R.normalizeUrl(profileUrl.value), key: profileKey.value.trim() };
+      } catch {
+        return { url: "", key: "" };
+      }
+    }
+
+    function render() {
+      renderSummary();
+      const editable = canUseProfiles() && Boolean(registry) && Boolean(baseline || picker.value === "new");
+      const busy = Boolean(pending || confirming);
+      const changed = !baseline || profileName.value !== baseline.name ||
+        profileUrl.value !== baseline.url || profileKey.value !== baseline.key;
+      editor.setAttribute("aria-busy", String(Boolean(pending)));
+      picker.disabled = busy || !registry;
+      add.hidden = !canUseProfiles();
+      add.disabled = busy || !registry || picker.value === "new";
+      retry.hidden = !canUseProfiles() || !failed || busy;
+      for (const input of [profileName, profileUrl, profileKey]) {
+        input.readOnly = !editable;
+        input.disabled = busy;
+      }
+      save.hidden = !editable;
+      save.disabled = busy || !changed;
+      cancel.hidden = !editable || !changed;
+      cancel.disabled = busy;
+      remove.hidden = !editable || !UUID.test(picker.value);
+      remove.disabled = busy || changed;
+      test.disabled = download.disabled = busy || (!baseline && picker.value !== "new");
+      const draft = deploymentDraft();
+      deploy.hidden = !canDeploy(draft);
+      deploy.disabled = busy || !hasDeploymentCheck(draft);
+      const current = activeConnection();
+      help.hidden = !current || picker.value !== "" || !baseline ||
+        (profileUrl.value === current.supabaseUrl && profileKey.value === current.supabaseKey);
+      help.textContent = help.hidden ? "" : T("This profile differs from the active connection. Download config.js to deploy these settings.");
+      if (focusEditorOnReady && !pending && !editor.hidden) {
+        focusEditorOnReady = false;
+        (picker.disabled ? profileName : picker).focus({ preventScroll: true });
+      }
+    }
+
+    async function run(work, message, onError) {
+      if (pending || !shown || !canView()) return false;
+      const owner = getActor(), controller = new AbortController();
+      pending = controller;
+      const current = () => controller === pending && owner === getActor() && canView();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      render();
+      try {
+        await work({ current, signal: controller.signal });
+        return current();
+      } catch (error) {
+        if (current()) {
+          onError?.();
+          const text = error.code === "connection_failed" ? connectionFailed :
+            error.code === "deployment_preflight_failed" ? "The backend does not allow browser requests from this Local VM." :
+            error.code === "duplicate_profile" ? "A backend profile with this name or URL already exists." : message;
+          status(text, "error");
+        }
+        return false;
+      } finally {
+        clearTimeout(timeout);
+        if (controller === pending) {
+          pending = null;
+          render();
+        }
+      }
+    }
+
+    async function request(method, path, ticket, body, base = endpoint) {
+      if (!canUseProfiles()) throw new Error();
+      const session = await R.getClient()?.auth.getSession();
+      const token = session?.data?.session?.access_token;
+      if (!ticket.current() || !canUseProfiles() || !token || session.error) throw new Error();
+      const headers = { Authorization: "Bearer " + token };
+      if (body) headers["Content-Type"] = "application/json";
+      const response = await fetch(base + path, {
+        method, headers, body: body ? JSON.stringify(body) : undefined,
+        credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal: ticket.signal,
+      });
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(new Error(), { code: result?.code });
+      if (!ticket.current() || !canUseProfiles()) throw new Error();
+      return result;
+    }
+
+    async function readProfile(ticket) {
+      const id = picker.value;
+      if (!id && !registry?.deployed) {
+        fill(activeProfile());
+        return;
+      }
+      const result = await request("GET", "/" + (id || "deployed"), ticket);
+      if (!id && result.profile === null) {
+        delete registry.deployed;
+        populate();
+        fill(activeProfile());
+        return;
+      }
+      const profile = result?.profile;
+      if (!validProfile(profile) || (id && profile.id !== id)) throw new Error();
+      const key = R.validateKey(profile.key);
+      if (!id) registry.deployed = { name: profile.name, url: profile.url };
+      populate(id);
+      fill({ name: profile.name, url: profile.url, key });
+    }
+
+    async function loadProfiles() {
+      failed = false;
+      const ok = await run(async ticket => {
+        const result = await request("GET", "", ticket);
+        if (!Array.isArray(result?.profiles) || !result.profiles.every(validSavedProfile) ||
+            !Array.isArray(result.allowedUrls) || !result.allowedUrls.every(url => typeof url === "string") ||
+            (result.deploymentUrls !== undefined && (!Array.isArray(result.deploymentUrls) ||
+              !result.deploymentUrls.every(url => typeof url === "string"))) ||
+            (result.deployed != null && !validProfile(result.deployed))) throw new Error();
+        registry = result;
+        populate(picker.value);
+        if (!editor.hidden) await readProfile(ticket);
+        status();
+      }, loadFailed, () => { failed = true; });
+      if (!ok && shown && !registry && !editor.hidden && !pending) {
+        fill(activeProfile());
+        render();
+      }
+    }
+
+    function selectProfile(id, { focus = false } = {}) {
+      if (pending || confirming) return;
+      status();
+      failed = false;
+      populate(id);
+      fill(id || registry?.deployed ? null : activeProfile());
+      render();
+      if ((id && id !== "new") || (!id && registry?.deployed))
+        void run(readProfile, loadFailed, () => { failed = true; });
+      if (focus) profileName.focus();
+    }
+
+    function candidate() {
+      const raw = profileUrl.value.trim(), current = activeConnection();
+      if (!profileUrl.reportValidity() || !profileKey.reportValidity()) return null;
+      if (raw !== current?.supabaseUrl && !/^https:\/\/[^/?#\\\s]+\/?$/i.test(raw)) {
+        status(/^https:\/\//i.test(raw) ? "Use only the Supabase project URL, with no credentials or query string." :
+          "Supabase URL must use HTTPS (except localhost).", "error");
+        profileUrl.focus();
+        return null;
+      }
+      let url;
+      try { url = R.normalizeUrl(raw); }
+      catch (error) { status(error.message, "error"); profileUrl.focus(); return null; }
+      try { return { url, key: R.validateKey(profileKey.value) }; }
+      catch (error) { status(error.message, "error"); profileKey.focus(); return null; }
+    }
+
+    function matchesActive({ url, key }) {
+      const current = activeConnection();
+      return url === current?.supabaseUrl && key === current?.supabaseKey;
+    }
+
+    async function probeBrowser({ url, key }, signal) {
+      const headers = { apikey: key, "Content-Type": "application/json" };
+      if (key.split(".").length === 3) headers.Authorization = "Bearer " + key;
+      try {
+        // Candidate projects receive only the public key supplied for that origin.
+        const response = await fetch(url + "/rest/v1/rpc/get_setup_status", {
+          method: "POST", headers, body: "{}", credentials: "omit",
+          cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal,
+        });
+        const result = response.ok ? await response.json() : null;
+        if (typeof result?.initialized === "boolean" && /^\d{14}$/.test(result.schema_version)) return;
+      } catch (_) {}
+      throw Object.assign(new Error(), { code: "connection_failed" });
+    }
+
+    async function testProfile() {
+      const target = candidate();
+      if (!target) return;
+      clearDeploymentCheck();
+      status("Testing database connection…", "saving");
+      await run(async ticket => {
+        if (canDeploy(target)) {
+          const result = await request("POST", "/check", ticket, target, deploymentEndpoint);
+          const validUntil = expiry(result?.expiresAt);
+          if (!UUID.test(result?.checkId || "") || validUntil <= Date.now() || ticket.signal.aborted) throw new Error();
+          deploymentCheck = { ...target, checkId: result.checkId, expiresAt: result.expiresAt };
+          deploymentCheckTimer = setTimeout(() => { clearDeploymentCheck(); render(); }, validUntil - Date.now());
+        } else if (matchesActive(target)) {
+          const { data, error } = await R.getClient().rpc("get_setup_status").abortSignal(ticket.signal);
+          if (error || typeof data?.initialized !== "boolean") throw new Error();
+        } else if (registry?.allowedUrls.includes(target.url)) {
+          const result = await request("POST", "/test", ticket, target);
+          if (typeof result?.initialized !== "boolean" || !/^\d{14}$/.test(result.schemaVersion)) throw new Error();
+        } else {
+          await probeBrowser(target, ticket.signal);
+        }
+        if (ticket.signal.aborted) throw new Error();
+        if (ticket.current())
+          status(deploymentCheck ? "Connection and Edge Functions verified." : "Database connection successful.", "saved");
+      }, connectionFailed);
+      if (shown && !editor.hidden && !test.disabled) test.focus({ preventScroll: true });
+    }
+
+    async function saveProfile(event) {
+      event.preventDefault();
+      if (!canUseProfiles() || save.hidden || save.disabled) return;
+      profileName.value = profileName.value.trim();
+      if (!profileName.reportValidity()) return;
+      const target = candidate();
+      if (!target) return;
+      const id = picker.value, creating = id === "new";
+      const stored = !creating && Boolean(id || registry.deployed);
+      const payload = { name: profileName.value, url: target.url };
+      if (!stored || target.url !== baseline.url || target.key !== baseline.key) payload.key = target.key;
+      status(payload.key ? "Testing database connection…" : "", "saving");
+      const ok = await run(async ticket => {
+        if (payload.key && !registry.allowedUrls.includes(target.url) && !matchesActive(target))
+          await probeBrowser(target, ticket.signal);
+        if (!ticket.current()) return;
+        const { profile } = await request(creating ? "POST" : "PUT", creating ? "" : "/" + (id || "deployed"), ticket, payload);
+        if (!validProfile(profile) || ((creating || id) && !validSavedProfile(profile)) || (UUID.test(id) && profile.id !== id))
+          throw new Error();
+        if (creating || id) {
+          registry.profiles = registry.profiles.some(record => record.id === profile.id)
+            ? registry.profiles.map(record => record.id === profile.id ? profile : record)
+            : [...registry.profiles, profile];
+        } else {
+          registry.deployed = profile;
+        }
+        populate(creating || id ? profile.id : "");
+        fill({ name: profile.name, url: profile.url, key: target.key });
+        status(creating ? "Backend profile added." : "Backend profile saved.", "saved");
+      }, creating ? "Could not add the backend. Try again." : "Could not save the backend profile. Try again.");
+      if (shown && !editor.hidden) (ok ? picker : save).focus({ preventScroll: true });
+    }
+
+    async function deleteProfile() {
+      if (!canUseProfiles() || remove.disabled || remove.hidden) return;
+      const id = picker.value, owner = getActor();
+      status();
+      confirming = true;
+      render();
+      const accepted = await window.RSVP_INLINE.confirm(T("Permanently delete {name}?", { name: baseline.name }), {
+        action: "Delete", trigger: remove, host: editor,
+      });
+      if (!confirming || owner !== getActor()) return;
+      confirming = false;
+      render();
+      if (!accepted || !shown || !canUseProfiles()) return;
+      const ok = await run(async ticket => {
+        await request("DELETE", "/" + id, ticket);
+        registry.profiles = registry.profiles.filter(profile => profile.id !== id);
+        populate();
+        fill(null);
+        try {
+          await readProfile(ticket);
+          status("Record deleted.", "saved");
+        } catch (_) {
+          if (ticket.current()) {
+            failed = true;
+            status(loadFailed, "error");
+          }
+        }
+      }, "Could not delete the backend profile. Try again.");
+      if (ok && shown && !editor.hidden) picker.focus({ preventScroll: true });
+    }
+
+    function closeEditor() {
+      editor.hidden = true;
+      focusEditorOnReady = false;
+      for (const dialog of editor.querySelectorAll(".inline-confirmation")) dialog.close?.();
+      populate();
+      fill(null);
+      status();
+    }
+
+    function clear() {
+      pending?.abort();
+      pending = registry = null;
+      shown = failed = confirming = false;
+      closeEditor();
+      status("", "", copyStatus);
+      render();
+    }
+
+    for (const button of copyButtons) button.addEventListener("click", async () => {
+      const current = activeConnection(), owner = getActor();
+      if (!current) return;
+      try {
+        await navigator.clipboard.writeText(current[button.dataset.copyConnection]);
+        if (shown && owner === getActor() && canView()) status("Copied", "saved", copyStatus);
+      } catch {
+        if (shown && owner === getActor() && canView())
+          status("Clipboard access denied. Download the file instead.", "error", copyStatus);
+      }
+    });
+    manage.addEventListener("click", () => {
+      if (!activeConnection()) return;
+      status("", "", copyStatus);
+      if (editor.hidden) {
+        editor.hidden = false;
+        if (pending) fill(null);
+        else if (failed && !registry) {
+          fill(activeProfile());
+          status(loadFailed, "error");
+        } else selectProfile("");
+        focusEditorOnReady = true;
+        render();
+      } else {
+        closeEditor();
+        render();
+      }
+    });
+    picker.addEventListener("change", () => selectProfile(picker.value));
+    add.addEventListener("click", () => selectProfile("new", { focus: true }));
+    cancel.addEventListener("click", () => {
+      if (picker.value === "new") selectProfile("");
+      else fill(baseline);
+      status();
+      render();
+      (picker.disabled ? profileName : picker).focus({ preventScroll: true });
+    });
+    retry.addEventListener("click", () => void loadProfiles());
+    remove.addEventListener("click", () => void deleteProfile());
+    form.addEventListener("input", () => { clearDeploymentCheck(); status(); render(); });
+    form.addEventListener("submit", saveProfile);
+    test.addEventListener("click", () => void testProfile());
+    download.addEventListener("click", () => {
+      if (!canView()) return;
+      const target = candidate();
+      if (target) R.dl("config.js", R.configSource({ supabaseUrl: target.url, supabaseKey: target.key }));
+    });
+    deploy.addEventListener("click", () => {
+      if (deploy.disabled || deploy.hidden) return;
+      const target = candidate();
+      if (!target || !hasDeploymentCheck(target)) {
+        status("Test the backend again before deploying.", "error");
+        render();
+        return;
+      }
+      try {
+        sessionStorage.setItem("rsvp-local-backend-check", deploymentCheck.checkId);
+        location.assign(recoveryPage);
+      } catch {
+        status("Local VM deployment is unavailable.", "error");
+      }
+    });
+    return {
+      clear,
+      show(open) {
+        if (!open || !canView()) {
+          if (shown) clear();
+        } else if (!shown) {
+          shown = true;
+          renderSummary();
+          if (canUseProfiles()) void loadProfiles();
+        } else if (!canUseProfiles() && registry) {
+          clear();
+          shown = true;
+        }
+      },
+      render,
+    };
+  }
   function create({ R, T, getStore, can, rpc, reload, signOut, getActor = () => null,
     confirm, downloadSafetyBackup, adminTime = value => new Date(value).toLocaleString(), onMessage }) {
     let actor = getActor(), generation = 0, keep = true, busy = false;
@@ -13,11 +473,16 @@
     const tabList = R.byId("databaseTabs");
     const tabs = Array.from(tabList?.querySelectorAll("[data-database-tab]") || []);
     const powers = { backup: "exportBackup", restore: "restoreBackup", wipe: "full" };
+    const canViewConnection = () => getActor() && (can("exportBackup") || can("restoreBackup"));
     const host = () => R.byId("databaseWipeHost");
     const allowed = () => Boolean(getActor() && can("full"));
+    const connection = createConnection({ R, T, getActor, canView: canViewConnection, canManage: allowed });
     const gate = () => allowed() && getStore().settings?.is_published === false && !cleared;
     function availableTabs() {
-      return getActor() ? tabs.filter(tab => can(powers[tab.dataset.databaseTab])) : [];
+      return getActor() ? tabs.filter(tab => {
+        const name = tab.dataset.databaseTab;
+        return name === "connection" ? canViewConnection() : can(powers[name]);
+      }) : [];
     }
     function showTab(name = activeTab) {
       const available = availableTabs();
@@ -31,6 +496,7 @@
         tab.classList.toggle("active", active);
         R.byId(tab.getAttribute("aria-controls")).hidden = !active;
       }
+      connection?.show(selected?.dataset.databaseTab === "connection");
     }
     tabList?.addEventListener("click", event => {
       const button = event.target.closest("[data-database-tab]");
@@ -38,6 +504,7 @@
     });
     function invalidate() { preview = null; receipt = null; }
     function clear() {
+      connection?.clear();
       generation++; actor = getActor(); keep = true; busy = false; cleared = false;
       invalidate(); message = ""; messageKind = ""; showTab("backup");
     }
@@ -140,9 +607,10 @@
     }
     function render() {
       showTab();
+      sync(); connection?.render();
       const box = host();
       if (!box) return;
-      sync(); box.hidden = !allowed();
+      box.hidden = !allowed();
       box.replaceChildren();
       if (box.hidden) return;
       box.setAttribute("aria-busy", String(busy));

@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.11.0
+
+- Expand a household in Invites to open **Household**, **Invitation**, **RSVP**, or **Preview** from the left side of either row layout. Available actions follow your permissions and the event’s publication status. [Invites guide](HouseholdsAndInvites.md#invites-overview)
+- Open **RSVP** for current replies, **Edit RSVP**, **Allow a late response**, and household history. History shows who submitted or corrected a reply, what changed, and when. Food history and private notes follow their respective permissions. Open **Invitation** for current invitations, drafts, and delivery logs. [Organizer guide](HouseholdsAndInvites.md#replies)
+- Use **Submit on behalf of household** in **Edit RSVP** to confirm the first RSVP and lock guest editing. Organizers with Food edit access can record Food Interest before the first submission. When everyone declines, food options are hidden and confirmation saves unanswered Food Interest as No when food is offered and the household has no existing commitments. Existing food answers and commitments are preserved. [Organizer guide](HouseholdsAndInvites.md#replies) · [Guest guide](Guests.md#food)
+- Use the trusted setup companion with an optional, privately configured first-administrator email. The companion verifies the confirmed Auth account and its current password before granting Full administrator access. [Automatic setup guide](AutomaticSetup.md#optional-first-administrator-email)
+- Manage saved backend profiles and test a new connection. Local VM deployments can use a timed trial and a recovery sign-in. GitHub Pages deployments can configure an optional GitHub-authenticated manager for switching backends and rolling back through Actions. [Database connection guide](Backups.md#check-the-database-connection) · [Pages deployment guide](../deployment/README.md)
+
+Existing 0.10.0 installations need a reviewed backend update for organizer submission, household RSVP history and its permissions, food handling, and translation mappings. Backup format 3 retains the same 44-table column manifest. [Existing-installation instructions](../INSTALL.md#existing-installations)
+
 ## 0.10.0
 
 - Open the compact household **RSVP** panel in Invites and use **Edit RSVP** to record attendance, correct food interest, or add a guest with the relevant permissions. The household can see the current replies on its original link. [Organizer guide](HouseholdsAndInvites.md#replies)

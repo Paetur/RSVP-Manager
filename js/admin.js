@@ -57,7 +57,7 @@
   let appearanceMode = "phone",
     appearanceOwner = null,
     appearancePreviewOpen = false,
-    notificationMode = "phone",
+    notificationMode = null,
     notificationOwner = null;
   const defaultMainTab = () =>
     mainTabs.find((name) => !A.current || A.tabAllowed(name)) || "settings";
@@ -381,7 +381,11 @@
     const recordedWhileLoading = new Map();
     manualSendsDuringLoad = recordedWhileLoading;
     eventLoading = true;
-    if (opening) $("refreshButton").disabled = true;
+    if (opening) {
+      $("refreshButton").disabled = true;
+      // The first load has not received this administrator's saved screen policy yet.
+      window.RSVP_NOTIFICATIONS.configure("admin", { showTimestamp: false });
+    }
     if (showFeedback) showEventLoading();
     try {
       await A.refresh(current);
@@ -478,9 +482,10 @@
     can,
     planningLabel,
     planningConfiguration,
-    setOverviewCards: cards => window.RSVP_ADMIN_PREFERENCES.setOverviewCards(cards, iconAction),
+    setOverviewCards: cards => window.RSVP_ADMIN_PREFERENCES.setOverviewCards(cards),
   });
   matchMedia(window.RSVP_GUEST_INTERFACE.viewportQuery).addEventListener("change", () => {
+    if (!currentActor(eventDataActor) || !store.settings) return;
     window.RSVP_NOTIFICATIONS.configure("admin", window.RSVP_GUEST_INTERFACE.effective(store.settings, undefined, store.languages).notification_preferences?.admin);
   });
   function renderAll() {
@@ -2479,10 +2484,11 @@
     field,
     reload,
     changeToDraft: (household, record) => bulkInvitesView.changeToDraft(household, record),
-    viewInInvites: (householdId) => {
+    viewInInvites: (householdId, recordId) => {
       tab("invites");
-      invitesView.openHousehold(householdId);
+      invitesView.openHousehold(householdId, recordId);
     },
+    focusInInvitation: (householdId, recordId) => invitesView.focusInvitation(householdId, recordId),
   });
   function householdSummary(h, guests, primaryGuest) {
     const active = guests.filter((g) => !g.archived_at).length;
@@ -2592,11 +2598,10 @@
     iconAction,
     editHousehold: editHouseholdFromInvites,
     setDisclosure,
-    rememberDisclosure: (key, open) => expandedGroups.set(key, open),
     deliverySection,
     invitationSection,
     managementRpc,
-    rsvpSection: rsvpView.section,
+    openRsvp: rsvpView.open,
     householdFacts: h => shortcutsView.householdFacts(h),
     adminTime,
     show,
@@ -2653,7 +2658,7 @@
   });
   const databaseView = window.RSVP_ADMIN_DATABASE.create({
     R, T, getStore: () => store, getActor: () => user?.id || null,
-    can, rpc: managementRpc, adminTime, onMessage: show,
+    can, rpc: managementRpc, adminTime, onMessage: show, iconAction,
     confirm: window.RSVP_INLINE.confirmIrreversible,
     downloadSafetyBackup: (...args) => window.RSVP_ADMIN_TOOLS.downloadSafetyBackup(...args),
     reload: () => returnToInvitesAfterDatabaseChange("Application data cleared. The event is unpublished."),
@@ -4735,7 +4740,10 @@
       allowed = can("settings"), retain = owner === notificationOwner && allowed,
       previous = new Map(retain ? [...host.querySelectorAll(".notification-mode-card")].map(section =>
         [section.dataset.settingsCard.split(":")[1], section]) : []);
-    if (!retain) window.RSVP_ADMIN_NOTIFICATIONS.clear();
+    if (!retain) {
+      window.RSVP_ADMIN_NOTIFICATIONS.clear();
+      notificationMode = null;
+    }
     notificationOwner = owner;
     host.replaceChildren();
     if (!allowed) {
@@ -4752,14 +4760,15 @@
     modes.setAttribute("role", "tablist"); modes.setAttribute("aria-label", label);
     host.append(heading, modes, range, columns);
     const updateMode = () => {
-      const busy = !!host.querySelector('form[aria-busy="true"]');
+      const activeMode = notificationMode ?? window.RSVP_GUEST_INTERFACE.viewport(),
+        busy = !!host.querySelector('form[aria-busy="true"]');
       for (const button of modes.querySelectorAll("button")) {
-        const selected = button.dataset.notificationMode === notificationMode;
+        const selected = button.dataset.notificationMode === activeMode;
         button.setAttribute("aria-selected", String(selected)); button.tabIndex = selected ? 0 : -1; button.disabled = busy;
       }
-      for (const [mode, section] of sections) section.classList.toggle("hidden", mode !== notificationMode);
-      range.textContent = T(screenProfiles[notificationMode].range);
-      host.dataset.notificationMode = notificationMode;
+      for (const [mode, section] of sections) section.classList.toggle("hidden", mode !== activeMode);
+      range.textContent = T(screenProfiles[activeMode].range);
+      host.dataset.notificationMode = activeMode;
     };
     for (const [mode, profile] of Object.entries(screenProfiles)) {
       const button = R.dom("button", { type: "button", id: "notification-tab-" + mode }, T(profile.label)),
@@ -5670,9 +5679,9 @@
     if (!db) {
       $("loginPanel").classList.remove("hidden");
       show(
-        T(
-          "interface.messages.database_not_connected_complete_the_setup_wizard_first",
-        ),
+        T(window.RSVP_CONFIG?.backendDeploymentUnavailable === true
+          ? "Local VM deployment is unavailable."
+          : "interface.messages.database_not_connected_complete_the_setup_wizard_first"),
         "warning",
       );
       $("loginForm").querySelector("button").disabled = true;
@@ -5720,6 +5729,8 @@
             item.tabIndex = active ? 0 : -1;
             $(item.getAttribute("aria-controls")).hidden = !active;
           }
+          if (tab.id === "settingsTabEventMessages" && notificationMode === null)
+            $("notification-tab-" + window.RSVP_GUEST_INTERFACE.viewport())?.click();
         });
       }
     }

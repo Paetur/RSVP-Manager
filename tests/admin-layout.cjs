@@ -1,5 +1,6 @@
 const { refreshFixture, toggleFixtureTheme } = require("./helpers/admin-toolbar.cjs");
 const {selectWorkTab}=require('./helpers/language-ui.cjs');
+const { householdPopup, openHouseholdPopup, closeHouseholdPopup } = require('./helpers/household-popups.cjs');
 // Admin design smoke test: serve branch files locally and stub Supabase auth/data.
 // No real credentials, guest codes, or production mutations.
 const { chromium } = require('playwright');
@@ -315,12 +316,13 @@ async function run(){
    const inviteHeading=compactInviteRow.locator(':scope > summary');
    await inviteHeading.focus();await page.keyboard.press('Enter');
    const inlineDetails=compactInviteRow.locator('.invite-household-content');
-   await inlineDetails.locator(':scope > details > summary').first().waitFor();
-   assert.deepEqual(await inlineDetails.locator(':scope > details > summary').allTextContents(),['RSVP Open','Invitation']);
-   const inviteMenu=inlineDetails.locator('.invite-household-invitation');
-   if(!await inviteMenu.evaluate(node=>node.open))await inviteMenu.locator(':scope > summary').click();
-   await inlineDetails.getByText('Delivery logs',{exact:true}).click();
-   assert.equal(await inlineDetails.getByText('No delivery recorded yet.',{exact:true}).isVisible(),true);
+   await inlineDetails.locator('.shortcut-facts').waitFor();
+   assert.equal(await inviteHeading.locator('[data-expanded-popup-action]').count(),0,'compact row excludes the household actions');
+   assert.deepEqual(await inlineDetails.locator('[data-expanded-popup-action]').allTextContents(),['Invitation','RSVP','Preview']);
+   const inviteMenu=await openHouseholdPopup(page,compactInviteRow,'invitation');
+   await inviteMenu.getByText('Delivery logs',{exact:true}).click();
+   assert.equal(await inviteMenu.getByText('No delivery recorded yet.',{exact:true}).isVisible(),true);
+   await closeHouseholdPopup(inviteMenu);
    assert.ok(await page.locator('#inviteRows [data-invite-household]').count()>1,'opening a household preserves the invitation list');
    assert.equal(await inlineDetails.locator('details[id^="invite-sessions-"]').count(),0,'session choices moved into Household details');
    await selectWorkTab(page,'households');
@@ -373,23 +375,23 @@ async function run(){
    await selectWorkTab(page,'invites');
    await page.locator('#inviteRows details.tree-disclosure').evaluateAll(nodes=>nodes.forEach(n=>n.open=true));
    await compactInviteRow.evaluate(row=>row.open=true);
-   const rsvp=compactInviteRow.locator('details[id^="invite-rsvp-"]');
+   const rsvp=await openHouseholdPopup(page,compactInviteRow,'rsvp');
    assert.equal(await rsvp.locator('.invite-rsvp-state').textContent(),'Locked');
-   await rsvp.evaluate(panel=>panel.open=true);
-   if(process.env.RSVP_LAYOUT_PREVIEW)await compactInviteRow.screenshot({path:process.env.RSVP_LAYOUT_PREVIEW+'/invites-rsvp-management.png'});
+   if(process.env.RSVP_LAYOUT_PREVIEW)await rsvp.screenshot({path:process.env.RSVP_LAYOUT_PREVIEW+'/invites-rsvp-management.png'});
 
    await rsvp.getByRole('button',{name:'Edit RSVP',exact:true}).click();
-   const correction=page.getByRole('dialog',{name:/^Edit RSVP/});
+   const correction=rsvp;
    await correction.getByLabel('Edited Guest · Faroe celebration',{exact:true}).selectOption('declined');
    await correction.getByRole('button',{name:'Review changes',exact:true}).click();
    await correction.getByRole('button',{name:'Confirm',exact:true}).click();
    await waitForApp(page,()=>window.__fixtures.guest_session_responses.some(r=>r.rsvp_status==='declined'));
 
-   assert.ok((await rsvp.locator('.rsvp-current-responses').innerText()).includes('Not attending'));
+   await rsvp.locator('.rsvp-current-responses').getByText('Not attending',{exact:true}).first().waitFor();
    await rsvp.screenshot({path:path.join(root,'artifacts','rsvp-controls-preview.png')});
    for(const label of ['Reopen RSVP','Lock RSVP','Allow a late response']) {
      assert.equal(await rsvp.getByRole('button',{name:label,exact:true}).count(),0);
    }
+   await closeHouseholdPopup(rsvp);
    await selectWorkTab(page,'households');
    await page.locator('#expandHouseholds').click();await editHousehold(childNode);
    const details=childNode.locator(':scope > .household-expanded > .household-inline-editor');
@@ -413,31 +415,36 @@ async function run(){
    await page.evaluate(()=>{window.__fixtures.event_settings[0].is_published=true;});
    await refreshFixture(page);
    await compactInviteRow.locator(':scope > summary .invite-review-action').click();
-   const draftRecord=compactInviteRow.locator('[data-invite-delivery-submenu="drafts"] [data-primary-delivery]');
+   const deliveryPopup=householdPopup(page,'invitation');
+   const draftRecord=deliveryPopup.locator('[data-invite-delivery-submenu="drafts"] [data-primary-delivery]');
    assert.ok(await draftRecord.getByText('Edit delivery',{exact:true}).isVisible());
    assert.equal(await draftRecord.getByRole('button',{name:'Copy message',exact:true}).count(),0);
    await draftRecord.getByRole('button',{name:'Make invitation(s)',exact:true}).click();
    await waitForApp(page,()=>window.__fixtures.invitation_send_queue[0].status==='ready');
-   await compactInviteRow.locator(':scope > summary [data-invite-copy="invitation"]').click();
-   assert.ok((await page.evaluate(()=>window.__copied)).includes('?='));
-   const current=compactInviteRow.locator('[data-invite-delivery-submenu="current"]');
+   const current=deliveryPopup.locator('[data-invite-delivery-submenu="current"]');
    const record=current.locator('[data-primary-delivery]');
+   await record.waitFor({state:'attached'});
    await current.evaluate(el=>el.open=true);
    assert.ok(await record.locator(':scope > .delivery-message').isVisible());
    assert.equal(await record.getByLabel('Sent note',{exact:true}).count(),0);
    assert.equal(await record.getByRole('button',{name:'Record as sent',exact:true}).count(),0);
+   await closeHouseholdPopup(deliveryPopup);
+   await compactInviteRow.locator(':scope > summary [data-invite-copy="invitation"]').click();
+   assert.ok((await page.evaluate(()=>window.__copied)).includes('?='));
    await draftActions.getByRole('button',{name:'Mark sent',exact:true}).click();
    await compactInviteRow.locator(':scope > summary').getByText('Marked sent',{exact:true}).waitFor();
    await page.locator('#inviteRows details.tree-disclosure').evaluateAll(nodes=>nodes.forEach(n=>n.open=true));
+   await openHouseholdPopup(page,compactInviteRow,'invitation');
    await current.evaluate(el=>el.open=true);
    assert.equal(await record.getByRole('button',{name:'Change to Draft',exact:true}).count(),0);
    assert.equal(await record.locator('.notice.success').count(),0,'current preview carries no repeated sent confirmation');
-   const logs=compactInviteRow.locator('[data-invite-delivery-submenu="logs"]');
+   const logs=deliveryPopup.locator('[data-invite-delivery-submenu="logs"]');
    await logs.evaluate(el=>el.open=true);
    assert.match(await logs.locator('[data-delivery-log-queue-id]').innerText(), /Recorded sent/);
-   await compactInviteRow.locator('.invite-household-invitation').screenshot({path:path.join(root,'artifacts','delivery-tracking-preview.png')});
+   await deliveryPopup.screenshot({path:path.join(root,'artifacts','delivery-tracking-preview.png')});
    assert.equal(await page.locator('#deliveryLog').count(),0,'recorded deliveries stay inside the household');
    await page.setViewportSize({width:390,height:844});const controlDims=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));assert.ok(controlDims.scroll<=controlDims.client+3,'delivery controls fit mobile');
+   await closeHouseholdPopup(deliveryPopup);
 
    await page.setViewportSize({width:1250,height:950});await page.locator('#settingsToggle').click();await page.locator('[data-settings-tab="logs"]').click();
    await waitForApp(page,()=>document.querySelectorAll('#logRows .log-entry').length===50);

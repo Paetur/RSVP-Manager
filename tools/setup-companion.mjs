@@ -38,9 +38,11 @@ try {
       server.close();
       server.closeIdleConnections();
     });
-} catch {
+} catch (error) {
   console.error(
-    "Setup assets are not ready. Run the installer and Studio bundle build checks before starting the companion.",
+    error?.code === "first_admin_email"
+      ? error.message
+      : "Setup assets are not ready. Run the installer and Studio bundle build checks before starting the companion.",
   );
   process.exitCode = 1;
 }

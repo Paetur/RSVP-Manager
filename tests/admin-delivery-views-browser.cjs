@@ -1,4 +1,5 @@
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
+const { openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 // Real delivery UI and synthetic records; never contacts a populated database.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -59,23 +60,21 @@ client.rpc=async(name,args)=>{
     const recordIds = (parent) => parent.locator("[data-delivery-id]")
       .evaluateAll(nodes => nodes.map(node => node.dataset.deliveryId));
     assert.equal(await page.locator("#deliveryLog, .delivery-log-section").count(), 0);
-    assert.equal(await first.locator("[data-delivery-id]").count(), 0, "collapsed household builds no records");
-    await first.locator(":scope > summary .invite-compact-name").click();
-    const menu = first.locator(".invite-household-invitation");
-    const history = menu.locator('[data-invite-delivery-submenu="logs"]');
-    const invitation = menu.locator('[data-invite-delivery-submenu="current"]');
+    assert.equal(await first.locator("[data-delivery-id]").count(), 0, "the household row builds no delivery records");
+    const popup = await openHouseholdPopup(page, first, "invitation");
+    const history = popup.locator('[data-invite-delivery-submenu="logs"]');
+    const invitation = popup.locator('[data-invite-delivery-submenu="current"]');
     const current = invitation.locator(".current-invitation");
-    await menu.waitFor();
-    assert.deepEqual(await menu.locator("[data-invite-delivery-submenu] > summary").allTextContents(),
+    assert.deepEqual(await popup.locator("[data-invite-delivery-submenu] > summary").allTextContents(),
       ["Current invitation(s)", "Drafts", "Delivery logs · 2"]);
     assert.equal(await history.evaluate(node => node.open), false, "Delivery logs starts collapsed");
-    assert.equal(await menu.evaluate(node => node.previousElementSibling.id.startsWith("invite-rsvp-")), true);
+    assert.equal(await popup.getAttribute("data-household-id"), ids[0]);
     if (!await invitation.evaluate(node => node.open)) await invitation.locator(":scope > summary").click();
     await current.waitFor();
     assert.equal(await history.locator(".current-invitation").count(), 0, "Delivery logs are independent of the current invitation");
     assert.deepEqual(await recordIds(current), ["view-ready", "view-sent"], "ready and last sent for this invitation stay available");
     assert.deepEqual(await recordIds(history), ["view-cancelled"], "a cancellation keeps its own historical status");
-    assert.deepEqual(await recordIds(menu.locator('[data-invite-delivery-submenu="drafts"]')), ["view-failed"]);
+    assert.deepEqual(await recordIds(popup.locator('[data-invite-delivery-submenu="drafts"]')), ["view-failed"]);
     const ready = current.locator('[data-delivery-id="view-ready"]');
     assert.match(await ready.locator(":scope > summary").textContent(), /WhatsApp · Ready/);
     await ready.locator(":scope > summary").click();
@@ -101,13 +100,16 @@ client.rpc=async(name,args)=>{
     assert.match(await sent.innerText(), /Synthetic delivery note/);
     assert.equal(await sent.getByText("Synthetic sent invitation", { exact: true }).count(), 0, "history uses the stored snapshot");
     assert.equal(await sent.locator("button, a, form").count(), 0, "history cannot edit, hand off or re-send a message");
-    await second.locator(":scope > summary .invite-compact-name").click();
-    await second.locator(".current-invitation").waitFor({ state: "attached" });
-    assert.deepEqual(await recordIds(second), ["view-draft"], "records stay scoped to their own household");
-    const draft = second.locator('[data-delivery-id="view-draft"]');
+    await closeHouseholdPopup(popup);
+    await first.locator(".invite-expanded-popup-actions [data-invitation-popup-trigger]:focus").waitFor();
+    await openHouseholdPopup(page, second, "invitation");
+    assert.equal(await popup.getAttribute("data-household-id"), ids[1]);
+    assert.deepEqual(await recordIds(popup), ["view-draft"], "records stay scoped to their own household");
+    const draft = popup.locator('[data-delivery-id="view-draft"]');
     const markReady = draft.locator("[data-mark-delivery-ready]");
     async function openDraft() {
-      const drafts = second.locator('[data-invite-delivery-submenu="drafts"]');
+      if (!await popup.isVisible()) await openHouseholdPopup(page, second, "invitation");
+      const drafts = popup.locator('[data-invite-delivery-submenu="drafts"]');
       if (!await drafts.evaluate(node => node.open)) await drafts.locator(":scope > summary").click();
       await draft.locator(".delivery-message").first().waitFor();
     }
@@ -146,7 +148,7 @@ client.rpc=async(name,args)=>{
     assert.equal(await page.evaluate(() => reviewDraft.status), "draft");
     await markReady.click();
     await second.locator(":scope > summary .invite-copy-invitation").waitFor();
-    const secondInvitation = second.locator('[data-invite-delivery-submenu="current"]');
+    const secondInvitation = popup.locator('[data-invite-delivery-submenu="current"]');
     if (!await secondInvitation.evaluate(node => node.open)) await secondInvitation.locator(":scope > summary").click();
     await draft.locator(":scope > .delivery-message").waitFor();
     assert.equal(await draft.locator(":scope > summary").count(), 0, "opening one current invitation reveals its preview directly");
@@ -162,7 +164,8 @@ client.rpc=async(name,args)=>{
     await demote.click();
     const review = second.locator(":scope > summary .invite-review-action");
     await review.waitFor();
-    assert.equal(await review.evaluate(button => document.activeElement === button), true, "demotion returns focus to Review");
+    await markReady.waitFor();
+    assert.equal(await markReady.evaluate(button => document.activeElement === button), true, "demotion focuses the draft's preparation button");
     const draftSnapshot = await page.evaluate(() => structuredClone(reviewDraft));
     assert.equal(draftSnapshot.status, "draft");
     assert.equal(draftSnapshot.revision, readySnapshot.revision + 1);
@@ -170,10 +173,13 @@ client.rpc=async(name,args)=>{
     assert.deepEqual(draftSnapshot.recipient_snapshot, readySnapshot.recipient_snapshot, "demotion keeps the recipient snapshot");
     assert.deepEqual(await page.evaluate(() => window.__readyAttempts.at(-1).p_values),
       { status: "draft", only_if_ready: true });
+    await closeHouseholdPopup(popup);
     await review.click();
+    await markReady.waitFor();
     await markReady.click();
     await second.locator(':scope > summary [data-invite-copy="invitation"]').getByText("Invitation", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__calls.some(call => call.name === "admin_record_delivery_sent")), false);
+    await closeHouseholdPopup(popup);
 
     await page.evaluate(() => { window.__accessPermissions.sections.households = "none"; });
     await refreshFixture(page);
@@ -186,17 +192,19 @@ client.rpc=async(name,args)=>{
     assert.equal(await pastHouseholds.count(), 2, "Invites-only access retains archived and guestless households");
     for (const [index, id] of ["view-archived", "view-guestless"].entries()) {
       const past = pastHouseholds.nth(index);
-      await past.locator(":scope > summary").click();
-      const entry = past.locator('[data-delivery-id="' + id + '"]');
+      await openHouseholdPopup(page, past, "invitation");
+      const entry = popup.locator('[data-delivery-id="' + id + '"]');
       await entry.locator(":scope > summary").click();
-      assert.equal(await past.locator("[data-bulk-select], .current-invitation, .invitation-send-form, form.delivery-review-form").count(), 0);
+      assert.equal(await popup.locator("[data-bulk-select], .current-invitation, .invitation-send-form, form.delivery-review-form").count(), 0);
       assert.ok(await entry.getByRole("button", { name: "Copy message" }).isVisible(), "historical text stays accessible");
+      await page.setViewportSize({ width: 320, height: 800 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "open history fits a narrow screen");
+      await closeHouseholdPopup(popup);
     }
-    await page.setViewportSize({ width: 320, height: 800 });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "open history fits a narrow screen");
     await page.locator('[data-invite-filter="needs-draft"]').click();
     assert.equal(await inactive.count(), 0, "inactive households do not contribute to draft generation");
     await page.locator('[data-invite-filter="needs-draft"]').click();
+    await openHouseholdPopup(page, first, "invitation");
 
     await page.evaluate(() => {
       const ready = fixtures.invitation_send_queue.find(q => q.status === "ready");
@@ -209,9 +217,13 @@ client.rpc=async(name,args)=>{
     assert.deepEqual(await recordIds(current), ["view-refreshed"]);
     assert.equal(await history.locator("[data-delivery-id]").count(), 0, "the household history uses the reloaded store");
     assert.equal(await inactive.count(), 0, "empty inactive grouping stays hidden");
-    const secondHistory = second.locator("details[id^=invite-delivery-]");
-    if (!await secondHistory.evaluate(node => node.open)) await secondHistory.locator(":scope > summary").click();
-    assert.ok(await second.getByText("No delivery recorded yet.", { exact: true }).isVisible());
+    await closeHouseholdPopup(popup);
+    await openHouseholdPopup(page, second, "invitation");
+    if (!await history.evaluate(node => node.open)) await history.locator(":scope > summary").click();
+    assert.ok(await popup.getByText("No delivery recorded yet.", { exact: true }).isVisible());
+    await closeHouseholdPopup(popup);
+    await openHouseholdPopup(page, first, "invitation");
+    if (!await history.evaluate(node => node.open)) await history.locator(":scope > summary").click();
     await page.evaluate(() => {
       const only = fixtures.invitation_send_queue[0];
       only.status = "sent";

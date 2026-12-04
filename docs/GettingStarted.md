@@ -73,6 +73,6 @@ Venue summaries include mini maps; edit the venue’s saved map URL in its edito
 
 ## Temporary status messages
 
-With **Settings** edit access, open **Settings → Interface → Event messages**. Choose **Phone** for screens below 512 CSS pixels or **Wide** for screens 512 CSS pixels and wider. Set the message filter, **Hide messages after 5 seconds**, and **Show timestamps** for **Admin** and **Guest**. Choose **Save** or **Cancel** for the selected profile. Switching profiles keeps the other profile’s draft available. Timestamps follow the device’s current language and time format. Admin timestamps start enabled and Guest timestamps start disabled.
+With **Settings** edit access, open **Settings → Interface → Event messages**. The editor opens on the current screen profile. **Phone** covers screens below 512 CSS pixels and **Wide** covers screens 512 CSS pixels and wider. Set the message filter, **Hide messages after 5 seconds**, and **Show timestamps** for **Admin** and **Guest**. Choose **Save** or **Cancel** for the selected profile. Switching profiles keeps the other profile’s draft available. Timestamps follow the device’s current language and time format. Admin timestamps start enabled and Guest timestamps start disabled.
 
 ![Event messages on Phone with separate Admin and Guest controls](images/ipad-event-messages.png)

@@ -1,4 +1,5 @@
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
+const { openHouseholdPopup } = require("./helpers/household-popups.cjs");
 const {openBox}=require('./helpers/local-edit-ui.cjs');
 const {selectContentTranslation,openWordingEditor,selectWorkTab}=require('./helpers/language-ui.cjs');
 // Geometry regression for native disclosures; uses only synthetic administration data.
@@ -65,15 +66,15 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await page.locator('[data-tab="invites"]').textContent(),'Main');
  await selectWorkTab(page,'invites');
  const inviteHousehold=page.locator('[data-invite-household="22222222-2222-4222-8222-222222222222"]');
- const inviteName=inviteHousehold.locator(':scope > summary .invite-compact-name');
- if(!await inviteHousehold.evaluate(node=>node.open))await inviteName.click();
- const rsvpPanel=page.locator('#invite-rsvp-22222222-2222-4222-8222-222222222222');
- await rsvpPanel.locator('summary').first().click();
- assert.equal(await rsvpPanel.locator('.invite-rsvp-state').innerText(),'Open');
+ const rsvpTrigger=inviteHousehold.locator('.invite-expanded-popup-actions [data-rsvp-popup-trigger]');
+ const rsvpPanel=await openHouseholdPopup(page,inviteHousehold,'rsvp');
+ assert.equal(await inviteHousehold.evaluate(node=>node.open),true,'RSVP opens from the expanded household');
+ assert.equal(await rsvpPanel.locator('.invite-rsvp-state').innerText(),'Awaiting reply');
  assert.ok(await rsvpPanel.getByRole('cell',{name:'Dinner',exact:true}).first().isVisible());
  if(process.env.RSVP_LAYOUT_PREVIEW&&type.name()==='chromium')await rsvpPanel.screenshot({path:process.env.RSVP_LAYOUT_PREVIEW+'/invites-rsvp-management.png'});
- await inviteName.click();
- assert.equal(await rsvpPanel.isVisible(),false);
+ await rsvpPanel.getByRole('button',{name:'Close',exact:true}).click();
+ await rsvpPanel.waitFor({state:'hidden'});
+ await rsvpTrigger.and(page.locator(':focus')).waitFor();
  await selectWorkTab(page,'food');
  const food=page.locator('.food-compact-item').first();assert.equal(await food.evaluate(n=>n.open),false);assert.ok(await food.getByText('Guest: Bring chilled',{exact:true}).isVisible());assert.ok(await food.getByText('Admin: Private supplier note',{exact:true}).isVisible());
  await food.locator(':scope > summary strong').first().click();assert.equal(await food.locator('.food-expanded').isVisible(),true);assert.ok((await food.textContent()).includes('Private supplier note'));

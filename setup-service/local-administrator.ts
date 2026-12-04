@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { SetupError } from "./management.ts";
 import { block, quote } from "./schema.ts";
 import { installationAssets } from "./installation.ts";
+import { firstAdministratorCredentials, requireConfirmedFirstAdministrator } from "./first-administrator.ts";
 
 type Assets = ReturnType<typeof installationAssets>;
 type Query = (sql: string, parameters?: unknown[]) => Promise<any[]>;
@@ -17,6 +18,7 @@ export class LocalAdministratorInstallation {
   config: { projectUrl: string; publicKey: string; serviceKey: string; siteUrl: string; databaseUrl: string };
   assets: Assets;
   fetcher: typeof fetch;
+  private firstAdminEmail: string | null;
   queryOverride?: Query;
   db: any = null;
   state: any = null;
@@ -24,7 +26,7 @@ export class LocalAdministratorInstallation {
   existingInstallation = false;
   installationId = randomUUID();
   busy = false;
-  constructor(input: Record<string, unknown>, assets: Assets, fetcher = fetch, query?: Query) {
+  constructor(input: Record<string, unknown>, assets: Assets, fetcher = fetch, query?: Query, firstAdminEmail: string | null = null) {
     const fields = ["target", "projectUrl", "publicKey", "serviceKey", "siteUrl", "databaseUrl"];
     if (input.target !== "local" || Object.keys(input).some(key => !fields.includes(key)) ||
         fields.slice(1).some(key => typeof input[key] !== "string" || !(input[key] as string).trim() || (input[key] as string).length > 4096))
@@ -48,6 +50,7 @@ export class LocalAdministratorInstallation {
     value.projectUrl = api.origin;
     value.siteUrl = site.href.replace(/\/*$/, "/");
     this.config = value; this.assets = assets; this.fetcher = fetcher; this.queryOverride = query;
+    this.firstAdminEmail = firstAdminEmail;
   }
   async rows(sql: string, parameters: unknown[] = []) {
     try {
@@ -119,6 +122,7 @@ export class LocalAdministratorInstallation {
   }
   publicState() {
     return { connected:true, local:true, initialized:this.initialized, existingInstallation:this.existingInstallation, version:this.assets.version, siteUrl:this.state?.site_url || this.config.siteUrl,
+      configuredFirstAdministrator:!!this.firstAdminEmail && !this.initialized && !this.state?.progress.administrator,
       steps:Object.fromEntries(localSteps.map(step=>[step,!!this.state?.progress[step]])),
       publicConfig:this.initialized ? {supabaseUrl:this.config.projectUrl,supabaseKey:this.config.publicKey} : null };
   }
@@ -153,17 +157,17 @@ INSERT INTO app_private.installation_state(id,installation_id,schema_version,rel
     await this.refresh();
   }
   async administrator(input: Record<string,unknown>) {
-    const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "", password=input.password;
-    if (!/^\S+@\S+\.\S+$/.test(email) || email.length>254 || typeof password!=="string" || password.length<6 || password.length>1024)
-      throw new SetupError("administrator", "Enter an administrator email and a password of at least 6 characters.");
+    const { email, password } = firstAdministratorCredentials(input, this.firstAdminEmail);
     await this.checkApiCheckpoint();
-    await this.rows(`BEGIN;SELECT pg_advisory_xact_lock(19421,9201);
+    if (!this.firstAdminEmail) {
+      await this.rows(`BEGIN;SELECT pg_advisory_xact_lock(19421,9201);
 ${block(`IF NOT EXISTS(SELECT 1 FROM app_private.installation_state WHERE id AND installation_id=${quote(this.installationId)}::uuid AND initialized_at IS NULL AND (admin_email IS NULL OR admin_email=${quote(email)})) OR EXISTS(SELECT 1 FROM public.event_settings WHERE is_published) OR (${eventData}) THEN RAISE EXCEPTION 'Administrator initialization is closed'; END IF;`)}
 UPDATE app_private.installation_state SET admin_email=${quote(email)} WHERE id;COMMIT;`);
+    }
     let user=(await this.rows("SELECT id,email_confirmed_at FROM auth.users WHERE lower(email)=$1",[email]))[0];
-    const service=this.client(true);
+    if (this.firstAdminEmail) requireConfirmedFirstAdministrator(user);
     if (!user) {
-      const result=await service.auth.admin.createUser({email,password,email_confirm:true});
+      const result=await this.client(true).auth.admin.createUser({email,password,email_confirm:true});
       if (result.error || !result.data.user) throw new SetupError("administrator", "The Auth administrator account could not be created. Check project password requirements and retry; an existing account will not be duplicated.",502);
       user=result.data.user;
     } else if (!user.email_confirmed_at) {
@@ -178,9 +182,10 @@ UPDATE app_private.installation_state SET admin_email=${quote(email)} WHERE id;C
       if (signed.error || signed.data.user?.id!==user.id)
         throw new SetupError("login", "Administrator sign-in failed. For an existing account, enter its current password.",401);
       await this.rows(`BEGIN;SELECT pg_advisory_xact_lock(19421,9201);
-${block(`IF NOT EXISTS(SELECT 1 FROM app_private.installation_state WHERE id AND installation_id=${quote(this.installationId)}::uuid AND initialized_at IS NULL AND admin_email=${quote(email)}) OR EXISTS(SELECT 1 FROM public.admins WHERE user_id<>${quote(user.id)}::uuid) OR EXISTS(SELECT 1 FROM public.event_settings WHERE is_published) OR (${eventData}) THEN RAISE EXCEPTION 'Administrator initialization is closed'; END IF;`)}
+${block(`IF NOT EXISTS(SELECT 1 FROM app_private.installation_state WHERE id AND installation_id=${quote(this.installationId)}::uuid AND initialized_at IS NULL AND (admin_email IS NULL OR admin_email=${quote(email)})) OR EXISTS(SELECT 1 FROM public.admins WHERE user_id<>${quote(user.id)}::uuid) OR EXISTS(SELECT 1 FROM public.event_settings WHERE is_published) OR (${eventData}) THEN RAISE EXCEPTION 'Administrator initialization is closed'; END IF;
+IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id=${quote(user.id)}::uuid AND lower(email)=${quote(email)} AND email_confirmed_at IS NOT NULL) THEN RAISE EXCEPTION 'The Auth account changed'; END IF;`)}
 INSERT INTO public.admins(user_id,name) VALUES(${quote(user.id)}::uuid,'Primary Administrator') ON CONFLICT(user_id) DO NOTHING;
-UPDATE app_private.installation_state SET first_admin_id=${quote(user.id)}::uuid WHERE id;COMMIT;`);
+UPDATE app_private.installation_state SET first_admin_id=${quote(user.id)}::uuid,admin_email=${quote(email)} WHERE id;COMMIT;`);
       const access=await login.rpc("is_admin");
       if (access.error || access.data!==true) throw new SetupError("permissions", "The Auth account exists, but its application administrator/session permissions could not be verified.",502);
       await this.mark("administrator");

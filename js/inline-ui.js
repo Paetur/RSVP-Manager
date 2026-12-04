@@ -254,11 +254,13 @@
         if (trigger?.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
       }, { once: true });
       dialog.addEventListener("cancel", event => {
-        if (dialog.querySelector('[aria-busy="true"]')) { event.preventDefault(); return; }
+        if (dialog.querySelector('[aria-busy="true"], .inline-confirmation[open]')) { event.preventDefault(); return; }
         const forms = [...dialog.querySelectorAll("form")];
         if (forms.some(f => f.dataset.dirty === "true" || window.RSVP_I18N?.isDirty?.(f))) {
           event.preventDefault();
-          R.inlineConfirm(window.RSVP_I18N.t("Discard unsaved changes?"), { trigger: dialog.querySelector("button"), host: dialog, action: "Discard changes" }).then(yes => { if (yes) dialog.close(); });
+          window.RSVP_INLINE.confirm(window.RSVP_I18N.t("Discard unsaved changes?"), {
+            trigger: dialog.querySelector("button"), host: dialog, action: "Discard changes",
+          }).then(yes => { if (yes) dialog.close(); });
         }
       });
       return dialog;

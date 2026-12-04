@@ -89,7 +89,6 @@
     timePreference = "locale",
     pickerPreviewId = 0,
     overviewCards = new Map(),
-    settingsIconAction,
     draggedOverviewId = null,
     inviteScreen = "phone";
   const T = (...args) => window.RSVP_I18N.t(...args);
@@ -154,6 +153,7 @@
         rows: valid(legacyRows, saved?.rows) ? saved.rows : legacy[legacyRows] ?? defaultRows,
         shownFields: shown("shownFields", 1, legacy.shownFields ?? defaultInvitesShownFields),
         twoRowColumns: shown("twoRowColumns", 2, twoRowFallback ?? defaultInvitesTwoRowColumns),
+        // Keep the retired action switches in stored profiles for compatibility.
         showActions: typeof saved?.showActions === "boolean" ? saved.showActions : true,
         ...(screen === "tablet" ? { showInlineActions: saved?.showInlineActions === true } : {}),
         expandedFields: screen === "desktop" ? [] : inviteExpandedFields.flatMap(([key]) =>
@@ -446,11 +446,7 @@
     const replacement = activeId && host.querySelector('[data-overview-setting="' + activeId + '"]');
     replacement?.querySelector(activeGrip ? "[data-overview-grip]:enabled" : "input:enabled")?.focus({ preventScroll: true });
   }
-  function setOverviewCards(cards, iconAction) {
-    if (settingsIconAction !== iconAction) {
-      settingsIconAction = iconAction;
-      syncInviteScreen();
-    }
+  function setOverviewCards(cards) {
     const available = new Map(cards.filter(({ id }) => legacyOverviewTabs.has(id)).map(({ id, label }) => [id, label]));
     if (available.size === overviewCards.size && [...available].every(([id, label]) => overviewCards.get(id) === label)) return;
     overviewCards = available;
@@ -502,7 +498,6 @@
     const sample = element("inviteAppearanceSample");
     sample.dataset.screen = inviteScreen;
     sample.dataset.rows = String(profile.rows);
-    const desktop = inviteScreen === "desktop";
     const paired = profile.rows === 2;
     const rows = R.dom("div", { class: "invite-appearance-sample-grid" });
     const extras = R.dom("div", { class: "invite-appearance-sample-grid invite-appearance-sample-extras" });
@@ -547,25 +542,18 @@
     for (const key of profile.expandedFields) {
       expanded.append(R.dom("dt", {}, T(names.get(key))), R.dom("dd", {}, previewValues[key]));
     }
-    function sampleActions(shown) {
-      if (!shown || !settingsIconAction) return null;
-      const actions = R.dom("div", { class: "invite-appearance-sample-actions" });
-      actions.dataset.inviteSampleActions = "";
-      actions.append(settingsIconAction("show", T("Guest preview"), null, true),
-        settingsIconAction("edit", T("interface.messages.edit"), null, true));
-      return actions;
-    }
-    const inlineActions = sampleActions(desktop ? profile.showActions : paired && profile.showInlineActions);
-    const expandedActions = desktop ? null : sampleActions(profile.showActions);
-    if (inlineActions) rows.append(inlineActions);
+    const expandedActions = R.dom("div", { class: "invite-appearance-sample-actions" });
+    expandedActions.dataset.inviteSampleActions = "";
+    for (const label of ["Household", "Invitation", "RSVP", "Preview"])
+      expandedActions.append(R.dom("span", { class: "invite-copy-pill" }, T(label)));
     const grouping = { relational: "Family", service: "WhatsApp" }[groupingMode(draft?.grouped)];
     const grouped = grouping ? R.dom("div", { class: "invite-appearance-sample-group" }, T(grouping)) : null;
     const sampleRow = element("inviteAppearanceSampleRow");
     sampleRow.replaceChildren(...(grouped ? [grouped, rows] : [rows]));
     if (extras.childElementCount) sampleRow.append(extras);
-    const expandedContent = [expanded.childElementCount ? expanded : null, expandedActions].filter(Boolean);
-    element("inviteAppearanceSampleExpanded").hidden = expandedContent.length === 0;
-    element("inviteAppearanceSampleFields").replaceChildren(...expandedContent);
+    const expandedContent = element("inviteAppearanceSampleFields");
+    expandedContent.replaceChildren(expandedActions);
+    if (expanded.childElementCount) expandedContent.append(expanded);
   }
   function syncInviteScreen() {
     const tabs = element("inviteScreenTabs");
@@ -589,13 +577,9 @@
       key, label, visible.includes(key), inviteFieldRequired(inviteScreen, key), columns && inviteSecondLines[key],
     ]);
     choices.unshift(["household", "Household", true, true, columns && inviteScreen !== "phone" && inviteSecondLines.household]);
-    const actions = ["showActions", "Action buttons", profile.showActions, false];
-    if (inviteScreen === "desktop") choices.push(actions);
-    if (inviteScreen === "tablet" && columns) choices.push(["showInlineActions", "Action buttons", profile.showInlineActions, false]);
     syncInviteCheckboxes(element("inviteShownFieldChoices"), "inviteDefaultField", choices);
     element("inviteExpandedPreferences").hidden = inviteScreen === "desktop";
     const expanded = inviteExpandedFields.map(([key, label]) => [key, label, profile.expandedFields.includes(key), false]);
-    expanded.push(actions);
     syncInviteCheckboxes(element("inviteExpandedFieldChoices"), "inviteExpandedField", expanded);
     renderInviteAppearanceSample(profile, visible);
   }
@@ -1084,13 +1068,11 @@
     });
     element("inviteShownFieldChoices")?.addEventListener("change", ({ target }) => {
       const key = target.dataset.inviteDefaultField;
-      if (key === "showActions" || key === "showInlineActions") stageInviteScreen({ [key]: target.checked });
-      else if (key) stageInviteField(target, key, draft?.invitesProfiles[inviteScreen].rows === 2 ? "twoRowColumns" : "shownFields");
+      if (key) stageInviteField(target, key, draft?.invitesProfiles[inviteScreen].rows === 2 ? "twoRowColumns" : "shownFields");
     });
     element("inviteExpandedFieldChoices")?.addEventListener("change", ({ target }) => {
       const key = target.dataset.inviteExpandedField;
-      if (key === "showActions") stageInviteScreen({ showActions: target.checked });
-      else if (key) stageInviteField(target, key, "expandedFields");
+      if (key) stageInviteField(target, key, "expandedFields");
     });
     overviewForm()?.addEventListener("submit", event => { event.preventDefault(); submit(overviewForm()); });
     element("cancelOverviewAppearance")?.addEventListener("click", () => cancel(overviewForm()));

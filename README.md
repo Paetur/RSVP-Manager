@@ -24,7 +24,7 @@ A fictional event in Dark mode, shown at iPad landscape width.
 
 - Organize households and individual guests in a nested list.
 - Invite different households or guests to different sessions and venues.
-- Review and confirm individual replies, then keep the confirmed list visible.
+- Review replies and organizer changes in household RSVP history, and submit a first RSVP on behalf of a household.
 - Collect food interest and manage access in a grouped household dialog before opening category-based choices. Food Groups reserve every included item together without exceeding capacity.
 - Open shared read-only recipe dialogs with Print and Close, including printable PDFs.
 - Track practical jobs and things to bring in Other.
@@ -36,9 +36,9 @@ A fictional event in Dark mode, shown at iPad landscape width.
 
 ## Downloads and installation
 
-Download **[0.10.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.10.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
+Download **[0.11.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.11.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
 
-Use the current installer for a fresh database. Version 0.10.0 adds organizer corrections for submitted RSVPs, a scrollable Overview and an Event messages editor under Interface settings. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md)
+Use the current installer for a fresh database. Version 0.11.0 adds separate household RSVP and Invitation popups, household RSVP history, and organizer submission. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md)
 
 For a new cloud project, the [trusted automatic setup companion](docs/AutomaticSetup.md) can perform first-time setup from your own computer. The manual wizard and Studio guides remain available. Encryption usage and requirements are in [Backup encryption](docs/BackupEncryption.md).
 

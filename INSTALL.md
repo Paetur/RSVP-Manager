@@ -84,6 +84,8 @@ gh workflow run deploy.yml --repo OWNER/WEBSITE --field release_tag=v0.10.0
 
 Use the workflow filename and release input name from your copy of the [deployment template](deployment/README.md). For direct static hosting without this Actions workflow, upload the wizard's downloaded file as `js/config.js` in the installation directory instead.
 
+The template supports saved backend profiles, switching and rollback through **Deploy RSVP**. After the first managed switch, ordinary deployments use the recorded active profile. If you also install the optional GitHub sign-in service, **Manage Backend Profiles** can start those operations from RSVP, including when the current database is offline. See the [hosted deployment instructions](deployment/README.md) for both paths.
+
 ## Current database and backup contract
 
 `supabase/migrations/20261114034908_baseline.sql` is the baseline, and `supabase/install.sql` is its generated SQL Editor equivalent. Use either installation route once. Do not apply both to the same database. Regenerate/check the SQL Editor file with `node tools/build-install-sql.cjs` / `--check`.

@@ -61,6 +61,7 @@ jobs:
           node tests/studio-functions.cjs
           python3 tests/full-ci-deployment.py
           python3 tests/pages-deployment.py
+          node --test deployment/pages-manager/server.test.mjs
           python3 tests/local-web-publish.py
           node tests/invitation-templates.cjs
           node tests/invitation-picture-db.cjs
@@ -139,7 +140,7 @@ jobs:
       - name: Install pinned project dependencies
         run: npm ci
       - name: Test Local and Cloud setup choices and installer download
-        run: node tests/setup-browser.cjs
+        run: node tests/setup-browser.cjs && node tests/hosted-backends-browser.cjs
       - name: Test trusted automatic setup companion
         run: |
           node --experimental-strip-types tests/automatic-setup-browser.mjs

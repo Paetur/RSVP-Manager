@@ -9,8 +9,10 @@
   const CLIENT_STORAGE_KEY = "rsvp-manager-setup:" + siteRoot.href;
   const codePattern = /^[A-HJ-NP-Z2-9]{8}$/;
   let client = null;
+  let clientConnection = null;
   let preview = null;
   function config() {
+    if (window.RSVP_CONFIG?.backendDeploymentUnavailable === true) return window.RSVP_CONFIG;
     if (preview) return preview;
     let saved = null;
     try {
@@ -22,6 +24,22 @@
     } catch (_) {}
     const deployed = window.RSVP_CONFIG || {};
     return deployed.supabaseUrl && deployed.supabaseKey ? deployed : override;
+  }
+  function pagesManagementOrigin() {
+    // The deployment supplies this independently of any saved Supabase connection.
+    const value = window.RSVP_CONFIG?.pagesManagementUrl;
+    if (typeof value !== "string" || window.location.protocol !== "https:" || !/^https:\/\/[^/?#\\\s]+\/?$/i.test(value)) return "";
+    try {
+      const url = new URL(value);
+      return url.username || url.password ? "" : url.origin;
+    } catch (_) {
+      return "";
+    }
+  }
+  function connectionGuide(target) {
+    return target === "local"
+      ? { path: "docs/LocalSetup.html", title: "Local Supabase setup guide" }
+      : { path: "docs/StudioSetup.html", title: "Manual setup" };
   }
   function normalizeUrl(url) {
     const parsed = new URL(String(url || "").trim());
@@ -49,9 +67,10 @@
       );
     if (clean.split(".").length === 3) {
       try {
+        if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(clean)) throw new Error();
         const part = clean.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
         const claims = JSON.parse(atob(part));
-        if (claims.role && claims.role !== "anon") {
+        if (claims?.role !== "anon") {
           const error = new Error(T("This JWT is not an anon key."));
           error.code = "INVALID_KEY_ROLE";
           throw error;
@@ -60,7 +79,7 @@
         if (e.code === "INVALID_KEY_ROLE") throw e;
         throw new Error(T("The supplied JWT key is malformed."));
       }
-    } else if (!clean.startsWith("sb_publishable_"))
+    } else if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(clean))
       throw new Error(T("Expected a publishable key or legacy anon JWT."));
     return clean;
   }
@@ -74,6 +93,7 @@
       localStorage.setItem(CLIENT_STORAGE_KEY, JSON.stringify(validated));
     } catch (_) {}
     client = null;
+    clientConnection = null;
     return validated;
   }
   function getClient() {
@@ -86,19 +106,23 @@
           "Supabase JavaScript library did not load. Check the network connection.",
         ),
       );
+    const supabaseUrl = normalizeUrl(cfg.supabaseUrl), supabaseKey = validateKey(cfg.supabaseKey);
     client = window.supabase.createClient(
-      normalizeUrl(cfg.supabaseUrl),
-      validateKey(cfg.supabaseKey),
+      supabaseUrl,
+      supabaseKey,
       {
         auth: {
           persistSession: true,
-          storageKey:
-            "rsvp-auth:" + siteRoot.href + ":" + normalizeUrl(cfg.supabaseUrl),
+          storageKey: "rsvp-auth:" + siteRoot.href + ":" + supabaseUrl,
           autoRefreshToken: true,
           detectSessionInUrl: true,
         },
       },
     );
+    // Keep the displayed and exported settings tied to this client if another tab updates setup storage.
+    const deployed = cfg === window.RSVP_CONFIG;
+    const source = deployed ? (cfg.connectionSource === "github-actions" ? "github-actions" : "deployed") : "browser";
+    clientConnection = Object.freeze({ supabaseUrl, supabaseKey, deployed, source });
     return client;
   }
   async function adminRpc(name, args = {}, { notifyAccessLoss = true } = {}) {
@@ -447,8 +471,7 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 500);
   }
-  function configSource() {
-    const cfg = config();
+  function configSource(cfg = config()) {
     return (
       "// Event Invitation public browser configuration. NEVER add a secret/service_role key.\n" +
       "window.RSVP_CONFIG = Object.freeze(" +
@@ -472,7 +495,7 @@
     wrap.append(menu);
     if (focus && button.isConnected) button.focus();
   }
-  function iconPopup(button, content) {
+  function iconPopup(button, content, { hover = false } = {}) {
     installPopupHandlers();
     const wrap = dom("div", { class: "icon-popup-control" }),
       menu = dom("div", { class: "icon-popup-menu hidden" });
@@ -486,18 +509,16 @@
     button.setAttribute("aria-expanded", "false");
 
     button.setAttribute("aria-controls", menu.id);
-    button.addEventListener("click", () => {
-      if (activePopup?.button === button) {
-        closePopups();
-        return;
-      }
+    const focusMenu = () => menu.querySelector("select,input,button")?.focus();
+    function open(fromHover = false) {
       closePopups();
       document.body.append(menu);
       menu.classList.remove("hidden");
       button.setAttribute("aria-expanded", "true");
-      activePopup = { wrap, button, menu, scrollX: window.scrollX, scrollY: window.scrollY };
+      activePopup = { wrap, button, menu, fromHover, scrollX: window.scrollX, scrollY: window.scrollY };
       const rect = button.getBoundingClientRect(),
-        size = menu.getBoundingClientRect();
+        size = menu.getBoundingClientRect(),
+        gap = hover ? 0 : 8;
       menu.style.left =
         Math.max(
           8,
@@ -506,12 +527,45 @@
       menu.style.top =
         Math.max(
           8,
-          rect.bottom + 8 + size.height > innerHeight
-            ? rect.top - size.height - 8
-            : rect.bottom + 8,
+          rect.bottom + gap + size.height > innerHeight
+            ? rect.top - size.height - gap
+            : rect.bottom + gap,
         ) + "px";
-      menu.querySelector("select,input,button")?.focus();
+      if (!fromHover) focusMenu();
+    }
+    button.addEventListener("click", () => {
+      if (activePopup?.button !== button) open();
+      else if (activePopup.fromHover) {
+        activePopup.fromHover = false;
+        focusMenu();
+      } else closePopups();
     });
+    if (hover) {
+      let closeTimer;
+      button.addEventListener("pointerenter", event => {
+        if (event.pointerType !== "mouse" || button.disabled) return;
+        clearTimeout(closeTimer);
+        if (!activePopup) open(true);
+      });
+      menu.addEventListener("pointerenter", () => clearTimeout(closeTimer));
+      const closeAfterHover = event => {
+        if (event.pointerType !== "mouse" || activePopup?.button !== button || !activePopup.fromHover) return;
+        const opened = activePopup;
+        clearTimeout(closeTimer);
+        closeTimer = setTimeout(() => {
+          if (activePopup === opened && opened.fromHover && !menu.contains(document.activeElement)) closePopups();
+        }, 150);
+      };
+      button.addEventListener("pointerleave", closeAfterHover);
+      menu.addEventListener("pointerleave", closeAfterHover);
+      const closeAfterFocus = event => {
+        if (activePopup?.button !== button || wrap.contains(event.relatedTarget) || menu.contains(event.relatedTarget)) return;
+        if (activePopup.fromHover && (button.matches(":hover") || menu.matches(":hover"))) return;
+        closePopups();
+      };
+      button.addEventListener("focusout", closeAfterFocus);
+      menu.addEventListener("focusout", closeAfterFocus);
+    }
     wrap.append(button, menu);
     return wrap;
   }
@@ -726,11 +780,14 @@
     foodCategoryWithin,
     orderedGuests,
     config,
+    pagesManagementOrigin,
     getClient,
+    activeConnection: () => clientConnection,
     adminRpc,
     guestRpc,
     guestPreviewTarget,
     guestPreviewURL,
+    connectionGuide,
     normalizeUrl,
     validateKey,
     savePreview,
@@ -757,4 +814,7 @@
     printRecipe,
     foodTypes,
   };
+  if (pagesManagementOrigin()) {
+    for (const link of document.querySelectorAll("[data-pages-backend-manager]")) link.hidden = false;
+  }
 })();

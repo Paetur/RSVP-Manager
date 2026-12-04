@@ -18,13 +18,15 @@ When only RSVP needs an answer, use **Review RSVP** and **Confirm RSVP**. Your h
 
 Before your first submission, **Add person** lets you add someone to your household while the response window is open. You can indicate whether they are a child. They follow the household’s session invitations, so review their replies too. Contact the organizer if the response window has closed.
 
-Submitting locks your household’s RSVP. Contact the organizer to change attendance or add someone after you submit. Use your original invitation link to see the current replies.
+Submitting locks your household’s RSVP. If you need help replying, contact the organizer, who can submit for your household. Contact them to change attendance or add someone after submission. Use your original invitation link to see the current replies.
 
 Each session shows its welcome message, address and local time. The map thumbnail and **Map & directions** caption open the venue’s directions. Maps need an internet connection.
 
 ## Food
 
 If offered, choose **I can bring food** or **I can’t bring food**. When RSVP is due too, include both answers in **Submit responses**. When only the food question needs an answer, select **Confirm food answer**. You can change your choice before saving. The saved answer records your household’s interest.
+
+If every invited person declines every session they were invited to, the food question and choices are skipped. Review shows when an unanswered food question will be saved as **No** on confirmation. Saved food answers and existing commitments are kept.
 
 Contact the organizer to change a saved food answer. They can also help adjust any dishes you’ve already confirmed.
 

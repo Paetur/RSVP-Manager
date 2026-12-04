@@ -4,6 +4,13 @@ import { createRequire } from "node:module";
 import { createSetupServer } from "../setup-service/server.ts";
 const require = createRequire(import.meta.url),
   { fixture } = require("./helpers/setup-management-fixture.cjs");
+const configuredEmail = "http-owner@example.invalid";
+const administratorId = crypto.randomUUID();
+assert.throws(
+  () => createSetupServer(process.cwd(), { firstAdminEmail: "invalid-email" }),
+  /Set RSVP_BOOTSTRAP_ADMIN_EMAIL to a valid email address/,
+);
+process.env.RSVP_BOOTSTRAP_ADMIN_EMAIL = "  HTTP-OWNER@example.invalid  ";
 const f = await fixture(),
   server = createSetupServer(process.cwd(), { fetcher: f.fetcher });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -71,7 +78,8 @@ try {
   let response = await post("connect", f.config);
   assert.equal(response.status, 200);
   let exposed = await response.text();
-  for (const value of [f.config.serviceKey, f.config.accessToken])
+  assert.equal(JSON.parse(exposed).configuredFirstAdministrator, true);
+  for (const value of [f.config.serviceKey, f.config.accessToken, configuredEmail])
     assert(!exposed.includes(value));
   const refreshed = await fetch(origin + "/setup-api/session", {
     headers: { Cookie: cookie },
@@ -96,13 +104,24 @@ try {
   response = await post("connect", f.config);
   assert.equal(response.status, 200);
   const password = "Synthetic HTTP setup password 123!";
-  for (const step of ["database", "administrator", "secrets", "functions", "configuration", "verification"]) {
-    response = await post(step, step === "administrator" ? { email: "http-owner@example.invalid", password } : {});
+  assert.equal((await post("database", {})).status, 200);
+  assert.equal((await post("administrator", { email: "different@example.invalid", password })).status, 403);
+  assert.equal((await post("administrator", { password })).status, 409, "the setting cannot create a confirmed user");
+  await f.db.query("INSERT INTO auth.users(id,email,encrypted_password) VALUES($1,$2,$3)", [administratorId, configuredEmail, password]);
+  assert.equal((await post("administrator", { password })).status, 409, "an unconfirmed user cannot obtain access");
+  assert.equal((await f.db.query("SELECT email_confirmed_at FROM auth.users")).rows[0].email_confirmed_at, null);
+  await f.db.query("UPDATE auth.users SET email_confirmed_at=now() WHERE id=$1", [administratorId]);
+  assert.equal((await post("administrator", { password: "incorrect password" })).status, 401);
+  assert.equal((await f.db.query("SELECT admin_email FROM app_private.installation_state")).rows[0].admin_email, null);
+  assert.equal((await f.db.query("SELECT count(*)::int AS count FROM public.admins")).rows[0].count, 0);
+  for (const step of ["administrator", "secrets", "functions", "configuration", "verification"]) {
+    response = await post(step, step === "administrator" ? { password } : {});
     assert.equal(response.status, 200, step);
     exposed = await response.text();
-    for (const value of [f.config.serviceKey, f.config.accessToken, password])
+    for (const value of [f.config.serviceKey, f.config.accessToken, password, configuredEmail])
       assert(!exposed.includes(value), step + " response excludes private values");
   }
+  assert.equal((await f.db.query("SELECT user_id FROM public.admins")).rows[0].user_id, administratorId);
   const callCount = f.calls.length;
   for (const step of ["database", "administrator", "secrets", "functions", "configuration", "verification"]) {
     response = await post(step, { email: "different@example.invalid", password });
@@ -110,7 +129,7 @@ try {
     assert.equal((await response.json()).initialized, true);
   }
   assert.equal(f.calls.length, callCount, "completed HTTP session works only from safe cached state after credentials are forgotten");
-  assert.equal(f.state.created, 1, "no second first-admin creation after completion");
+  assert.equal(f.state.created, 0, "configured mode never creates an Auth account");
   response = await post("connect", f.config);
   assert.equal(response.status, 200);
   const reopened = await response.json();
@@ -118,7 +137,7 @@ try {
   assert.equal(reopened.existingInstallation, true);
   const finalSession = await fetch(origin + "/setup-api/session", { headers: { Cookie: cookie } });
   const state = await finalSession.text();
-  for (const value of [f.config.serviceKey, f.config.accessToken, password])
+  for (const value of [f.config.serviceKey, f.config.accessToken, password, configuredEmail])
     assert(!state.includes(value));
   response = await post("disconnect", {});
   assert.equal(response.status, 200);
@@ -130,7 +149,7 @@ try {
   );
 
   console.log(
-    "PASS trusted setup HTTP boundary: loopback host, same-origin/CSRF, private-file denial, credential-free replies, reconnect invalidation, complete install/credential forgetting, all-step closed reentry, initialized reconnect, session recovery/disconnect and request limits.",
+    "PASS trusted setup HTTP boundary: loopback host, same-origin/CSRF, private-file denial, configured administrator requires confirmed account and current password, credential-free replies, reconnect invalidation, complete install/credential forgetting, closed reentry, initialized reconnect, session recovery/disconnect and request limits.",
   );
 } finally {
   await new Promise((resolve) => server.close(resolve));

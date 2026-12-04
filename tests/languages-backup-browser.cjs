@@ -175,7 +175,9 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await page.locator('#mainSectionToggle').click();
  await selectWorkTab(page,'invites');
  await page.locator('#inviteRows details.tree-disclosure').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
- const draftPreview=page.locator('#inviteRows .invite-preview').first();
+ const firstInvite=page.locator('#inviteRows .invite-household').first();
+ await firstInvite.evaluate(node=>{node.open=true;});
+ const draftPreview=firstInvite.locator('[data-expanded-popup-action="preview"]');
  await draftPreview.waitFor({state:'visible'});
  assert.match(await draftPreview.getAttribute('href'),/#guest-preview=[a-f0-9-]{36}$/);
  assert.equal(await page.locator('#inviteRows [aria-label^="Copy invitation link"]').count(),0);

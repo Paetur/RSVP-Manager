@@ -17,11 +17,25 @@ const noticesRpc=client.rpc;client.rpc=async(name,args)=>{
  if(name==='get_public_event_v2'&&result.data?.event)result.data.event.notification_preferences={guest:fixtures.event_settings[0].notification_preferences?.guest};
  return result;
 };`;
+const startupWithTimestampsOff = `
+fixtures.event_settings[0].guest_interface_modes={
+ phone:{notification_preferences:{admin:{showTimestamp:true}}},
+ wide:{notification_preferences:{admin:{showTimestamp:false}}},
+};
+let initialLoad=true;
+const startupRpc=client.rpc;
+client.rpc=async(name,args)=>{
+ if(initialLoad&&name==='admin_load_data'){
+  initialLoad=false;
+  await new Promise(resolve=>{window.__finishInitialEventLoad=resolve;});
+ }
+ return startupRpc(name,args);
+};`;
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const browser = await chromium.launch();
   try {
-    async function pageFor(policy) {
+    async function pageFor(policy, fixture = "") {
       const page = await browser.newPage({
         viewport: { width: 390, height: 1100 },
       });
@@ -36,7 +50,7 @@ const noticesRpc=client.rpc;client.rpc=async(name,args)=>{
         mock + "\n" + extra + "\n" + stageExtra + "\n" + behavior +
         (policy
           ? '\nfixtures.event_settings[0].food_stage="selection";window.__foodAnswer=true;fixtures.food_items[0].recipe_text="Synthetic recipe";fixtures.event_settings[0].notification_preferences={guest:' + JSON.stringify(policy) + "};"
-          : ""));
+          : "") + "\n" + fixture);
       return page;
     }
     const base = "http://127.0.0.1:" + server.address().port,
@@ -261,6 +275,60 @@ const noticesRpc=client.rpc;client.rpc=async(name,args)=>{
     assert.equal(await host.locator("button:visible").count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
+
+    const widePage = await pageFor();
+    await widePage.goto(base + "/admin/");
+    await widePage.locator("#inviteOverviewCounts .invite-stat-row").first().waitFor();
+    await widePage.setViewportSize({ width: 512, height: 1100 });
+    await widePage.locator("#settingsToggle").click();
+    await selectInterfaceSettingsTab(widePage, "messages");
+    assert.equal(
+      await widePage.locator("#notification-tab-wide").getAttribute("aria-selected"),
+      "true",
+      "Event messages opens on the current screen profile",
+    );
+    const wide = widePage.locator("#notification-mode-wide");
+    const timestamps = wide.getByRole("group", { name: "Admin", exact: true })
+      .getByRole("checkbox", { name: "Show timestamps", exact: true });
+    await timestamps.uncheck();
+    await wide.getByRole("button", { name: "Save", exact: true }).click();
+    await wide.getByText("Status message preferences saved.", { exact: true }).waitFor();
+    await refreshFixture(widePage);
+    const notice = widePage.locator("#adminMessage").filter({ hasText: "Event data refreshed." });
+    await notice.waitFor();
+    assert.equal(await notice.locator("time.status-time").count(), 0);
+    await widePage.setViewportSize({ width: 511, height: 1100 });
+    await notice.locator("time.status-time").waitFor();
+    await widePage.setViewportSize({ width: 512, height: 1100 });
+    await notice.locator("time.status-time").waitFor({ state: "detached" });
+    assert.equal(await notice.isVisible(), true);
+    assert.equal(await timestamps.isChecked(), false);
+    await widePage.close();
+
+    const startupPage = await pageFor(null, startupWithTimestampsOff);
+    await startupPage.setViewportSize({ width: 512, height: 1100 });
+    async function checkStartupNotice() {
+      await startupPage.waitForFunction(() => typeof window.__finishInitialEventLoad === "function");
+      const loading = startupPage.locator("#adminMessage").filter({ hasText: "Loading event data…" });
+      await loading.waitFor();
+      assert.equal(await loading.locator(".bulk-invite-spinner").count(), 1);
+      assert.equal(await loading.locator("time.status-time").count(), 0);
+      await startupPage.evaluate(() => window.__finishInitialEventLoad());
+      await startupPage.locator("#adminApp").waitFor();
+      await loading.waitFor({ state: "hidden" });
+    }
+    await startupPage.goto(base + "/admin/");
+    await checkStartupNotice();
+    await startupPage.reload();
+    await checkStartupNotice();
+    await refreshFixture(startupPage);
+    const refreshed = startupPage.locator("#adminMessage").filter({ hasText: "Event data refreshed." });
+    await refreshed.waitFor();
+    assert.equal(await refreshed.locator("time.status-time").count(), 0);
+    await startupPage.setViewportSize({ width: 511, height: 1100 });
+    await refreshed.locator("time.status-time").waitFor();
+    await startupPage.close();
+
     for (const policy of [
       {},
       { autoDismiss: false },
@@ -453,7 +521,7 @@ const noticesRpc=client.rpc;client.rpc=async(name,args)=>{
       await guestPage.close();
     }
     console.log(
-      "PASS status settings UI: separate presets/custom types, explicit Save/Cancel, failed-save drafts, permissions; food notification restored and filtered, optional five-second guest expiry/replacement and persistent receipt/list/follow-up unaffected.",
+      "PASS status settings UI: startup and reload display no premature timestamps, saved Phone/Wide settings govern refresh notices, and presets, drafts, permissions and guest notices pass.",
     );
   } finally {
     await browser.close();

@@ -2,6 +2,7 @@
 const { chromium } = require("playwright"),
   assert = require("node:assert/strict");
 const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
+const { openHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { server, mock, extra } = createFoodHarness("admin-delivery-editor");
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -28,17 +29,12 @@ const { server, mock, extra } = createFoodHarness("admin-delivery-editor");
     );
     await page.locator("[data-tab=invites]").click();
 
-    await page
-      .locator("#inviteRows details.invite-household")
-      .evaluateAll((ns) => ns.forEach((n) => (n.open = true)));
-    await page.waitForFunction(() =>
-      document.querySelector("#inviteRows [data-delivery-id=editor-existing]"),
+    const household = await page.evaluate(() => fixtures.invitation_send_queue[0].household_id);
+    const row = page.locator(`[data-invite-household="${household}"]`);
+    const popup = await openHouseholdPopup(page, row, "invitation");
+    const record = popup.locator(
+      '[data-invite-delivery-submenu="current"] [data-delivery-id=editor-existing]',
     );
-    const record = page.locator(
-      '#inviteRows [data-invite-delivery-submenu="current"] [data-delivery-id=editor-existing]',
-    );
-    const current = record.locator('xpath=ancestor::details[@data-invite-delivery-submenu="current"]');
-    await current.locator(":scope > summary").click();
     await record.getByText("Edit delivery", { exact: true }).click();
     const form = record.locator("details form").first();
     await form.locator(".delivery-customize > summary").click();
@@ -53,6 +49,12 @@ const { server, mock, extra } = createFoodHarness("admin-delivery-editor");
     assert.equal(await status.locator("option[value=ready]").count(), 0);
     assert.equal(await body.inputValue(), "Existing {invitation_link}");
     await subject.fill("Discard this change");
+    await popup.locator(".rsvp-popup-close").click();
+    const discard = popup.locator(".inline-confirmation");
+    await discard.getByText("Discard unsaved changes?", { exact: true }).waitFor();
+    await discard.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await popup.isVisible(), true);
+    assert.equal(await subject.inputValue(), "Discard this change");
     await form.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await subject.inputValue(), "Existing title");
     await subject.fill("Retained draft");
@@ -93,7 +95,7 @@ const { server, mock, extra } = createFoodHarness("admin-delivery-editor");
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS delivery editor: unpublished readiness/link rules, Cancel baseline, failed-save draft retention, explicit revision forwarding and successful retry without sending.",
+      "PASS delivery editor: unpublished readiness/link rules, close confirmation, Cancel baseline, failed-save draft retention, explicit revision forwarding and successful retry without sending.",
     );
   } finally {
     await browser.close();

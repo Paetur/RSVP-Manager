@@ -14,13 +14,14 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
         path.write_text(text)
     public = {
         'index.html': 'website', 'setup.html': 'setup', 'setup-automatic.html': 'automatic setup', 'admin/index.html': 'admin',
+        'admin/backend-deployment.html': 'local backend deployment recovery',
         'INSTALL.md': 'current root installation guide',
         'supabase/install.sql': 'BEGIN; COMMIT;', 'supabase/install-manifest.json': '{}',
         'supabase/studio/manifest.json': '{}', 'supabase/studio/guest-gateway.ts': 'guest source',
         'supabase/studio/admin-invitations.ts': 'admin source',
         'docs/StudioSetup.html': 'cloud guide', 'docs/StudioSetup.js': 'guide copy controls',
         'docs/LocalSetup.html': 'local guide', 'docs/StudioSetup.md': 'plain guide',
-        'js/core.js': 'core', 'css/app.css': 'styles', 'locales/en/interface.json': '{}',
+        'js/core.js': 'core', 'js/backend-deployment.js': 'recovery UI', 'css/app.css': 'styles', 'locales/en/interface.json': '{}',
     }
     for name, text in public.items():
         put(source, name, text)
@@ -38,6 +39,15 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
     config.write_text('synthetic public browser configuration')
     put(target, 'INSTALL.md', 'stale installation guide')
     put(target, 'js/config.production.js', 'preserve runtime production defaults')
+    retired_files = [
+        'docs/UpgradeAlpha7.md', 'docs/UpgradeAlpha8.md', 'docs/UpgradeAlpha9.md',
+        'supabase/upgrades/alpha6-to-alpha7.sql', 'supabase/upgrades/alpha7-to-alpha8.sql',
+        'supabase/upgrades/alpha8-to-alpha9.sql',
+    ]
+    for name in retired_files:
+        put(target, name, 'obsolete download')
+    put(source, 'docs/UpgradeAlpha9.md', 'obsolete guide from an older source tree')
+    put(target, 'supabase/upgrades/site-maintenance.sql', 'preserve unrelated download')
     command = ['python3', str(root / 'deployment/publish-web.py'), str(source), str(config), str(target)]
     subprocess.run(command, check=True, capture_output=True)
     for name, text in public.items():
@@ -47,15 +57,24 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
     assert json.loads((target / 'version.json').read_text())['version'] == '0.9.0-alpha.2'
     assert not (target / 'internal').exists()
     assert not (target / 'supabase/functions').exists()
-    assert not (target / 'supabase/upgrades').exists()
+    assert not (target / 'supabase/upgrades/legacy.sql').exists()
+    for name in retired_files:
+        assert not (target / name).exists(), name
+    assert (target / 'supabase/upgrades/site-maintenance.sql').read_text() == 'preserve unrelated download'
     for name in pilot_scripts:
         assert not (target / name).exists(), name
         assert (source / name).is_file(), name
     subprocess.run(command, check=True, capture_output=True)
     assert (target / 'js/config.production.js').read_text() == 'preserve runtime production defaults'
+    put(base, 'shared-upgrades/alpha6-to-alpha7.sql', 'outside the installed website')
+    linked_site = base / 'linked-website'
+    (linked_site / 'supabase').mkdir(parents=True)
+    (linked_site / 'supabase/upgrades').symlink_to(base / 'shared-upgrades', target_is_directory=True)
+    subprocess.run([*command[:-1], str(linked_site)], check=True, capture_output=True)
+    assert (base / 'shared-upgrades/alpha6-to-alpha7.sql').read_text() == 'outside the installed website'
     outside = base / 'private.html'
     outside.write_text('private')
     (source / 'docs/escape.html').symlink_to(outside)
     assert subprocess.run(command, capture_output=True).returncode != 0
     assert not (target / 'docs/escape.html').exists()
-print('PASS local web publisher: SQL/manifests/root installation guide/code assets, repeat publishing, config preservation and pilot-file/private-file/symlink exclusions.')
+print('PASS local web publisher: setup downloads, repeat publishing, config preservation, retired downloads, and pilot-file/private-file/symlink exclusions.')

@@ -3,6 +3,7 @@ const { chromium } = require("playwright");
 const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
 const { selectWorkTab } = require("./helpers/language-ui.cjs");
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
+const { householdPopup, openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { server, mock, extra } = createFoodHarness("household-sessions");
 const seed = `
 window.__sessionHousehold=fixtures.households.find(h=>!h.archived_at&&fixtures.guests.some(g=>g.household_id===h.id&&!g.archived_at)).id;
@@ -19,14 +20,124 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
   window.__sessionHouseholdSave=args;
   for(const a of args.p_values.session_assignments){if(a.guest_id){fixtures.guest_session_overrides=fixtures.guest_session_overrides.filter(x=>x.guest_id!==a.guest_id||x.session_id!==a.session_id);if(a.is_invited!==null)fixtures.guest_session_overrides.push(a);}else{fixtures.household_session_defaults=fixtures.household_session_defaults.filter(x=>x.household_id!==args.p_id||x.session_id!==a.session_id);fixtures.household_session_defaults.push({household_id:args.p_id,session_id:a.session_id,is_invited:a.is_invited});}}
  }
- return sessionHouseholdRpc(name,args);
+ const result=await sessionHouseholdRpc(name,args);
+ if(name==='admin_household_rsvp_history'){
+  if(window.__failHistory){window.__failHistory=false;return {error:{message:'Synthetic history failure'}};}
+  const correction={event_key:'rsvp-response:2',occurred_at:'2026-12-04T10:24:00Z',action:'admin_correction',actor:'Example organizer',details:{guest:'Example Guest',session:'Dinner',before:'attending',after:'declined',reason:'Confirmed by phone.'}};
+  const original={event_key:'submission:1',occurred_at:'2026-12-03T18:42:00Z',action:'submitted',actor:'Example organizer',details:{source:'admin',responses:[{guest:'Example Guest',session:'Dinner',status:'attending'}],response_count:1}};
+  return {data:args.p_before_key ? {entries:[original],has_more:false} : {entries:[correction],has_more:true}};
+ }
+ if(name==='admin_edit_household_rsvp'&&args.p_changes.submit&&!result.error){
+  const household=fixtures.households.find(h=>h.id===args.p_household_id);
+  const submission={id:crypto.randomUUID(),household_id:household.id,submitted_at:new Date().toISOString(),source:'admin'};
+  fixtures.rsvp_submissions.push(submission);
+  Object.assign(household,{rsvp_state:'locked',latest_rsvp_submission_id:submission.id,rsvp_submitted_at:submission.submitted_at});
+  if(args.p_changes.default_food)household.food_interest=false;
+ }
+ return result;
 };`;
+
+async function checkOrganizerSubmission(page, calls) {
+  const editRpc = "admin_edit_household_rsvp";
+  const before = (await calls(editRpc)).length;
+  const { id, guestId, sessionId, sessionName } = await page.evaluate(() => {
+    const id = crypto.randomUUID(), guestId = crypto.randomUUID();
+    const session = fixtures.event_sessions.find(s => s.is_active && s.requires_rsvp);
+    fixtures.households.push({ id, household_name: "Phone RSVP", invite_code: "KLMNPQRS", rsvp_state: "open", food: true });
+    fixtures.guests.push({ id: guestId, household_id: id, first_name: "Phone", last_name: "Guest", is_child: false });
+    fixtures.household_session_defaults.push({ household_id: id, session_id: session.id, is_invited: true });
+    fixtures.event_settings[0].food_stage = "interest";
+    window.__accessPermissions.sections.households = "edit";
+    return { id, guestId, sessionId: session.id, sessionName: session.name };
+  });
+  await refreshFixture(page);
+  const invite = page.locator('[data-invite-household="' + id + '"]');
+  const panel = householdPopup(page, "rsvp");
+  const open = async () => {
+    if (!await panel.isVisible()) await openHouseholdPopup(page, invite, "rsvp");
+    await panel.getByRole("button", { name: "Edit RSVP", exact: true }).click();
+  };
+  await open();
+  const editor = panel.locator(".rsvp-dialog-form");
+  const button = name => editor.getByRole("button", { name, exact: true });
+  const submit = button("Submit on behalf of household");
+  const attendance = editor.getByRole("combobox", { name: "Phone Guest · " + sessionName, exact: true });
+  const addedAttendance = editor.getByRole("combobox", { name: sessionName, exact: true });
+  const food = editor.getByRole("combobox", { name: "Food interest", exact: true });
+  await food.waitFor();
+  assert.equal(await food.inputValue(), "", "Food interest can be entered before the first submission");
+  await food.selectOption("true");
+  await button("Review changes").click();
+  await editor.getByText("Food interest · I can bring food", { exact: true }).waitFor();
+  await button("Back").click();
+  await food.selectOption("");
+  await submit.click();
+  await editor.getByText("Answer every required RSVP before submitting for this household.", { exact: true }).waitFor();
+  assert.equal(await attendance.evaluate(field => field === document.activeElement), true);
+  assert.equal((await calls(editRpc)).length, before);
+
+  await attendance.selectOption("declined");
+  await food.waitFor({ state: "hidden" });
+  await button("Review changes").click();
+  await editor.getByText(/The RSVP will stay open/).waitFor();
+  await button("Confirm").click();
+  await editor.waitFor({ state: "hidden" });
+  const partial = (await calls(editRpc))[before].p_changes;
+  assert.deepEqual(partial, {
+    responses: [{ guest_id: guestId, session_id: sessionId, status: "declined", expected_status: null }],
+  });
+
+  await open();
+  await button("Add guest").click();
+  await editor.getByLabel("First name", { exact: true }).fill("Additional");
+  await food.waitFor();
+  await submit.click();
+  assert.equal(await addedAttendance.evaluate(field => field === document.activeElement), true);
+  await addedAttendance.selectOption("declined");
+  await food.waitFor({ state: "hidden" });
+  await submit.click();
+  await editor.getByText("No one is attending, so food interest will be saved as No.", { exact: true }).waitFor();
+  await editor.getByText(`Phone Guest · ${sessionName} · Not attending`, { exact: true }).waitFor();
+  await editor.getByText(`Additional · ${sessionName} · Not attending`, { exact: true }).waitFor();
+  assert.equal((await calls(editRpc)).length, before + 1, "Reviewing a submission sends no request");
+  await button("Back").click();
+  assert.equal(await submit.evaluate(action => action === document.activeElement), true);
+  await submit.click();
+  await button("Submit and lock RSVP").click();
+  await editor.waitFor({ state: "hidden" });
+  const submitted = (await calls(editRpc))[before + 1];
+  const { p_expected_state, p_expected_submission_id, p_changes } = submitted;
+  const [added] = p_changes.guests;
+  assert.equal(p_expected_state, "open");
+  assert.equal(p_expected_submission_id, null);
+  assert.equal(p_changes.submit, true);
+  assert.equal(p_changes.default_food, true);
+  assert.equal(p_changes.food, undefined);
+  assert.deepEqual(p_changes.expected_responses, [
+    { guest_id: guestId, session_id: sessionId, status: "declined" },
+    { guest_id: added.id, session_id: sessionId, status: "declined" },
+  ]);
+  assert.deepEqual(p_changes.responses, [
+    { guest_id: added.id, session_id: sessionId, status: "declined", expected_status: null },
+  ]);
+  assert.equal(await panel.locator(".invite-rsvp-state").textContent(), "Locked");
+  await open();
+  assert.equal(await submit.count(), 0, "A submitted household offers corrections only");
+  assert.equal(await food.inputValue(), "false");
+  await button("Cancel").click();
+  await closeHouseholdPopup(panel);
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const browser = await chromium.launch();
   try {
     for (const width of [390, 1160]) {
-      const page = await browser.newPage({ viewport: { width, height: 1100 } }),
+      const page = await browser.newPage({
+          viewport: { width, height: 1100 },
+          // The VM uses its own CA. Verify served bytes with that CA separately.
+          ignoreHTTPSErrors: Boolean(process.env.RSVP_INSTALLED_SITE),
+        }),
         errors = [];
       page.setDefaultTimeout(9000);
       page.on("pageerror", (e) => errors.push(e.message));
@@ -110,14 +221,12 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
       );
       await selectWorkTab(page, "invites");
       const invite = page.locator('[data-invite-household="' + id + '"]');
-      await invite.evaluate((row) => { row.open = true; });
-      const rsvp = invite.locator("details[id^='invite-rsvp-']");
-      await rsvp.evaluate((panel) => { panel.open = true; });
+      const rsvp = await openHouseholdPopup(page, invite, "rsvp");
       const actions = name => rsvp.getByRole("button", { name, exact: true });
       const calls = name => page.evaluate(name => window.__calls.filter(call => call.name === name).map(call => call.args), name);
       const late = actions("Allow a late response");
       await late.click();
-      const lateDialog = page.getByRole("dialog", { name: /^Allow a late response/ });
+      const lateDialog = rsvp.locator(".rsvp-dialog-form");
       const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
       await lateDialog.getByLabel(/^Allow responses until/).fill(future);
       await lateDialog.getByRole("button", { name: "Review changes", exact: true }).click();
@@ -128,6 +237,7 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
       assert.equal(granted.p_household_id, id);
       assert.equal(granted.p_reason, null);
       assert.ok(Date.parse(granted.p_until) > Date.now());
+      await closeHouseholdPopup(rsvp);
       const rawState = width === 390 ? "open" : "locked";
       const { submissionId, sessionName } = await page.evaluate(({ id, rawState }) => {
         const household = fixtures.households.find((h) => h.id === id);
@@ -159,15 +269,30 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
       );
       assert.equal(await addGuest.count(), 0, "Locked households hide Add guest");
       await selectWorkTab(page, "invites");
-      await invite.evaluate((row) => { row.open = true; });
       assert.equal(await invite.locator('[id^="invite-sessions-"]').count(), 0);
-      await rsvp.evaluate((panel) => { panel.open = true; });
+      await openHouseholdPopup(page, invite, "rsvp");
       const editRpc = "admin_edit_household_rsvp";
       for (const label of ["Reopen RSVP", "Lock RSVP", "Allow a late response"]) {
         assert.equal(await actions(label).count(), 0, label + " is unavailable after submission");
       }
+      const history = rsvp.locator(".rsvp-history");
+      const historyRpc = "admin_household_rsvp_history";
+      const firstHistoryCall = (await calls(historyRpc)).length;
+      assert.equal(await history.evaluate(node => node.open), false, "History starts collapsed");
+      await page.evaluate(() => { window.__failHistory = true; });
+      await history.locator(":scope > summary").click();
+      await history.getByText("Could not load RSVP history. Try again.").waitFor();
+      await history.getByRole("button", { name: "Retry", exact: true }).click();
+      await history.getByText("Confirmed by phone.", { exact: false }).waitFor();
+      await history.getByText("Example organizer · Organizer", { exact: true }).waitFor();
+      await history.getByRole("button", { name: "Load older entries", exact: true }).click();
+      await history.getByText("Submitted on behalf of the household", { exact: true }).waitFor();
+      const historyCalls = (await calls(historyRpc)).slice(firstHistoryCall);
+      assert.deepEqual(historyCalls.map(call => [call.p_household_id, call.p_before_key]),
+        [[id, null], [id, null], [id, "rsvp-response:2"]]);
+      await history.locator(":scope > summary").click();
       const openEdit = actions("Edit RSVP");
-      const editRsvp = page.getByRole("dialog", { name: /^Edit RSVP/ });
+      const editRsvp = rsvp.locator(".rsvp-dialog-form");
       const currentState = rsvp.locator(".invite-rsvp-state");
       assert.equal(await currentState.textContent(), "Locked");
       const previewDir = process.env.RSVP_RSVP_PREVIEW;
@@ -260,12 +385,23 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
       });
       await refreshFixture(page);
       await page.waitForFunction(row => !row.isConnected, beforeAccessRefresh);
-      await invite.evaluate(row => { row.open = true; });
-      await rsvp.evaluate(panel => { panel.open = true; });
+      if (!await rsvp.isVisible()) await openHouseholdPopup(page, invite, "rsvp");
       await openEdit.click();
       await attendance.waitFor();
       assert.equal(await guestPencils.count(), 0, "Guest editing requires Households edit access");
       await editRsvp.getByRole("button", { name: "Cancel", exact: true }).click();
+      await closeHouseholdPopup(rsvp);
+      await checkOrganizerSubmission(page, calls);
+      assert.equal(await invite.locator(":scope > summary :is(.invite-preview, .invite-edit-household, [data-household-popup-menu])").count(), 0,
+        "the summary contains no household action shortcuts");
+      const invitation = await openHouseholdPopup(page, invite, "invitation");
+      assert.deepEqual(await invitation.locator("[data-invite-delivery-submenu]").evaluateAll(sections =>
+        sections.map(section => section.dataset.inviteDeliverySubmenu)), ["current", "drafts", "logs"]);
+      if (previewDir) await invitation.screenshot({ path: `${previewDir}/invitation-popup-${width}.png` });
+      await closeHouseholdPopup(invitation);
+      const expandedActions = invite.locator(".invite-expanded-popup-actions");
+      await expandedActions.locator("[data-invitation-popup-trigger]:focus").waitFor();
+      assert.equal(await invite.evaluate(row => row.open), true);
       assert.equal(productionRequests,0,"installed-site fixtures make no production API requests");
       assert.deepEqual(errors, []);
       assert.equal(
@@ -277,7 +413,7 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
       await page.close();
     }
     console.log(
-      "PASS Household session editing, first-response late allowance and locked RSVP corrections with optional notes and retry at 390/1160px.",
+      "PASS Household sessions, RSVP popup history and editing, late allowance, on-behalf submission and separate Invitation popup at 390/1160px.",
     );
   } finally {
     await browser.close();

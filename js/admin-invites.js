@@ -18,11 +18,10 @@
     iconAction,
     editHousehold,
     setDisclosure,
-    rememberDisclosure,
     deliverySection,
     invitationSection,
     managementRpc,
-    rsvpSection,
+    openRsvp,
     householdFacts,
     adminTime,
     show,
@@ -63,6 +62,8 @@
     let selectionOwner, selecting = false;
     let groupingOwner, groupingDefault, groupingOverride;
     let refreshSentRows = () => {}, refreshRowStatuses = () => {};
+    const invitationPopupKey = "invites-household-invitation";
+    let invitationPopup;
 
     function refreshInvitationActivity() {
       $("inviteRows")?.querySelectorAll("details[data-invite-household][open]").forEach(
@@ -142,24 +143,201 @@
       for (const input of quickGrouping.querySelectorAll("input")) input.checked = input.value === grouping;
       return grouping;
     }
-    function openCurrentDelivery(row, householdId) {
-      row.open = true;
-      row.dispatchEvent(new Event("toggle"));
-      const key = "invite-household:" + householdId;
-      rememberDisclosure(key, true);
-      const invitation = row.querySelector(".invite-household-invitation"),
-        current = invitation?.querySelector("[data-primary-delivery]"),
-        submenu = current?.closest("[data-invite-delivery-submenu]") ||
-          invitation?.querySelector('[data-invite-delivery-submenu="logs"]');
-      if (!submenu) return;
-      invitation.open = submenu.open = true;
-      if (current?.matches("details")) current.open = true;
-      rememberDisclosure(key + ":invitation", true);
-      rememberDisclosure(key + ":invitation:" + submenu.dataset.inviteDeliverySubmenu, true);
-      const focus = current?.querySelector("[data-mark-delivery-ready]:enabled") ||
-        current?.querySelector(":scope > summary") || submenu.querySelector(":scope > summary");
-      focus?.focus({ preventScroll: true });
-      focus?.scrollIntoView({ block: "nearest" });
+    function invitationHouseholdRow(householdId) {
+      const id = CSS.escape(householdId);
+      return $("inviteRows").querySelector(`[data-invite-household="${id}"], [data-invite-inactive-household="${id}"]`);
+    }
+    function invitationContext(householdId) {
+      const actor = getActor(), store = getStore();
+      if (!actor || !can("invites")) return null;
+      const household = store.households.find(h => h.id === householdId);
+      if (!household) return null;
+      return {
+        actor, household,
+        active: !household.archived_at && store.guests.some(g => g.household_id === householdId && !g.archived_at),
+        canEdit: can("invites", "edit"),
+        canSend: can("sendInvites") && store.settings?.is_published === true,
+        current: window.RSVP_ADMIN_OVERVIEW.invitationRecords(store, householdId).find(record => record.status !== "cancelled"),
+      };
+    }
+    function inviteDeliveryRecord(body, id) {
+      if (!id) return null;
+      const recordId = CSS.escape(id);
+      return body.querySelector(`[data-delivery-id="${recordId}"]`) || body.querySelector(`[data-delivery-log-queue-id="${recordId}"]`);
+    }
+    function focusDeliveryRecord(popup, id) {
+      const { body, heading } = popup;
+      const record = inviteDeliveryRecord(body, id);
+      for (let item = record; item && item !== body; item = item.parentElement)
+        if (item.matches("details")) item.open = true;
+      const bucket = record?.closest("[data-invite-delivery-submenu]");
+      const focus = record?.querySelector("[data-mark-delivery-ready]:enabled") ||
+        record?.querySelector(":scope > summary") || bucket?.querySelector(":scope > summary") || heading;
+      focus.focus({ preventScroll: true });
+      focus.scrollIntoView({ block: "nearest" });
+    }
+    function hasInvitationEdits(popup) {
+      return Boolean(popup.dialog.querySelector('[aria-busy="true"], .inline-confirmation[open]')) ||
+        [...popup.body.querySelectorAll("form")].some(form => form.dataset.dirty === "true" || window.RSVP_I18N.isDirty(form));
+    }
+    function reconcileInvitation(recordId) {
+      const popup = invitationPopup;
+      if (!popup?.dialog.open) return false;
+      const { dialog, body, heading, context: previous } = popup;
+      const context = invitationContext(dialog.dataset.householdId);
+      if (!context || context.actor !== previous.actor || previous.active !== context.active ||
+          (previous.canEdit && !context.canEdit) || (previous.canSend && !context.canSend)) {
+        dialog.close();
+        return false;
+      }
+      if (recordId) popup.focusRecordId = recordId;
+      if (hasInvitationEdits(popup)) {
+        popup.refreshPending = true;
+        return true;
+      }
+      popup.refreshPending = false;
+      popup.context = context;
+      const focused = document.activeElement;
+      const previousBucket = focused?.closest("[data-invite-delivery-submenu]")?.dataset.inviteDeliverySubmenu;
+      const previousRecord = focused?.closest("[data-delivery-id], [data-delivery-log-queue-id]");
+      const openRecords = [...body.querySelectorAll("details[open][data-delivery-id], details[open][data-delivery-log-queue-id]")];
+      for (const form of body.querySelectorAll("form")) window.RSVP_I18N.markClean(form);
+      renderInvitationPopup(popup);
+      for (const old of openRecords) {
+        const latest = inviteDeliveryRecord(body, old.dataset.deliveryId || old.dataset.deliveryLogQueueId);
+        if (latest?.matches("details")) latest.open = true;
+      }
+      const target = popup.focusRecordId || previousRecord?.dataset.deliveryId || previousRecord?.dataset.deliveryLogQueueId;
+      popup.focusRecordId = null;
+      if (target) focusDeliveryRecord(popup, target);
+      else if (previousBucket) (body.querySelector(`[data-invite-delivery-submenu="${previousBucket}"] > summary`) || heading).focus({ preventScroll: true });
+      else if (!focused?.isConnected) heading.focus({ preventScroll: true });
+      return true;
+    }
+    function renderInvitationPopup(popup) {
+      const { body, householdName, context: { household, active, current } } = popup;
+      const sections = active ? invitationSection(household, current) : deliverySection(household, { historyOnly: true });
+      if (active) {
+        const key = "invite-household:" + household.id + ":invitation:";
+        for (const section of sections.querySelectorAll("[data-invite-delivery-submenu]")) {
+          const name = section.dataset.inviteDeliverySubmenu;
+          setDisclosure(section, key + name, name === "current");
+          const old = body.querySelector(`[data-invite-delivery-submenu="${name}"]`);
+          if (old) section.open = old.open;
+        }
+      } else sections.open = true;
+      householdName.textContent = R.householdName(household);
+      body.replaceChildren(sections);
+    }
+    function openInvitation(householdId, trigger, recordId, revealCurrent = false) {
+      const context = invitationContext(householdId);
+      if (!context || !trigger?.isConnected || invitationPopup) return;
+      const dialog = window.RSVP_POPUPS.create(invitationPopupKey, { class: "invite-invitation-dialog" }, trigger);
+      dialog.dataset.householdId = householdId;
+      const header = R.dom("header", { class: "rsvp-popup-header invite-invitation-dialog-heading" });
+      const labels = R.dom("div");
+      const heading = R.dom("h2", { id: invitationPopupKey + "-heading" }, T("Invitation"));
+      heading.tabIndex = -1;
+      const householdName = R.dom("p", { id: invitationPopupKey + "-household", class: "rsvp-popup-household" });
+      const close = R.dom("button", { type: "button", class: "rsvp-popup-close", title: T("Close") }, "×");
+      close.setAttribute("aria-label", T("Close"));
+      const body = R.dom("div", { class: "rsvp-popup-content" });
+      labels.append(householdName, heading);
+      header.append(labels, close);
+      dialog.append(header, body);
+      dialog.setAttribute("aria-labelledby", `${householdName.id} ${heading.id}`);
+      const popup = { dialog, body, heading, householdName, context };
+      invitationPopup = popup;
+      const retry = () => { if (popup.refreshPending) reconcileInvitation(); };
+      const observer = new MutationObserver(retry);
+      observer.observe(dialog, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy"] });
+      dialog.addEventListener("change", event => {
+        const form = event.target.closest("form");
+        if (!form) return;
+        form.dataset.dirty = String([...form.querySelectorAll("[data-clean-original]")].some(control =>
+          (control.type === "checkbox" || control.type === "radio" ? String(control.checked) : control.value) !== control.dataset.cleanOriginal));
+        queueMicrotask(retry);
+      });
+      dialog.addEventListener("rsvp:form-saved", event => {
+        const form = event.target;
+        if (!form.matches("form")) return;
+        window.RSVP_I18N.markClean(form);
+        form.dataset.dirty = "false";
+        popup.focusRecordId = form.closest("[data-delivery-id]")?.dataset.deliveryId;
+      });
+      close.addEventListener("click", () => {
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+      });
+      dialog.addEventListener("close", () => {
+        observer.disconnect();
+        invitationPopup = null;
+        for (const form of body.querySelectorAll("form")) window.RSVP_I18N.markClean(form);
+        if (trigger.isConnected && !trigger.disabled && trigger.getClientRects().length) return;
+        const row = invitationHouseholdRow(householdId);
+        const matchingTrigger = trigger.matches(".invite-review-action") ? row?.querySelector(".invite-review-action") :
+          row?.querySelector("[data-invitation-popup-trigger]");
+        const replacement = [matchingTrigger, row?.querySelector("[data-invitation-popup-trigger]"),
+          row?.querySelector(":scope > summary"), $("inviteSearchToggle")]
+          .find(control => control?.getClientRects().length);
+        replacement?.focus({ preventScroll: true });
+      }, { once: true });
+      renderInvitationPopup(popup);
+      $("adminApp").append(dialog);
+      dialog.openInline();
+      if (recordId || revealCurrent) {
+        if (!recordId && !context.current && context.active)
+          body.querySelector('[data-invite-delivery-submenu="logs"]').open = true;
+        focusDeliveryRecord(popup, recordId || context.current?.id);
+      } else heading.focus({ preventScroll: true });
+    }
+    function popupTrigger(household, kind, expanded = false) {
+      const label = T(kind === "rsvp" ? "RSVP" : "Invitation");
+      const trigger = R.dom("button", { type: "button", class: expanded ? "invite-expanded-popup-action" : "invite-household-launch" });
+      if (expanded) {
+        trigger.dataset.expandedPopupAction = kind;
+        trigger.append(R.dom("span", { class: "invite-copy-pill" }, label));
+      } else trigger.textContent = label;
+      trigger.dataset.invitePopup = kind;
+      trigger.setAttribute(`data-${kind}-popup-trigger`, household.id);
+      trigger.setAttribute("aria-haspopup", "dialog");
+      trigger.setAttribute("aria-label", label + " · " + R.householdName(household));
+      trigger.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!getActor() || !can("invites") || !trigger.isConnected) return;
+        if (kind === "rsvp") openRsvp(household.id, trigger);
+        else openInvitation(household.id, trigger);
+      });
+      return trigger;
+    }
+    function expandedPopupActions(household, showEdit, showPreview) {
+      const name = R.householdName(household);
+      const actions = R.dom("div", { class: "invite-expanded-popup-actions" });
+      actions.setAttribute("role", "group");
+      actions.setAttribute("aria-label", T("interface.messages.invitation_custom_actions"));
+      if (showEdit) {
+        const label = T("interface.messages.edit_household") + name;
+        const edit = R.dom("button", { type: "button", class: "invite-expanded-popup-action invite-edit-household", title: label });
+        edit.dataset.expandedPopupAction = "household";
+        edit.setAttribute("aria-label", label);
+        edit.setAttribute("aria-haspopup", "dialog");
+        edit.append(R.dom("span", { class: "invite-copy-pill" }, T("Household")));
+        edit.addEventListener("click", () => editHousehold(household.id, edit));
+        actions.append(edit);
+      }
+      actions.append(popupTrigger(household, "invitation", true), popupTrigger(household, "rsvp", true));
+      if (showPreview) {
+        const label = T("Preview");
+        const preview = R.dom("a", { class: "invite-expanded-popup-action invite-preview", title: label });
+        preview.dataset.expandedPopupAction = "preview";
+        preview.setAttribute("aria-label", label + " · " + name);
+        preview.href = R.guestPreviewURL(household.id);
+        preview.target = "_blank";
+        preview.rel = "noopener noreferrer";
+        preview.append(R.dom("span", { class: "invite-copy-pill" }, label));
+        actions.append(preview);
+      }
+      return actions;
     }
     function countFilterButton(label, count, pressed, measure) {
       const button = R.dom("button", { type: "button", class: "stat-row invite-stat-row" });
@@ -439,6 +617,9 @@
       }));
     }
     function render() {
+      reconcileInvitation();
+      const focused = document.activeElement?.closest("#inviteRows [data-expanded-popup-action]");
+      const focusedHousehold = focused?.closest("[data-invite-household]")?.dataset.inviteHousehold;
       const store = getOverviewStore();
       const activeFilters = new Map();
       const addActiveFilter = (category, value) => {
@@ -578,16 +759,8 @@
       renderSeenSummary(visible);
       visibleHouseholdIds = visible.map(model => model.h.id);
       onVisibleHouseholds(visibleHouseholdIds.slice());
-      const wantsInlineActions = desktop ? profile.showActions :
-        screen === "tablet" && rowLayout === 2 && profile.showInlineActions;
-      const wantsExpandedActions = !desktop && profile.showActions;
-      const showActions = wantsInlineActions || wantsExpandedActions;
-      const showPreview = showActions && canPreviewGuest();
-      const showEdit = showActions && !store.settings?.is_published && can("households", "edit");
-      const inlineActions = wantsInlineActions && (showPreview || showEdit);
-      const expandedActions = wantsExpandedActions && (showPreview || showEdit);
-      const actionCount = inlineActions ? Number(showPreview) + Number(showEdit) : 0;
-      box.style.setProperty("--invite-row-action-count", actionCount);
+      const showPreview = canPreviewGuest();
+      const showEdit = !store.settings?.is_published && can("households", "edit");
       const showText = window.RSVP_ADMIN_PREFERENCES.invitesShowText;
       const stackedPhone = phone && rowLayout === 2;
       const columns = [
@@ -597,14 +770,13 @@
           return [{ key, label }];
         }),
         ...(showFoodColumn ? [{ key: "food", label: "Food" }] : []),
-        ...(inlineActions || selecting && !stackedPhone ? [{ key: "selection", label: "" }] : []),
+        ...(selecting && !stackedPhone ? [{ key: "selection", label: "" }] : []),
       ];
       const phonePrimaryKeys = ["identity", "delivery", "reply", "selection"];
       const primaryColumns = phone ? columns.filter(({ key }) => phonePrimaryKeys.includes(key)) : columns;
       const phoneExtras = phone ? columns.filter(({ key }) => !phonePrimaryKeys.includes(key)) : [];
-      const minimumControlWidth = desktop && selecting ? 74 : 44;
       box.style.setProperty("--invite-columns", primaryColumns.map(col =>
-        col.key === "selection" ? `max(${minimumControlWidth}px, var(--invite-row-controls-width))` :
+        col.key === "selection" ? (desktop ? "74px" : "44px") :
         col.key === "identity" ? "minmax(0, 1.5fr)" :
         col.key === "householdInfo" ? "minmax(0, .8fr)" :
         col.key === "serviceInfo" ? "minmax(var(--invite-copy-track-min, 0px), .8fr)" :
@@ -612,7 +784,6 @@
       box.style.setProperty("--invite-phone-details", displayedFields.has("reply") ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)");
       const heading = R.dom("div", { class: "invite-overview-heading" });
       for (const col of primaryColumns) {
-        if (col.key === "selection" && !desktop && !selecting) continue;
         const cell = R.dom("span", { class: col.key === "selection" ? "invite-overview-select" : "invite-column-label" }, col.label ? T(col.label) : "");
         heading.append(cell);
       }
@@ -640,24 +811,6 @@
           selection = R.dom("span", { class: "invite-overview-select" }),
           name = R.householdName(h);
         identity.append(R.dom("strong", { class: "invite-compact-name" }, name));
-        function appendActionButtons(actions) {
-          if (showPreview) {
-            const preview = R.dom("a", { class: "admin-row-icon invite-preview", title: T("Preview") });
-            preview.setAttribute("aria-label", T("Preview") + " · " + name);
-            preview.href = R.guestPreviewURL(h.id);
-            preview.target = "_blank";
-            preview.rel = "noopener noreferrer";
-            preview.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
-            actions.append(preview);
-          }
-          if (showEdit) {
-            const edit = iconAction("edit", T("interface.messages.edit_household") + name,
-              () => editHousehold(h.id, edit), false, "invite-edit-household");
-            edit.setAttribute("aria-haspopup", "dialog");
-            actions.append(edit);
-          }
-        }
-        if (inlineActions) appendActionButtons(selection);
         const meta = T("interface.messages.count_guests", { count: model.guests }) + " · " +
           (h.language || store.settings?.default_language || "en").toUpperCase();
         const householdInfo = R.dom("span", { class: "invite-overview-household-info" });
@@ -712,10 +865,11 @@
               title: T("Review"),
             });
             primary.setAttribute("aria-label", T("Review") + " · " + R.householdName(h));
+            primary.setAttribute("aria-haspopup", "dialog");
             primary.addEventListener("click", event => {
               event.preventDefault();
               event.stopPropagation();
-              if (getActor() && can("invites") && row.isConnected) openCurrentDelivery(row, h.id);
+              openInvitation(h.id, primary, model.latest?.id, true);
             });
           } else {
             primary = copyButton(model, "invitation", "invite-copy-action invite-copy-invitation");
@@ -828,19 +982,13 @@
           reply.append(replyFood);
         }
         const content = R.dom("div", { class: "invite-household-content" });
-        if (fields.childElementCount || expandedActions) {
+        content.append(expandedPopupActions(h, showEdit, showPreview));
+        if (fields.childElementCount) {
           const expandedDetails = R.dom("div", { class: "invite-expanded-details" });
-          if (fields.childElementCount) expandedDetails.append(fields);
-          if (expandedActions) {
-            const actions = R.dom("div", { class: "invite-expanded-actions" });
-            actions.setAttribute("role", "group");
-            actions.setAttribute("aria-label", T("Action buttons"));
-            appendActionButtons(actions);
-            expandedDetails.append(actions);
-          }
+          expandedDetails.append(fields);
           content.append(expandedDetails);
         }
-        let filled = false, facts, invitation, latestActivityRequest = 0;
+        let filled = false, facts, latestActivityRequest = 0;
         function renderHouseholdFacts() {
           const summary = householdFacts(model.h);
           const value = R.dom("dd", {}, model.lastSent ? adminTime(model.lastSent) : T("Not yet"));
@@ -878,14 +1026,6 @@
           }
         }
         activityReaders.set(row, refreshActivity);
-        function renderInvitationSection() {
-          const next = invitationSection(originalHousehold || h, model.latest);
-          next.classList.add("invite-household-invitation");
-          setDisclosure(next, key + ":invitation", true);
-          for (const section of next.querySelectorAll("[data-invite-delivery-submenu]"))
-            setDisclosure(section, key + ":invitation:" + section.dataset.inviteDeliverySubmenu);
-          return next;
-        }
         function fillSections() {
           if (filled) return;
           filled = true;
@@ -893,14 +1033,6 @@
             facts = renderHouseholdFacts();
             content.append(facts);
           }
-          const rsvp = rsvpSection(originalHousehold || h);
-          rsvp.id = "invite-rsvp-" + h.id;
-          const locked = h.rsvp_state === "locked" || Boolean(h.latest_rsvp_submission_id);
-          rsvp.querySelector("summary").replaceChildren(T("RSVP"), " ",
-            R.dom("small", { class: "invite-rsvp-state muted" }, T(locked ? "Locked" : "Open")));
-          setDisclosure(rsvp, key + ":rsvp");
-          invitation = renderInvitationSection();
-          content.append(rsvp, invitation);
         }
         row.addEventListener("toggle", () => {
           if (!row.open) return;
@@ -938,13 +1070,6 @@
             renderReplyStatus();
             const lastSent = facts?.querySelector('[data-shortcut-fact="last_sent"]');
             if (lastSent) lastSent.textContent = model.lastSent ? adminTime(model.lastSent) : T("Not yet");
-            // Preserve an open editor while reconciling a background save.
-            if (invitation && !invitation.contains(focused) &&
-                !invitation.querySelector('[data-dirty="true"], .record-open, .local-editor-open')) {
-              const nextSection = renderInvitationSection();
-              invitation.replaceWith(nextSection);
-              invitation = nextSection;
-            }
           }
           renderSendFeedback();
           const current = selection.querySelector("input"), fresh = current && getSelectionControl(h.id)?.querySelector("input");
@@ -1081,6 +1206,7 @@
       };
       refreshSentRows = (ids, { recorded = false } = {}) => {
         if (!box.contains(list)) return;
+        if (recorded && ids.includes(invitationPopup?.dialog.dataset.householdId)) reconcileInvitation();
         if (!recorded) {
           for (const id of ids) renderedRows.get(id)?.refreshSentRow();
           refreshSelectionHeading();
@@ -1128,6 +1254,12 @@
         renderEmpty(models);
       };
       refreshInvitationActivity();
+      if (focusedHousehold) {
+        const row = invitationHouseholdRow(focusedHousehold);
+        const action = row?.querySelector(`[data-expanded-popup-action="${CSS.escape(focused.dataset.expandedPopupAction)}"]:not(:disabled)`);
+        const replacement = action?.getClientRects().length ? action : row?.querySelector(":scope > summary");
+        replacement?.focus({ preventScroll: true });
+      }
     }
 
     function inactiveHouseholds(models, searching) {
@@ -1135,21 +1267,10 @@
       group.append(R.dom("summary", {}, T("Inactive households") + " · " + models.length));
       setDisclosure(group, "invite-inactive-households", searching);
       for (const { h } of models) {
-        const row = R.dom("details", { class: "admin-management" });
+        const row = R.dom("div", { class: "invite-inactive-row" });
         row.dataset.inviteInactiveHousehold = h.id;
         const label = R.householdName(h) + (h.archived_at ? T("interface.messages.archived_2") : "");
-        row.append(R.dom("summary", {}, label));
-        const key = "invite-inactive-household:" + h.id;
-        function fill() {
-          if (!row.open || row.childElementCount > 1) return;
-          const details = deliverySection(h, { historyOnly: true });
-          details.id = "invite-delivery-" + h.id;
-          setDisclosure(details, key + ":delivery", true);
-          row.append(details);
-        }
-        setDisclosure(row, key);
-        row.addEventListener("toggle", fill);
-        fill();
+        row.append(R.dom("span", {}, label), popupTrigger(h, "invitation"));
         group.append(row);
       }
       return group;
@@ -1171,26 +1292,16 @@
       $("inviteSearchToggle")?.focus({ preventScroll: true });
     });
 
-    function openHousehold(householdId) {
+    function openHousehold(householdId, recordId) {
       resetFilters();
-      rememberDisclosure("invite-household:" + householdId, true);
       render();
-      const rows = $("inviteRows");
-      const escapedId = CSS.escape(householdId);
-      const row = rows.querySelector('[data-invite-household="' + escapedId + '"]') ||
-        rows.querySelector('[data-invite-inactive-household="' + escapedId + '"]');
+      const row = invitationHouseholdRow(householdId);
       if (!row) { window.RSVP_ADMIN_SEARCH.enhance({ R, T, iconAction }).open("inviteSearch"); return; }
-      if (!row.dataset.inviteInactiveHousehold) {
-        openCurrentDelivery(row, householdId);
-        return;
-      }
-      row.parentElement.open = true;
-      row.open = true;
-      row.dispatchEvent(new Event("toggle"));
-      const delivery = row.querySelector("#invite-delivery-" + escapedId);
-      if (delivery) delivery.open = true;
+      for (let parent = row.parentElement; parent && parent !== $("inviteRows"); parent = parent.parentElement)
+        if (parent.matches("details")) parent.open = true;
+      if (row.matches("details")) row.open = true;
       row.scrollIntoView({ block: "nearest" });
-      row.querySelector("summary")?.focus();
+      openInvitation(householdId, row.querySelector("[data-invitation-popup-trigger]"), recordId, true);
     }
     function renderScreenChange() {
       if ($("inviteRows").dataset.screen !== screenSize() && getActor() && getStore().settings && can("invites")) render();
@@ -1227,6 +1338,9 @@
     document.addEventListener("pointerdown", closeOutsideToolbarChoice);
     document.addEventListener("focusin", closeOutsideToolbarChoice);
     return { render, openHousehold, refreshInvitationActivity, refreshOverviewCounts,
+      focusInvitation(householdId, recordId) {
+        return invitationPopup?.dialog.dataset.householdId === householdId && reconcileInvitation(recordId);
+      },
       refreshSentRows: (...args) => refreshSentRows(...args),
       getVisibleHouseholdIds: () => visibleHouseholdIds.slice() };
   }

@@ -3664,8 +3664,118 @@ html[data-theme="dark"] code {
 .invite-rsvp-food strong {
   color: var(--ink);
 }
+/* Household RSVP and Invitation share the same popup chrome. */
+#adminApp :is(.rsvp-household-dialog, .invite-invitation-dialog) {
+  width: min(42rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+}
+.rsvp-popup-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.rsvp-popup-header :is(h2, p) { margin: 0; }
+.rsvp-popup-household { color: var(--muted); font-size: .78rem; }
+.rsvp-popup-close {
+  flex: none;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+  color: var(--action-text);
+  line-height: 1.15;
+}
+.rsvp-popup-close:hover { background: var(--light); }
+.rsvp-popup-content { padding: 12px 16px 16px; }
+.rsvp-popup-content .invite-rsvp-body { padding: 0; }
+.rsvp-popup-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rsvp-popup-toolbar .invite-rsvp-state { margin-inline-start: 0; }
+.rsvp-popup-content .invite-household-submenus { padding: 0; }
+.rsvp-history { margin-block: 4px 0; }
+.rsvp-history-entries { border-top: 1px solid var(--line); }
+.rsvp-history-entry + .rsvp-history-entry { border-top: 1px solid var(--line); }
+.rsvp-history-entry-summary {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  grid-template-areas: "marker time actor" "marker heading heading";
+  align-items: center;
+  gap: 2px 8px;
+  padding: 7px 10px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.rsvp-history-entry-summary::-webkit-details-marker { display: none; }
+summary.rsvp-history-entry-summary::before {
+  content: "";
+  grid-area: marker;
+  width: 6px;
+  height: 6px;
+  border: solid var(--action-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.rsvp-history-entry[open] > summary::before { transform: rotate(45deg); }
+.rsvp-history-time { grid-area: time; }
+.rsvp-history-actor { grid-area: actor; text-align: end; }
+.rsvp-history-heading {
+  grid-area: heading;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  color: var(--ink);
+}
+.rsvp-history-time, .rsvp-history-context, .rsvp-history-actor {
+  color: var(--muted);
+  font-size: .75rem;
+}
+.rsvp-history-time { font-variant-numeric: tabular-nums; }
+.rsvp-history-details {
+  margin: 0 9px 8px;
+  padding: 6px 9px;
+  background: var(--light);
+  border-radius: 7px;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.rsvp-history-details :is(p, ul) { margin-block: 0; }
+.rsvp-history-details ul { padding-inline-start: 1.1em; }
+.rsvp-history-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 9px; }
+.rsvp-history-actions:empty { display: none; }
+.rsvp-history-status { margin: 0; }
+.rsvp-history-status:empty { display: none; }
+.rsvp-history-actions:has(> .rsvp-history-status:empty + [hidden]) { display: none; }
+@media (max-width: 520px) {
+  .rsvp-popup-header, .rsvp-popup-content { padding-inline: 10px; }
+}
+@media (max-width: 380px) {
+  .rsvp-history-entry-summary {
+    grid-template-columns: 8px minmax(0, 1fr);
+    grid-template-areas: "marker time" "marker actor" "marker heading";
+  }
+  .rsvp-history-actor { text-align: start; }
+}
+@media (pointer: coarse) {
+  .rsvp-popup-close { min-width: 44px; min-height: 44px; }
+}
 #adminApp .rsvp-admin-dialog {
   width: min(30rem, calc(100vw - 24px));
+}
+#adminApp .rsvp-admin-dialog.rsvp-household-dialog {
+  width: min(42rem, calc(100vw - 24px));
 }
 #adminApp :is(.rsvp-admin-dialog.rsvp-dialog-with-fields, .rsvp-guest-dialog) {
   width: min(42rem, calc(100vw - 24px));
@@ -9133,11 +9243,7 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 #inviteRows {
   --invite-columns: minmax(200px, 1.6fr) minmax(90px, 1fr) minmax(100px, 1fr) minmax(80px, .8fr) minmax(160px, 1.2fr);
   --invite-row-icon-size: 29px;
-  --invite-row-control-gap: 6px;
-  --invite-checkbox-width: 0px;
-  --invite-row-controls-width: calc(var(--invite-checkbox-width) + var(--invite-row-action-count, 0) * (var(--invite-row-icon-size) + var(--invite-row-control-gap)));
 }
-#inviteRows[data-selecting="true"] { --invite-checkbox-width: 44px; }
 #inviteRows[data-screen="tablet"] { --invite-row-icon-size: 44px; }
 .invite-overview-heading,
 #adminApp .invite-overview-row {
@@ -9148,6 +9254,19 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 }
 #adminApp .invite-overview-row > .invite-overview-recipient,
 #adminApp .invite-overview-reply { font-size: .82rem; line-height: 1.25; }
+.invite-inactive-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; }
+.invite-inactive-row > span { min-width: 0; overflow-wrap: anywhere; }
+#adminApp .invite-inactive-row .invite-household-launch {
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 7px;
+  font-size: .74rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  #adminApp .invite-inactive-row .invite-household-launch { min-height: 44px; }
+}
 .invite-overview-heading {
   font-size: 0.8rem;
   border: 1px solid var(--line);
@@ -9304,7 +9423,26 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   gap: 4px 6px;
   margin: 0;
 }
-.invite-expanded-actions { display: flex; align-items: center; gap: 6px; }
+#adminApp .invite-expanded-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 6px;
+  margin-block: 5px 7px;
+}
+#adminApp .invite-expanded-popup-action {
+  display: inline-grid;
+  place-items: center;
+  min-height: var(--invite-row-icon-size);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--action-text);
+  text-decoration: none;
+}
+#adminApp .invite-expanded-popup-action .invite-copy-pill { font-weight: 650; }
+#adminApp .invite-expanded-popup-action:hover .invite-copy-pill { border-color: var(--action-text); }
 /* Delivery messages, send controls and invitation-template editors. */
 .delivery-message {
   font: inherit;
@@ -9581,7 +9719,6 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 .invite-appearance-sample-field strong { color: var(--muted); font-size: .78rem; }
 .invite-appearance-sample-field time { font-size: .75rem; }
 .invite-appearance-sample-chips, .invite-appearance-sample-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-.invite-appearance-sample-actions .admin-row-icon:disabled { opacity: 1; cursor: default; }
 .invite-appearance-sample-expanded { padding-inline: 10px; border-block-start: 1px solid var(--line); }
 .invite-appearance-sample-expanded > summary { padding-block: 10px; cursor: pointer; }
 .invite-appearance-sample-expanded[open] > div { padding-block-end: 10px; }
@@ -9593,7 +9730,7 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 }
 .invite-appearance-sample-facts > dt { color: var(--muted); }
 .invite-appearance-sample-facts > dd { margin: 0; }
-.invite-appearance-sample-facts + .invite-appearance-sample-actions { margin-block-start: 8px; }
+.invite-appearance-sample-actions + .invite-appearance-sample-facts { margin-block-start: 8px; }
 .template-choice-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -10184,20 +10321,10 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: var(--invite-row-control-gap);
   min-width: 44px;
   min-height: 44px;
 }
-#adminApp :is(.invite-overview-select, .invite-expanded-actions) > .admin-row-icon {
-  flex: none;
-  width: var(--invite-row-icon-size);
-  height: var(--invite-row-icon-size);
-  border-radius: 50%;
-  background: var(--light);
-  color: var(--action-text);
-  text-decoration: none;
-}
-#adminApp .invite-expanded-actions > .admin-row-icon { width: 44px; height: 44px; }
+#adminApp .invite-overview-heading > .invite-overview-select:empty { min-height: 0; }
 #adminApp .invite-overview-select > .bulk-invite-select {
   display: flex;
   flex: none;
@@ -10721,9 +10848,201 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 .database-panel .database-tab-panel {
   min-width: 0;
 }
+.database-tabs {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
 .database-tabs button[hidden],
 .database-panel .database-tab-panel[hidden] {
   display: none;
+}
+.database-backend-current {
+  max-width: 36rem;
+  overflow-wrap: anywhere;
+}
+.database-connection-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+  font-size: 0.82rem;
+}
+.database-connection-summary dt {
+  color: var(--muted);
+}
+.database-connection-summary dd {
+  margin: 0;
+  min-width: 0;
+}
+#databaseConnectionSource {
+  font-weight: 700;
+}
+.database-connection-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.database-connection-value:enabled:hover {
+  background: var(--light);
+}
+.database-connection-value:focus-visible {
+  outline: 2px solid var(--action-text);
+  outline-offset: 2px;
+}
+.database-connection-value svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted);
+}
+.database-connection-actions > .form-feedback {
+  flex-basis: auto;
+}
+[data-local-backend-recovery][hidden] {
+  display: none;
+}
+.database-backend-profiles {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#adminApp .database-backend-profiles[hidden],
+#adminApp .database-backend-profiles [hidden] {
+  display: none;
+}
+.database-backend-profiles > label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.database-backend-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:is(#adminApp, .hosted-backends) .database-backend-toolbar > select {
+  flex: 1 1 14rem;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) center, calc(100% - 12px) center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  :is(#adminApp, .hosted-backends) .database-backend-toolbar > select {
+    appearance: auto;
+    padding-inline-end: 12px;
+    background-image: none;
+  }
+}
+.database-backend-profiles :is(input, select) {
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+.database-backend-profiles .stacked-form {
+  margin-top: 10px;
+  gap: 10px;
+}
+.database-backend-profiles .stacked-form label {
+  gap: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.database-backend-profiles .stacked-form .form-actions,
+.database-backend-profiles .stacked-form p {
+  margin: 0;
+}
+#databaseBackendStatus {
+  margin: 0;
+}
+#databaseBackendStatus:not(:empty) {
+  margin-top: 8px;
+}
+.backend-deployment {
+  max-width: 46rem;
+  padding-block: clamp(20px, 6vw, 56px);
+}
+.backend-deployment-back {
+  display: inline-block;
+  margin-bottom: 12px;
+}
+.backend-deployment-panel h1 {
+  margin: 0 0 16px;
+  font-size: clamp(1.4rem, 4vw, 2rem);
+}
+.backend-deployment-panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+.backend-deployment-panel :is(p, .notice) {
+  margin: 0;
+}
+.backend-deployment-panel [hidden] {
+  display: none;
+}
+.backend-deployment-panel > .notice:not([hidden]) {
+  margin-bottom: 14px;
+}
+.backend-deployment-summary {
+  margin: 0 0 14px;
+}
+.backend-deployment-section,
+.backend-deployment-footer {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.backend-deployment-section > :is(p, a) {
+  margin-block: 8px;
+}
+.backend-deployment-ack {
+  margin-top: 12px;
+}
+.backend-deployment [role="timer"] {
+  font-variant-numeric: tabular-nums;
+}
+.hosted-backends .backend-deployment-summary dd {
+  overflow-wrap: anywhere;
+}
+.hosted-backends .database-backend-toolbar > select,
+.hosted-backends .database-backend-profiles input {
+  min-height: 44px;
+}
+.hosted-backends #hostedBackendsLogin > .form-actions {
+  margin-top: 12px;
+}
+@media (max-width: 440px) {
+  .database-connection-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .database-connection-summary dd:not(:last-child) {
+    margin-bottom: 7px;
+  }
 }
 .backup-password-dialog {
   width: min(30rem, calc(100vw - 32px));

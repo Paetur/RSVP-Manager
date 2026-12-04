@@ -5,6 +5,7 @@ const { chromium } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { openBox } = require("./helpers/local-edit-ui.cjs");
 const { refreshFixture, reopenDatabaseAfterRecovery, selectDatabaseTab } = require("./helpers/admin-toolbar.cjs");
+const { openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("experimental-interface");
 
 const integration = `
@@ -214,13 +215,14 @@ client.rpc=async(name,args)=>{
     assert.equal(await selection.isEnabled(), true, "all existing send gates are still evaluated");
     await page.locator('[data-tab="invites"]').click();
     const household = page.locator('[data-panel="invites"] [data-invite-household="22222222-2222-4222-8222-222222222222"]');
-    if (!await household.evaluate(node => node.open)) await household.locator(":scope > summary .invite-compact-name").click();
-    const current = household.locator('[data-invite-delivery-submenu="current"]');
-    await current.locator(":scope > summary").click();
+    const popup = await openHouseholdPopup(page, household, "invitation");
+    const current = popup.locator('[data-invite-delivery-submenu="current"]');
+    if (!await current.evaluate(node => node.open)) await current.locator(":scope > summary").click();
     const delivery = current.locator('[data-delivery-id="99999999-1111-4111-8111-111111111111"]');
     assert.equal(await delivery.getByRole("button", { name: "Share invitation", exact: true }).count(), 0);
     assert.equal(await delivery.getByRole("link", { name: "Open WhatsApp", exact: true }).count(), 0);
     await delivery.getByRole("button", { name: "Change to Draft", exact: true }).waitFor({ state: "visible" });
+    await closeHouseholdPopup(popup);
     await page.locator('[data-tab="events"]').click();
     await invitesTab();
     assert.equal(await selection.isVisible(), true, "switching tabs preserves the opened workspace");

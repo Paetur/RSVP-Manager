@@ -1,4 +1,5 @@
 const { refreshFixture, setInvitesGrouping, setFixtureInviteRows, ensureInviteSelection } = require("./helpers/admin-toolbar.cjs");
+const { householdPopup, openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 // Actual UI with synthetic APIs only. No live accounts or event data.
 const { chromium } = require("playwright");
 const fs = require("node:fs"),
@@ -179,8 +180,10 @@ async function checkLiveGuestOverview(page) {
   await chooseInviteFilter(page, "inviteLanguageFilter", ["de", "fo"]);
   const draft = page.locator('[data-invite-household="' + ids.draft + '"]');
   await draft.locator("[data-bulk-select]").check();
+  await draft.evaluate(node => { node.open = true; });
   await draft.getByRole("button", { name: /^Review/ }).click();
-  const record = draft.locator("[data-primary-delivery]");
+  const invitation = householdPopup(page, "invitation");
+  const record = invitation.locator("[data-primary-delivery]");
   await record.getByText("Edit delivery", { exact: true }).click();
   const form = record.locator("form.delivery-review-form");
   await form.locator(".delivery-customize").evaluate(node => { node.open = true; });
@@ -189,8 +192,8 @@ async function checkLiveGuestOverview(page) {
   await draftMessage.fill(unsaved);
   const seen = page.locator('#inviteOverviewCounts [data-invite-filter="seen"]');
   const seenRow = page.locator('[data-invite-household="' + ids.seen + '"]');
-  await seen.focus();
-  const nodes = [await seen.elementHandle(), await draft.elementHandle(), await form.elementHandle(), await seenRow.elementHandle()];
+  await draftMessage.focus();
+  const nodes = [await draftMessage.elementHandle(), await draft.elementHandle(), await form.elementHandle(), await seenRow.elementHandle()];
   const beforeReads = await reads();
   await page.evaluate(({ topic, seen, guest, session }) => {
     const snapshot = window.__guestOverviewFixture.snapshot;
@@ -236,6 +239,8 @@ async function checkLiveGuestOverview(page) {
   await page.locator('[data-invite-food-filter="no"] b').filter({ hasText: /^1$/ }).waitFor({ state: "attached" });
   assert.equal(await reads(), beforeReads + 2);
   assert.equal(await draftMessage.inputValue(), unsaved);
+  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  await closeHouseholdPopup(invitation);
   await seen.click();
   assert.deepEqual(await page.locator("[data-invite-household]").evaluateAll(rows => rows.map(row => row.dataset.inviteHousehold)), [ids.seen],
     "the same filter button uses the fresh projection after a deliberate click");
@@ -294,7 +299,8 @@ async function checkInvitationActivity(page) {
   assert.equal(await invitationLabel(readyId).textContent(), "Invitation", "a Ready invitation starts with its delivery label");
   if (!await row(sentId).evaluate(node => node.open)) await toggle(sentId);
   assert.equal(await fact(sentId, "visits").textContent(), "0");
-  const submenus = row(sentId).locator(".invite-household-submenus");
+  const sentInvitation = await openHouseholdPopup(page, row(sentId), "invitation");
+  const submenus = sentInvitation.locator(".invite-household-submenus");
   await submenus.waitFor();
   const geometry = await submenus.locator(":scope > details").evaluateAll(nodes => nodes.map(node => {
     const { top, bottom, height } = node.getBoundingClientRect();
@@ -304,6 +310,7 @@ async function checkInvitationActivity(page) {
   assert.ok(geometry.every(({ height }) => height > 0), "all Invitation submenus are visible");
   assert.ok(geometry.slice(1).every(({ top }, index) =>
     top >= geometry[index].bottom && top - geometry[index].bottom <= 8), "Invitation submenus sit close together");
+  await closeHouseholdPopup(sentInvitation);
   await page.evaluate(id => { window.__holdActivityRead = id; }, sentId);
   await toggle(sentId);
   await toggle(sentId);
@@ -364,7 +371,8 @@ async function checkInvitationActivity(page) {
   if (!await row(readyId).evaluate(node => node.open)) await toggle(readyId);
   assert.equal(await fact(readyId, "visits").textContent(), "0");
   assert.equal(await fact(readyId, "last_sent").textContent(), "Not yet");
-  const current = row(readyId).locator('[data-invite-delivery-submenu="current"]');
+  const invitation = await openHouseholdPopup(page, row(readyId), "invitation");
+  const current = invitation.locator('[data-invite-delivery-submenu="current"]');
   const currentWasOpen = await current.evaluate(node => node.open);
   if (!currentWasOpen) await current.locator(":scope > summary").click();
   await current.evaluate(node => { window.__openReadyBeforeVisit = node; });
@@ -405,6 +413,7 @@ async function checkInvitationActivity(page) {
   assert.equal(await page.evaluate(() => window.__fetchCount), initialReads, "activity refresh does not reload the dashboard");
 
   if (!currentWasOpen) await current.locator(":scope > summary").click();
+  await closeHouseholdPopup(invitation);
   await toggle(readyId);
   await readyFilter.click();
   await page.evaluate(({ households, openedAt }) => {
@@ -836,9 +845,10 @@ async function checkScreenProfiles(page) {
   const first = rows.locator('.invite-household').first();
   const name = first.locator(':scope > summary .invite-compact-name');
   if (!await first.evaluate(node => node.open)) await name.click();
-  assert.equal(await first.locator('.invite-expanded-actions .invite-preview').isVisible(), true);
-  assert.equal(await first.locator('.invite-expanded-actions .invite-edit-household').isVisible(), true);
-  assert.equal(await first.locator(':scope > summary .invite-preview, :scope > summary .invite-edit-household').count(), 0);
+  const actions = first.locator('.invite-expanded-popup-actions');
+  assert.equal(await actions.isVisible(), true);
+  assert.deepEqual(await actions.locator('[data-expanded-popup-action]').allTextContents(), ['Household','Invitation','RSVP','Preview']);
+  assert.equal(await first.locator(':scope > summary .invite-preview, :scope > summary .invite-edit-household, :scope > summary [data-household-popup-menu]').count(), 0);
   await page.evaluate(() => {
     const preferences = window.RSVP_ADMIN_PREFERENCES;
     window.__defaultInviteProfile = preferences.getInvitesProfile;
@@ -846,7 +856,7 @@ async function checkScreenProfiles(page) {
       showActions: false, expandedFields: ['recipient'] });
     window.__invitesTestView.render();
   });
-  assert.equal(await first.locator('.invite-expanded-actions').count(), 0);
+  assert.deepEqual(await actions.locator('[data-expanded-popup-action]').allTextContents(), ['Household','Invitation','RSVP','Preview']);
   assert.deepEqual(await first.locator('.invite-expanded-fields dt').allTextContents(), ['Recipient']);
   await page.evaluate(() => {
     window.RSVP_ADMIN_PREFERENCES.getInvitesProfile = window.__defaultInviteProfile;
@@ -1663,7 +1673,10 @@ async function checkInvitesCopyAndFilters(page) {
   assert.equal(await unanswered.getAttribute('aria-pressed'),'true','clearing invitation status leaves Food filtering active');
   await unanswered.click();
   await page.evaluate(id=>window.__invitesTestView.openHousehold(id),prepared.id);
+  const popup=householdPopup(page,'invitation');
+  assert.equal(await popup.getAttribute('data-household-id'),prepared.id);
   assert.equal(await page.locator('#deliveryLog, #deliveryStatusFilter').count(),0,'Delivery history is inside the household');
+  await closeHouseholdPopup(popup);
   await page.evaluate(saved=>{Object.assign(window.__accessPermissions,saved.permissions);fixtures.event_settings=saved.settings;fixtures.households=saved.households;fixtures.guests=saved.guests;fixtures.invitation_send_queue=saved.queue;fixtures.event_languages=saved.languages;delete window.__invitesPermission;delete window.__invitesActorOverride;},saved);
   await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);
 }
@@ -1816,10 +1829,12 @@ async function checkManualInvitations(page) {
   assert.equal(await mark.isDisabled(),true,"a published Draft must be reviewed before Mark Sent");
   const review=row(ids[0].id).getByRole("button",{name:/^Review/});
   await review.click();
-  const current=row(ids[0].id).locator("[data-primary-delivery]");
+  const invitation=householdPopup(page,"invitation");
+  const current=invitation.locator("[data-primary-delivery]");
   assert.equal(await current.locator(":scope > .delivery-message").isVisible(),true,"Review opens the household's current draft");
   await current.locator("[data-mark-delivery-ready]").click();
   await row(ids[0].id).locator(".invite-copy-invitation").waitFor();
+  await closeHouseholdPopup(invitation);
   assert.equal(await mark.isDisabled(),true,"a mixed Ready/Draft selection still cannot be marked Sent");
   await page.evaluate(item=>{const q=fixtures.invitation_send_queue.find(q=>q.id===item.queue);q.status='ready';q.message_body='Second ready\n'+item.link;},ids[4]); await refresh();
   await mark.evaluate(n=>{n.click();n.dispatchEvent(new MouseEvent('click',{bubbles:true}));});
@@ -2118,9 +2133,16 @@ async function checkManualInvitations(page) {
       assert.deepEqual(await page.locator('.invite-overview-heading > span:not(.invite-overview-select)').allTextContents(), phone ? ['Household','Invitation','RSVP'] : ['Household','Recipient','Service','Invitation','RSVP']);
       if (width > 1000) {
         assert.equal(await page.evaluate(() => {
-          const labels=[...document.querySelectorAll('.invite-overview-heading > span')], cells=[...document.querySelector('.invite-household > summary').children];
-          return cells.every((cell,i)=>Math.abs(cell.getBoundingClientRect().left-labels[i].getBoundingClientRect().left)<3);
-        }),true,'column headings align with their cells');
+          const heading = document.querySelector('.invite-overview-heading');
+          const summary = document.querySelector('.invite-household > summary');
+          const labels = [...heading.querySelectorAll(':scope > span:not(.invite-overview-select)')];
+          const cells = [...summary.querySelectorAll(':scope > :not(.invite-overview-select)')];
+          const selectAll = heading.querySelector('.invite-overview-select');
+          const select = summary.querySelector('.invite-overview-select');
+          return labels.length === cells.length &&
+            cells.every((cell, i) => Math.abs(cell.getBoundingClientRect().left - labels[i].getBoundingClientRect().left) < 3) &&
+            (select ? selectAll && Math.abs(select.getBoundingClientRect().right - selectAll.getBoundingClientRect().right) < 3 : !selectAll);
+        }), true, 'labeled columns align at the left and Select aligns at the right');
         const header = await page.locator(".invite-overview-heading").evaluate(node => {
           const style = getComputedStyle(node);
           const firstGroup = node.parentElement.querySelector(".invite-overview-group");
@@ -2278,13 +2300,14 @@ async function checkManualInvitations(page) {
       });
       await refreshFixture(page);await page.waitForFunction(()=>!document.querySelector('#refreshButton').disabled);
       await sent.evaluate(node=>{node.open=true;node.dispatchEvent(new Event('toggle'));});
-      assert.equal(await sent.getByRole("button", { name: "Record as sent", exact: true }).count(), 0);
-      await sent.locator("details[id^=invite-delivery-]").evaluate(node => { node.open = true; });
-      const sentLog = sent.locator("[data-delivery-log-queue-id=queue-sent]");
+      const invitation = await openHouseholdPopup(page, sent, "invitation");
+      assert.equal(await invitation.getByRole("button", { name: "Record as sent", exact: true }).count(), 0);
+      await invitation.locator('[data-invite-delivery-submenu="logs"]').evaluate(node => { node.open = true; });
+      const sentLog = invitation.locator("[data-delivery-log-queue-id=queue-sent]");
       await sentLog.evaluate(node => { node.open = true; });
       assert.match(await sentLog.innerText(), /Recorded sent · Email · Sent subject/);
-      const draft = sent.locator('[data-delivery-id="' + draftId + '"]');
-      await sent.locator('[data-invite-delivery-submenu="drafts"]').evaluate(node => { node.open = true; });
+      const draft = invitation.locator('[data-delivery-id="' + draftId + '"]');
+      await invitation.locator('[data-invite-delivery-submenu="drafts"]').evaluate(node => { node.open = true; });
       await draft.evaluate(node => { node.open = true; });
       await draft.getByText("Edit delivery", { exact: true }).click();
       const form = draft.locator("form.delivery-review-form");
@@ -2311,15 +2334,18 @@ async function checkManualInvitations(page) {
       await page.waitForFunction(
         () => !document.querySelector("#refreshButton").disabled,
       );
+      await invitation.waitFor({state:"hidden"});
       assert.equal(await sent.getByRole("button", { name: "Create", exact: true }).count(), 0, "view-only invitation access cannot create drafts");
       await sent.evaluate(node => { node.open = true; node.dispatchEvent(new Event("toggle")); });
-      await sent.locator("details[id^=invite-delivery-]").evaluate(node => { node.open = true; });
+      await openHouseholdPopup(page, sent, "invitation");
+      await invitation.locator('[data-invite-delivery-submenu="logs"]').evaluate(node => { node.open = true; });
       await sentLog.evaluate(node => { node.open = true; });
       assert.match(await sentLog.innerText(), /Sent example/);
       assert.match(await sentLog.innerText(), /Recorded sent · Email · Sent subject/);
-      assert.equal(await sent.getByText("Edit delivery", { exact: true }).count(), 0, "view-only access keeps delivery records read-only");
-      assert.equal(await sent.locator("form.delivery-review-form").count(), 0);
+      assert.equal(await invitation.getByText("Edit delivery", { exact: true }).count(), 0, "view-only access keeps delivery records read-only");
+      assert.equal(await invitation.locator("form.delivery-review-form").count(), 0);
       assert.equal(await page.evaluate(() => window.__draftWrites.length), 1);
+      await closeHouseholdPopup(invitation);
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth + 1,

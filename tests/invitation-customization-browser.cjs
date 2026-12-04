@@ -115,8 +115,10 @@ const custom =
       const status = page.locator('#settingsEventMessages #notificationSettingsHost');
       assert.equal(await status.locator('details.notification-settings-disclosure').count(), 0, 'event messages use a standard card');
       assert.equal(await status.locator(':scope > .settings-card-heading').isVisible(), true);
-      assert.equal(await status.locator('[data-settings-card="notification-preferences:phone"] form').isVisible(), true, 'event messages open directly to Phone controls');
-      assert.equal(await page.locator('[data-settings-card="notification-preferences:wide"]').isVisible(), false);
+      const activeMessageMode = width < 512 ? 'phone' : 'wide';
+      const inactiveMessageMode = width < 512 ? 'wide' : 'phone';
+      assert.equal(await status.locator('[data-settings-card="notification-preferences:' + activeMessageMode + '"] form').isVisible(), true, 'event messages open directly to current screen controls');
+      assert.equal(await status.locator('[data-settings-card="notification-preferences:' + inactiveMessageMode + '"]').isVisible(), false);
       assert.equal(await status.locator('.local-editor-pencil').count(), 0);
       if (width < 700) {
         const box = await status.locator('button[data-notification-mode=wide]').boundingBox();

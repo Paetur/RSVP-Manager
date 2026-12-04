@@ -449,8 +449,63 @@ async function waitBlocked(db, pid) {
     assert.equal(retryResponse.rsvp.submission_id,firstResponse.rsvp.submission_id);
     assert.equal(retryResponse.food.interest,false);
     assert.equal(await value("SELECT count(*)::integer v FROM public.rsvp_submissions WHERE household_id=$1", [responseHousehold]),1);
+
+    await left.query("RESET ROLE");
+    await left.query(
+      "SELECT set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
+      [admin, JSON.stringify({ sub: admin, session_id: session })],
+    );
+    await left.query("SET ROLE authenticated");
+    const organizerPid = (await left.query("SELECT pg_backend_pid() n")).rows[0].n;
+    for (const winner of ["admin", "guest"]) {
+      const householdId = await value(
+        "INSERT INTO public.households(household_name,language,planning_group_id,food) VALUES($1,'en','general',true) RETURNING id v",
+        ["Organizer and guest race with " + winner + " first"],
+      );
+      const guestId = await value(
+        "INSERT INTO public.guests(household_id,first_name) VALUES($1,'Guest') RETURNING id v",
+        [householdId],
+      );
+      await db.query("INSERT INTO public.household_session_defaults VALUES($1,$2,true)", [householdId, responseSession]);
+      const code = await value("SELECT invite_code v FROM public.households WHERE id=$1", [householdId]);
+      const guestAnswer = { guest_id: guestId, session_id: responseSession, status: "attending" };
+      const organizerAnswer = { ...guestAnswer, status: "declined" };
+      const submitGuest = () => right.query(
+        "SELECT public.submit_household_response($1,gen_random_uuid(),$2,NULL,true)",
+        [code, JSON.stringify([guestAnswer])],
+      );
+      const submitOrganizer = () => left.query(
+        "SELECT public.admin_edit_household_rsvp($1,'open',NULL,$2,NULL)",
+        [householdId, {
+          submit: true,
+          default_food: true,
+          expected_responses: [organizerAnswer],
+          responses: [{ ...organizerAnswer, expected_status: null }],
+        }],
+      );
+      const organizerFirst = winner === "admin";
+      const winningClient = organizerFirst ? left : right;
+      await winningClient.query("BEGIN");
+      await (organizerFirst ? submitOrganizer() : submitGuest());
+      const competingResponse = (organizerFirst ? submitGuest() : submitOrganizer()).catch(error => error);
+      try {
+        await waitBlocked(db, organizerFirst ? pid : organizerPid);
+      } finally {
+        await winningClient.query("COMMIT");
+      }
+      assert.match((await competingResponse).message || "", organizerFirst ? /RSVP is locked/i : /RSVP changed/i);
+      const savedRace = await value(`SELECT jsonb_build_object(
+        'state',h.rsvp_state,'interest',h.food_interest,'submissions',
+        (SELECT jsonb_agg(jsonb_build_object('source',s.source,'responses',s.submission_snapshot))
+          FROM public.rsvp_submissions s WHERE s.household_id=h.id)) v
+        FROM public.households h WHERE h.id=$1`, [householdId]);
+      assert.deepEqual(savedRace, {
+        state: "locked", interest: !organizerFirst,
+        submissions: [{ source: winner, responses: [organizerFirst ? organizerAnswer : guestAnswer] }],
+      });
+    }
     console.log(
-      "PASS real PostgreSQL: competing food capacity and rollback, food stage/reservation/archive locks, companion retries and limits, category cycle prevention, and exactly one combined response under concurrent retry",
+      "PASS real PostgreSQL: competing food capacity and rollback, food stage/reservation/archive locks, companion retries and limits, category cycle prevention, and exactly one RSVP under concurrent retry or organizer and guest submissions",
     );
   } finally {
     if (leftConnected) {

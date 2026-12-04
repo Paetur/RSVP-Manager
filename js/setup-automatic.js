@@ -81,7 +81,15 @@
         "[data-auto-panel] button, #automaticAddSecret, #automaticDisconnect",
       )
       .forEach((button) => (button.disabled = busy || complete || (button.closest("#automaticAdministrator") !== null && !!state?.steps.administrator)));
-    $("automaticAdministrator").querySelector('button[type="submit"]').disabled ||= !administratorValid();
+    const administrator = $("automaticAdministrator"), configured = !!state?.configuredFirstAdministrator;
+    $("automaticAdministratorManualHelp").classList.toggle("hidden", configured);
+    $("automaticAdministratorConfiguredHelp").classList.toggle("hidden", !configured);
+    for (const field of [administrator.elements.email, administrator.elements.confirmPassword]) {
+      field.disabled = configured;
+      field.closest("label").classList.toggle("hidden", configured);
+    }
+    administrator.elements.password.autocomplete = configured ? "current-password" : "new-password";
+    administrator.querySelector('button[type="submit"]').disabled ||= !administratorValid();
     $("automaticComplete").classList.toggle("hidden", !complete);
     if (complete && state.publicConfig) {
       $("automaticCompletionNote").textContent = T(
@@ -102,7 +110,7 @@
   };
   function administratorValid() {
     const form = $("automaticAdministrator"), password = form.elements.password, confirm = form.elements.confirmPassword;
-    const mismatch = confirm.value.length > 0 && confirm.value !== password.value;
+    const mismatch = !confirm.disabled && confirm.value.length > 0 && confirm.value !== password.value;
     confirm.setCustomValidity(mismatch ? T("The passwords do not match.") : "");
     $("automaticAdministratorValidation").textContent = mismatch ? T("The passwords do not match.") : "";
     $("automaticAdministratorValidation").hidden = !mismatch;
@@ -246,7 +254,9 @@
       event.preventDefault();
       const form = event.target;
       if (!administratorValid()) return;
-      operate("administrator", {email:form.elements.email.value,password:form.elements.password.value}, form);
+      const input = { password: form.elements.password.value };
+      if (!state?.configuredFirstAdministrator) input.email = form.elements.email.value;
+      operate("administrator", input, form);
     });
     document
       .querySelectorAll("[data-run]")

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'),
     vm = require('node:vm');
 (async () => {
  const context = {
-  URL, URLSearchParams, Response, Intl, Date, localStorage: {
+  URL, URLSearchParams, Response, Intl, Date, atob, localStorage: {
    getItem() {
     throw Error('blocked');
    },
@@ -17,7 +17,8 @@ const assert = require('node:assert/strict'),
    },
    RSVP_CONFIG: {
     supabaseUrl: 'https://old.invalid',
-    supabaseKey: 'sb_publishable_old'
+    supabaseKey: 'sb_publishable_old',
+    connectionSource: 'github-actions'
    },
    supabase: {
     createClient() {
@@ -46,8 +47,17 @@ const assert = require('node:assert/strict'),
  vm.runInContext(fs.readFileSync('js/core.js', 'utf8'), context);
  const R = context.window.RSVP;
  assert.equal(R.config().supabaseUrl, 'https://old.invalid');
+ R.getClient();
+ assert.equal(R.activeConnection().source, 'github-actions');
+ assert.doesNotMatch(R.configSource(), /connectionSource/);
+ const keyWithClaims = claims => 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+ assert.equal(R.validateKey(keyWithClaims({ role: 'anon' })), keyWithClaims({ role: 'anon' }));
+ assert.throws(() => R.validateKey(keyWithClaims({})), /not an anon key/);
+ assert.throws(() => R.validateKey('sb_publishable_!'), /Expected a publishable key/);
  R.savePreview('https://new.invalid', 'sb_publishable_new');
  assert.equal(R.config().supabaseUrl, 'https://new.invalid');
+ R.getClient();
+ assert.equal(R.activeConnection().source, 'browser');
  assert.match(R.configSource(), /new.invalid/);
  assert.equal((await R.adminRpc('admin_save_household')).error.message, 'Could not reach the database.');
  assert.equal((await R.guestRpc('get_invitation_v2', {})).error.message, 'Could not reach the database.');
@@ -66,6 +76,20 @@ const assert = require('node:assert/strict'),
  });
  R.savePreview('https://new.invalid', 'sb_publishable_new');
  assert.match((await R.guestRpc('get_invitation_v2', {})).error.message, /Too many requests/);
+ const unavailable = {
+  ...context,
+  localStorage: {
+   getItem: () => JSON.stringify({ supabaseUrl: 'https://previous.invalid', supabaseKey: 'sb_publishable_previous' })
+  },
+  window: {
+   ...context.window,
+   RSVP_CONFIG: { backendDeploymentUnavailable: true },
+   supabase: { createClient: () => assert.fail('Opened a backend while the deployed connection was unavailable') }
+  }
+ };
+ vm.runInNewContext(fs.readFileSync('js/core.js', 'utf8'), unavailable);
+ assert.equal(unavailable.window.RSVP.getClient(), null);
+ assert.equal(unavailable.window.RSVP.config().supabaseUrl, undefined);
  // Editing credentials must invalidate a connection check already in flight.
  const fields = new Map();
  const field = id => {
@@ -94,6 +118,7 @@ const assert = require('node:assert/strict'),
    RSVP: {
     siteRoot: new URL('https://setup.example.invalid/'),
     byId: field,
+    connectionGuide: R.connectionGuide,
     config: () => ({ supabaseUrl: 'https://old.invalid' }),
     savePreview: supabaseUrl => ({ supabaseUrl }),
     getClient: () => ({ rpc: () => pendingProbe }),

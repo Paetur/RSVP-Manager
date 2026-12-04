@@ -8,6 +8,7 @@ const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
 const { server, mock, extra } = createFoodHarness("deletion-actions");
 process.chdir(sourceRoot);
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
+const { openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 (async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch();
@@ -19,6 +20,7 @@ const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
     const seed = `
 fixtures.event_settings[0].is_published=false;
 const exampleHousehold=fixtures.households.find(h=>h.invite_code&&!h.archived_at);
+window.__deletionHouseholdId=exampleHousehold.id;
 fixtures.invitation_send_queue=['draft-delete','draft-retained','draft-protected','ready-protected','sent-protected'].map((id,index)=>({id,household_id:exampleHousehold.id,channel:'manual',status:index===3?'ready':index===4?'sent':'draft',revision:7,created_at:'2026-11-16T12:00:00Z',updated_at:'2026-11-16T12:00:00Z',invitation_code_snapshot:exampleHousehold.invite_code,recipient_snapshot:{contact_name:'Synthetic recipient'},message_subject:'Saved invitation',message_body:'Hello synthetic guest: {invitation_link}'}));
 fixtures.invitation_deliveries=[{id:'retained-history',queue_id:'draft-protected',confirmed_at:'2026-11-16T12:00:00Z',confirmed_by:h1}];
 window.__named=[{id:'99999999-1111-4111-8111-111111111111',name:'Example template',channels:['email','manual'],versions:{en:{subject:'Example subject',body:'Hello {household_name}: {invitation_link}',options:['subject','message'],short_body:'',message_image:null,context_venue_id:null,context_session_id:null}}}];
@@ -46,8 +48,9 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
     await page.goto(base + "/admin/");
     await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
     await page.locator("[data-tab=invites]").click();
-    await page.locator("#inviteRows details.invite-household").evaluateAll(nodes => nodes.forEach(node => node.open = true));
-    const record = page.locator("#inviteRows [data-delivery-id=draft-delete]");
+    const householdId = await page.evaluate(() => window.__deletionHouseholdId);
+    const popup = await openHouseholdPopup(page, page.locator(`[data-invite-household="${householdId}"]`), "invitation");
+    const record = popup.locator("[data-delivery-id=draft-delete]");
     await record.waitFor({ state: "attached" });
     await record.evaluate(node => { for (let current = node; current; current = current.parentElement) if (current.tagName === "DETAILS") current.open = true; });
     const directDelete = record.locator(":scope > .delivery-read-actions [data-delete-draft]"), edit = record.locator("details").first(), form = edit.locator("form");
@@ -57,7 +60,7 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
       "the Drafts submenu leaves copying to the invitation row workflow");
     assert.equal(await edit.evaluate(node => node.open), false);
     for (const id of ["draft-protected", "ready-protected", "sent-protected"])
-      assert.equal(await page.locator("#inviteRows [data-delivery-id=" + id + "] [data-delete-draft]").count(), 0, "protected record: " + id);
+      assert.equal(await popup.locator("[data-delivery-id=" + id + "] [data-delete-draft]").count(), 0, "protected record: " + id);
     if (process.env.RSVP_DELETE_PREVIEW) {
       fs.mkdirSync(process.env.RSVP_DELETE_PREVIEW, { recursive: true });
       await record.screenshot({ path: path.join(process.env.RSVP_DELETE_PREVIEW, "draft-delete-reading.png") });
@@ -66,6 +69,13 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
     await form.locator("details.delivery-customize > summary").click();
     const subject = form.getByLabel("Message subject", { exact: true });
     await subject.fill("Retained independent draft");
+    const reads = await page.evaluate(() => window.__fetchCount);
+    await refreshFixture(page);
+    await page.waitForFunction(readsBefore => window.__fetchCount > readsBefore && !document.getElementById("refreshButton").disabled, reads);
+    assert.equal(await subject.inputValue(), "Retained independent draft", "refresh preserves the open invitation draft");
+    await popup.getByRole("button", { name: "Close", exact: true }).click();
+    await popup.locator(".inline-confirmation").getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await subject.inputValue(), "Retained independent draft", "canceling Close retains the invitation draft");
     await edit.locator(":scope > summary").click();
     await directDelete.click();
     const confirmation = record.locator(".inline-confirmation");
@@ -92,13 +102,14 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
     await page.evaluate(() => window.__failDraftDelete = true);
     await directDelete.click(); await confirmation.locator("[data-inline-confirm]").click();
     await page.waitForFunction(() => window.__deleteCalls.length === 1);
-    await page.waitForFunction(() => !document.querySelector('#inviteRows [data-delivery-id=draft-delete] .delivery-read-actions [data-delete-draft]').disabled);
+    await page.waitForFunction(() => !document.querySelector('.invite-invitation-dialog [data-delivery-id=draft-delete] .delivery-read-actions [data-delete-draft]').disabled);
     assert.equal(await subject.inputValue(), "Retained independent draft", "failed deletion keeps editor draft");
     assert.equal(await directDelete.evaluate(node => document.activeElement === node), true, "failed draft deletion restores focus after its response");
     await directDelete.click(); await confirmation.locator("[data-inline-confirm]").click();
     await record.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.__deleteCalls[1].args.p_expected_revision), 7);
     await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
+    await closeHouseholdPopup(popup);
 
     await page.locator("#settingsToggle").click();
     await page.locator("[data-settings-tab=templates]").click();

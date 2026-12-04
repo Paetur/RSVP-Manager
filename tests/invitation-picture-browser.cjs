@@ -4,6 +4,7 @@ const assert = require("node:assert/strict"),
   fs = require("node:fs");
 const { selectWorkTab } = require("./helpers/language-ui.cjs");
 const { refreshFixture, ensureInviteSelection } = require("./helpers/admin-toolbar.cjs");
+const { householdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-picture");
 (async () => {
@@ -450,14 +451,17 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       assert.equal(creation.p_values.only_if_missing, true);
       assert.equal(creation.p_values.template_id, "99999999-1111-4111-8111-111111111111");
       assert.equal(creation.p_values.template_revision, "88888888-1111-4111-8111-111111111111");
-      const drafts = householdRow.locator('[data-invite-delivery-submenu="drafts"]');
-      const inlineRecord = drafts.locator(".current-invitation [data-delivery-id]");
-      const inlinePicture = inlineRecord.locator(":scope > .invitation-picture");
-      assert.equal(await inlinePicture.count(), 0, "collapsed household does not load its picture preview");
+      const popup = householdPopup(page, "invitation");
+      const drafts = popup.locator('[data-invite-delivery-submenu="drafts"]');
+      const draftRecord = drafts.locator(".current-invitation [data-delivery-id]");
+      const draftPicture = draftRecord.locator(":scope > .invitation-picture");
+      assert.equal(await draftPicture.count(), 0, "delivery picture preview waits for the household popup");
       await householdRow.locator(":scope > summary .invite-review-action").click();
+      await popup.waitFor();
+      assert.equal(await popup.getAttribute("data-household-id"), household);
       assert.equal(await drafts.evaluate(node => node.open), true, "Review opens Drafts");
-      await inlinePicture.waitFor();
-      assert.equal(await page.getByRole("dialog", { name: "Invitation delivery", exact: true }).count(), 0, "created delivery review stays inline");
+      await draftPicture.waitFor();
+      assert.equal(await page.locator("dialog.invite-invitation-dialog[open]").count(), 1);
       const savedDraft = await page.evaluate(
         () =>
           window.__calls.find((c) => c.name === "admin_save_delivery").args
@@ -466,9 +470,9 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       assert(
         savedDraft.message_image.image.startsWith("data:image/jpeg;base64,"),
       );
-      assert.equal(await inlinePicture.getAttribute("src"), savedDraft.message_image.image, "the compact picture reference restores the saved preview");
+      assert.equal(await draftPicture.getAttribute("src"), savedDraft.message_image.image, "the compact picture reference restores the saved preview");
       assert.equal(savedDraft.status, "draft");
-      const editDelivery = inlineRecord.locator(":scope > details.edit-only").first();
+      const editDelivery = draftRecord.locator(":scope > details.edit-only").first();
       await editDelivery.locator(":scope > summary").click();
       const deliveryForm = editDelivery.locator("form.delivery-review-form");
       await deliveryForm.locator("details.delivery-customize > summary").click();
@@ -476,13 +480,14 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       await deliveryForm.getByRole("button", { name: "Save", exact: true }).click();
       await page.waitForFunction(() => window.__calls.filter(c => c.name === "admin_save_delivery").length === 2);
       const editedDraft = await page.evaluate(() => window.__calls.filter(c => c.name === "admin_save_delivery").at(-1).args);
-      assert.ok(editedDraft.p_id, "inline editor saves the existing draft");
-      assert.equal(editedDraft.p_values.message_image.image, savedDraft.message_image.image, "explicit inline Save retains its independent picture snapshot");
+      assert.ok(editedDraft.p_id, "the popup editor saves the existing draft");
+      assert.equal(editedDraft.p_values.message_image.image, savedDraft.message_image.image, "saving retains the draft's independent picture snapshot");
       assert.equal(
         await page.evaluate(() => fixtures.event_settings[0].is_published),
         false,
       );
-      assert.equal(await inlineRecord.locator("[data-mark-delivery-ready]").count(), 0);
+      assert.equal(await draftRecord.locator("[data-mark-delivery-ready]").count(), 0);
+      await closeHouseholdPopup(popup);
       // Exercise the published route and clipboard with the fixture's saved draft.
       const link = await page.evaluate(() => {
         fixtures.event_settings[0].is_published = true;
@@ -491,8 +496,8 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       await refreshFixture(page);
       await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
       await householdRow.locator(":scope > summary .invite-review-action").click();
-      assert.equal(await inlineRecord.getByRole("button", { name: "Copy message", exact: true }).count(), 0);
-      await inlineRecord.getByRole("button", { name: "Make invitation(s)", exact: true }).click();
+      assert.equal(await draftRecord.getByRole("button", { name: "Copy message", exact: true }).count(), 0);
+      await draftRecord.getByRole("button", { name: "Make invitation(s)", exact: true }).click();
       const ready = householdRow.locator(':scope > summary [data-invite-copy="invitation"]');
       await ready.getByText("Invitation", { exact: true }).waitFor();
       const readySave = await page.evaluate(() => window.__calls.filter(c => c.name === "admin_save_delivery").at(-1).args);
@@ -500,6 +505,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       assert.equal(readySave.p_values.status, "ready");
       assert.equal(readySave.p_values.message_body, "Hello " + link);
       assert.deepEqual(readySave.p_values.message_image, savedDraft.message_image, "Making the invitation keeps the whole picture snapshot");
+      await closeHouseholdPopup(popup);
       const recipientChip = householdRow.locator(':scope > summary [data-invite-copy="recipient"]');
       assert.equal(await recipientChip.innerText(), "WhatsApp");
       await recipientChip.click();

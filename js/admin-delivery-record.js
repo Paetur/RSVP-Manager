@@ -22,8 +22,14 @@
     reload,
     viewInInvites,
     changeToDraft,
+    focusInInvitation,
   }) {
     const pendingDeletes = new Set(), pendingReady = new Set();
+    function inviteEditAccess(node) {
+      node.dataset.requiresSection = "invites";
+      node.dataset.requiresLevel = "edit";
+      return node;
+    }
     function canDeleteDraft(q) {
       // Handoff audit stays server-owned; the RPC also rejects any prior handoff.
       return q.id && q.status === "draft" && can("invites", "edit") &&
@@ -39,6 +45,7 @@
         pendingDeletes.add(q.id);
         const buttons = record?.querySelectorAll("[data-delete-draft]") || [remove];
         for (const button of buttons) button.disabled = true;
+        record?.setAttribute("aria-busy", "true");
         form?.setAttribute("aria-busy", "true");
         form?.cleanSaveUpdate?.();
         let failed = false;
@@ -46,11 +53,13 @@
           if (!await window.RSVP_INLINE.confirm(T("Delete draft?"), { action: "Delete", trigger: remove })) return;
           if (!canDeleteDraft(q) || !remove.isConnected) return;
           await managementRpc("admin_delete_delivery_draft", { p_id: q.id, p_expected_revision: q.revision });
+          form?.dispatchEvent(new Event("rsvp:form-saved", { bubbles: true }));
           await reload();
         } catch (error) { failed = true; show(R.safeError(error), "error"); }
         finally {
           pendingDeletes.delete(q.id);
           for (const button of buttons) button.disabled = false;
+          record?.removeAttribute("aria-busy");
           form?.removeAttribute("aria-busy");
           form?.cleanSaveUpdate?.();
           if (failed && remove.isConnected && !remove.disabled && remove.getClientRects().length) remove.focus({ preventScroll: true });
@@ -325,14 +334,13 @@
       return getStore().settings?.is_published === true && can("invites", "edit") && can("sendInvites");
     }
 
-    function focusAfterReadiness(householdId, action) {
-      const section = R.byId("invite-current-" + householdId);
-      const row = section?.closest("[data-invite-household]");
-      const target = row?.querySelector(action + ":enabled") ||
-        section?.querySelector("[data-delivery-id] > summary") ||
-        section?.parentElement.querySelector(":scope > summary") ||
-        document.querySelector('#statsGrid [data-invite-filter][aria-pressed="true"]');
-      if (target?.getClientRects().length) target.focus({ preventScroll: Boolean(row) });
+    function focusAfterReadiness(householdId, recordId, action) {
+      if (focusInInvitation(householdId, recordId)) return;
+      const row = document.querySelector(`[data-invite-household="${CSS.escape(householdId)}"]`);
+      const target = [row?.querySelector(action + ":enabled"), row?.querySelector("[data-invitation-popup-trigger]"),
+        row?.querySelector(":scope > summary"), document.querySelector('#statsGrid [data-invite-filter][aria-pressed="true"]')]
+        .find(control => control?.getClientRects().length);
+      target?.focus({ preventScroll: Boolean(row) });
     }
 
     async function saveReady(household, queue, body) {
@@ -378,22 +386,23 @@
 
         pendingReady.add(q.id);
         ready.disabled = true;
+        record.setAttribute("aria-busy", "true");
         form?.setAttribute("aria-busy", "true");
         form?.cleanSaveUpdate?.();
-        let saved = false;
+        let saved = false, refreshed = false;
         try {
           await saveReady(household, current, body);
           saved = true;
-          if (await reload()) {
-            show(T("interface.messages.changes_saved"), "success");
-            focusAfterReadiness(h.id, '[data-invite-copy="invitation"]');
-          }
+          refreshed = await reload();
+          if (refreshed) show(T("interface.messages.changes_saved"), "success");
         } catch (error) {
           show(R.safeError(error), "error");
         } finally {
           pendingReady.delete(q.id);
+          record.removeAttribute("aria-busy");
           form?.removeAttribute("aria-busy");
           form?.cleanSaveUpdate?.();
+          if (refreshed) focusAfterReadiness(h.id, q.id, '[data-invite-copy="invitation"]');
           if (!saved && ready.isConnected && canMarkReady()) {
             ready.disabled = false;
             if (ready.getClientRects().length) ready.focus({ preventScroll: true });
@@ -415,24 +424,25 @@
           return;
         }
         button.disabled = true;
+        record.setAttribute("aria-busy", "true");
         form?.setAttribute("aria-busy", "true");
         form?.cleanSaveUpdate?.();
-        let saved = false;
+        let saved = false, refreshed = false;
         try {
           saved = await changeToDraft(h, q);
           if (!saved) {
             show(T("Changed. Try again."), "warning");
             return;
           }
-          if (await reload()) {
-            show(T("interface.messages.changes_saved"), "success");
-            focusAfterReadiness(h.id, ".invite-review-action");
-          }
+          refreshed = await reload();
+          if (refreshed) show(T("interface.messages.changes_saved"), "success");
         } catch (error) {
           show(R.safeError(error), "error");
         } finally {
+          record.removeAttribute("aria-busy");
           form?.removeAttribute("aria-busy");
           form?.cleanSaveUpdate?.();
+          if (refreshed) focusAfterReadiness(h.id, q.id, ".invite-review-action");
           if (!saved && button.isConnected && can("invites", "edit")) {
             button.disabled = false;
             if (button.getClientRects().length) button.focus({ preventScroll: true });
@@ -638,10 +648,10 @@
         q.status === "sent" &&
         !h.archived_at
       ) {
-        const followup = disclosure(
+        const followup = inviteEditAccess(disclosure(
           T("interface.messages.prepare_reminder"),
           "edit-only",
-        );
+        ));
         followup.append(
           R.dom(
             "p",
@@ -678,10 +688,10 @@
         editable &&
         !["sent", "cancelled"].includes(q.status)
       ) {
-        const edit = disclosure(
+        const edit = inviteEditAccess(disclosure(
           T("interface.messages.edit_delivery"),
           "edit-only",
-        );
+        ));
         edit.append(deliveryEditor(h, q));
         d.append(edit);
       }
@@ -742,7 +752,7 @@
       const markReady = prepareDraft && canMarkReady();
       const makeDraft = standalone && editable && q.status === "ready" && can("invites", "edit");
       if (removeDraft || markReady || makeDraft) {
-        const actions = R.dom("div", { class: "form-actions delivery-read-actions edit-only" });
+        const actions = inviteEditAccess(R.dom("div", { class: "form-actions delivery-read-actions edit-only" }));
         if (markReady) actions.append(markReadyButton(h, q, d));
         if (makeDraft) actions.append(changeToDraftButton(h, q, d));
         if (!markReady && copy) actions.append(copy);
@@ -791,7 +801,6 @@
 
     function invitationSection(h, current) {
       const store = getStore();
-      const menu = disclosure(T("Invitation"), "feature-section");
       const sections = R.dom("div", { class: "invite-household-submenus" });
       const invitations = disclosure(T("Current invitation(s)"));
       const drafts = disclosure(T("Drafts"));
@@ -852,8 +861,7 @@
         }
       } else logs.append(R.dom("p", { class: "micro" }, T("interface.messages.no_delivery_recorded_yet")));
       sections.append(invitations, drafts, logs);
-      menu.append(sections);
-      return menu;
+      return sections;
     }
 
     function deliverySection(h, { allowCreate = false, historyOnly = false } = {}) {

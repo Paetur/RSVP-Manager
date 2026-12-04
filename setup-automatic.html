@@ -6,11 +6,11 @@
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
     <title>Automatic setup</title>
-    <link rel="stylesheet" href="css/app.css?v=20261124-background-mark-sent" />
-    <script src="js/translations.js?v=20261124-background-mark-sent" defer></script>
+    <link rel="stylesheet" href="css/app.css?v=20261204-0.11.0" />
+    <script src="js/translations.js?v=20261204-0.11.0" defer></script>
     <script src="js/i18n.js?v=20261115-inline-restore" defer></script>
     <script
-      src="js/setup-automatic.js?v=20261116-admin-setup"
+      src="js/setup-automatic.js?v=20261204-0.11.0"
       defer
     ></script>
   </head>
@@ -142,10 +142,11 @@ node --experimental-strip-types tools/setup-companion.mjs</pre
         </section>
         <section class="panel wizard-step hidden" data-auto-panel="2">
           <h2>Create your administrator</h2>
-          <p>
+          <p id="automaticAdministratorManualHelp">
             The account is created in Supabase Authentication and confirmed
             directly. An existing account requires its current password.
           </p>
+          <p id="automaticAdministratorConfiguredHelp" class="hidden">Use the password for the confirmed Supabase Auth account specified in the private setup settings.</p>
           <form id="automaticAdministrator" class="stacked-form">
             <label
               >Email<input

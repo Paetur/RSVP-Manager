@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { Installation, installationAssets, steps } from "./installation.ts";
 import { SetupError } from "./management.ts";
 import { LocalAdministratorInstallation } from "./local-administrator.ts";
+import { configuredFirstAdministrator } from "./first-administrator.ts";
 
 type Session = {
   csrf: string;
@@ -13,9 +14,17 @@ type Session = {
 };
 export function createSetupServer(
   root: string,
-  options: { fetcher?: typeof fetch; sessionMs?: number; localQuery?: (sql: string, parameters?: unknown[]) => Promise<any[]> } = {},
+  options: {
+    fetcher?: typeof fetch;
+    sessionMs?: number;
+    localQuery?: (sql: string, parameters?: unknown[]) => Promise<any[]>;
+    firstAdminEmail?: string;
+  } = {},
 ) {
-  const assets = installationAssets(root),
+  const firstAdminEmail = configuredFirstAdministrator(
+      options.firstAdminEmail ?? process.env.RSVP_BOOTSTRAP_ADMIN_EMAIL,
+    ),
+    assets = installationAssets(root),
     sessions = new Map<string, Session>();
   let origin = "";
   const expires = options.sessionMs ?? 30 * 60_000;
@@ -150,8 +159,8 @@ export function createSetupServer(
           session.installation?.forget();
           session.installation = null;
           const candidate = input.target === "local"
-            ? new LocalAdministratorInstallation(input, assets, options.fetcher, options.localQuery)
-            : new Installation(input, assets, options.fetcher);
+            ? new LocalAdministratorInstallation(input, assets, options.fetcher, options.localQuery, firstAdminEmail)
+            : new Installation(input, assets, options.fetcher, firstAdminEmail);
           try {
             const state = await candidate.connect();
             session.installation?.forget();

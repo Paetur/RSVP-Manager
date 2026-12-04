@@ -20,6 +20,7 @@ const server=http.createServer((req,res)=>{
  res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.extname(file)]||'text/plain')+';charset=utf-8');res.end(path.extname(file)==='.html'?fs.readFileSync(file,'utf8').replace(/ integrity="[^"]+"/g,''):fs.readFileSync(file));
 });
 const extra=`
+window.RSVP_CONFIG={...window.RSVP_CONFIG,supabaseUrl:'https://supabase-project-with-a-long-hostname-for-connection-settings.synthetic.invalid'};
 const originalFrom=client.from;client.from=function(name){const query=originalFrom.call(this,name);query.upsert=async(rows,options)=>{if(name!=='event_content')throw Error('Unexpected mutation '+name);window.__contentSave={rows,options};fixtures.event_content=rows;return {error:null};};return query;};
 fixtures.event_languages=['fo','en','de'].map((language_code,i)=>({language_code,display_name:language_code,enabled:true,sort_order:i+1}));
 fixtures.event_languages.push({language_code:'sv',display_name:'Svenska',enabled:false,sort_order:4});
@@ -60,7 +61,34 @@ async function run(browserType){
    await page.locator('[data-settings-tab="backups"]').click();
    for(const label of ['Full backup','Partial backup'])assert.equal(await page.locator('#backupExportMode').getByRole('checkbox',{name:lang==='en'?label:catalog[label][lang],exact:true}).count(),1);
    assert.equal(await page.getByRole('checkbox',{name:lang==='en'?'Include activity logs':catalog['Include activity logs'][lang],exact:true}).count(),1);
-   for(const label of ['Backup','Restore','Wipe'])assert.equal(await page.locator('#databaseTabs').getByRole('tab',{name:lang==='en'?label:catalog[label][lang],exact:true}).count(),1);
+   const databaseTabs=page.locator('#databaseTabs');
+   for(const label of ['Backup','Restore','Wipe','Connection'])assert.equal(await databaseTabs.getByRole('tab',{name:localized(label),exact:true}).count(),1);
+   const connectionTab=databaseTabs.getByRole('tab',{name:localized('Connection'),exact:true});
+   const databaseConnection=page.locator('#databaseConnectionPanel');
+   await connectionTab.click();
+   assert.deepEqual(await databaseConnection.locator('dt').allTextContents(),
+    ['Configuration source','Project URL','Publishable or legacy anon key'].map(localized));
+   for(const label of ['Copy project URL','Copy public browser key'])assert.equal(await databaseConnection.getByRole('button',{name:localized(label),exact:true}).count(),1);
+   const manageProfiles=databaseConnection.getByRole('button',{name:localized('Manage Backend Profiles'),exact:true});
+   const profilePicker=databaseConnection.getByRole('combobox',{name:localized('Backend profile'),exact:true});
+   for(const width of [320,390]){
+    await page.setViewportSize({width,height:844});
+    assert.equal(await databaseTabs.getByRole('tab').evaluateAll(tabs=>tabs.every(tab=>{
+     const bounds=tab.getBoundingClientRect();
+     return bounds.left>=0&&bounds.right<=innerWidth+1;
+    })),true,`all Database tabs fit at ${width} px`);
+    assert.equal(await profilePicker.isVisible(),false);
+    await manageProfiles.click();
+    assert.equal(await profilePicker.isVisible(),true);
+    for(const label of ['Test connection','Download config.js'])assert.equal(await databaseConnection.getByRole('button',{name:localized(label),exact:true}).count(),1);
+    assert.equal(await databaseConnection.evaluate(panel=>{
+     const bounds=panel.getBoundingClientRect();
+     return bounds.left>=0&&bounds.right<=innerWidth+1&&panel.scrollWidth<=panel.clientWidth+1;
+    }),true,`Connection controls and long project URL fit at ${width} px`);
+    await databaseTabs.getByRole('tab',{name:localized('Wipe'),exact:true}).click();
+    assert.equal(await page.locator('#databaseWipePanel').isVisible(),true);
+    await connectionTab.click();
+   }
    await page.locator('[data-database-tab="restore"]').click();
    const destinations=page.locator('#backupRestoreDestination');
    assert.equal(await destinations.getByRole('radio').count(),4);

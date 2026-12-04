@@ -1,4 +1,5 @@
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
+const { openHouseholdPopup } = require("./helpers/household-popups.cjs");
 // Actual guest/admin controllers with synthetic API responses only.
 const { chromium } = require("playwright"),
   assert = require("node:assert/strict"),
@@ -218,6 +219,82 @@ fixtures.households[1].latest_rsvp_submission_id='new-submission';fixtures.rsvp_
         await page.close();
         cases++;
       }
+    const declinePage = await browser.newPage({ viewport: { width: 390, height: 1000 } });
+    await declinePage.route("**/supabase.min.js", (r) => r.fulfill({
+      contentType: "text/javascript",
+      body: [mock, extra, stageExtra, behavior, `
+        const scenario = sessionStorage.getItem('decline-scenario');
+        const companion = { id: '88888888-8888-4888-8888-888888888888', first_name: 'Sam' };
+        window.__invite.guests.push(companion);
+        window.__invite.invitations.push({ guest_id: companion.id, session_id: s1,
+          requires_rsvp: scenario !== 'mixed' });
+        const savedDecline = sessionStorage.getItem('saved-decline');
+        if (savedDecline || scenario === 'commitments') {
+          window.__invite.household.rsvp_state = 'locked';
+          for (const link of window.__invite.invitations) link.response = 'declined';
+          window.__foodAnswer = scenario === 'commitments';
+        } else window.__foodAnswer = null;
+        if (scenario === 'commitments') {
+          fixtures.food_claims = [{ food_item_id: fixtures.food_items[0].id, quantity: 2 }];
+        } else fixtures.event_settings[0].food_stage = 'interest';
+        const read = client.functions.invoke;
+        client.functions.invoke = async (name, request) => {
+          const { action, args } = request.body;
+          if (action !== 'submit_household_response') return read(name, request);
+          window.__rsvpCalls.push(structuredClone(args));
+          window.__foodAnswer = args.p_food_interest;
+          sessionStorage.setItem('saved-decline', '1');
+          const food = await read(name, { body: { action: 'get_household_food', args } });
+          return { data: { rsvp: { submission_id: 'saved' }, food: food.data } };
+        };
+      `].join("\n"),
+    }));
+    const declineUrl = "http://127.0.0.1:" + server.address().port + "/?ABCDEFGH";
+    const foodCard = declinePage.locator("#foodCard");
+    const foodYes = declinePage.locator("#foodInterestYes");
+    const declines = declinePage.locator('#rsvpRows input[value="declined"]');
+    await declinePage.goto(declineUrl);
+    await foodYes.click();
+    await declines.first().check();
+    assert.equal(await foodCard.isVisible(), true, "an unanswered guest is still eligible for food");
+    await declines.last().check();
+    assert.equal(await foodCard.isHidden(), true);
+    assert.equal(await declinePage.locator("#rsvpNext").getAttribute("aria-controls"), "rsvpCommentPanel");
+    await declinePage.locator('#rsvpRows input[value="attending"]').first().check();
+    assert.equal(await foodCard.isVisible(), true);
+    assert.equal(await foodYes.getAttribute("aria-pressed"), "true", "returning to attendance restores the draft");
+    await declines.first().check();
+    await declinePage.locator("#reviewResponses").click();
+    assert.equal(await declinePage.locator("#foodInterestPreview p").textContent(),
+      require("../locales/en/interface.json").messages.food_interest_no_attendance);
+    assert.equal(await declinePage.evaluate(() => window.__rsvpCalls.length + (window.__interestRequests || 0)), 0);
+    await declinePage.locator("#confirmRsvp").click();
+    await declinePage.locator("#confirmRsvp").waitFor({ state: "hidden" });
+    assert.deepEqual(await declinePage.evaluate(() => window.__rsvpCalls.map(call => call.p_food_interest)), [false]);
+    await declinePage.goto(declineUrl);
+    await declinePage.locator("#rsvpReviewRows strong").first().waitFor();
+    assert.equal(await foodCard.isHidden(), true);
+    assert.equal(await declinePage.evaluate(() => window.__rsvpCalls.length + (window.__interestRequests || 0)), 0);
+
+    await declinePage.evaluate(() => sessionStorage.setItem("decline-scenario", "commitments"));
+    await declinePage.goto(declineUrl);
+    await declinePage.getByText("2 × Nut-free cake").waitFor();
+    assert.equal(await declinePage.locator("#foodList").isHidden(), true);
+    assert.equal(await declinePage.locator("#foodInterestHost").isHidden(), true);
+    assert.equal(await declinePage.locator("#foodReviewConfirm").count(), 0);
+    assert.equal(await declinePage.evaluate(() => window.__foodAnswer), true);
+
+    await declinePage.evaluate(() => {
+      sessionStorage.removeItem("saved-decline");
+      sessionStorage.setItem("decline-scenario", "mixed");
+    });
+    await declinePage.goto(declineUrl);
+    await foodYes.waitFor();
+    await declines.first().check();
+    assert.equal(await foodCard.isVisible(), true, "an invitation without an RSVP has unknown attendance");
+    await declinePage.close();
+    cases += 3;
+
     const page = await browser.newPage({
         viewport: { width: 1160, height: 1000 },
       }),
@@ -237,21 +314,14 @@ fixtures.households[1].latest_rsvp_submission_id='new-submission';fixtures.rsvp_
       () => document.querySelector("#inviteOverviewCounts .invite-stat-row"),
     );
     await page.locator("[data-tab=invites]").click();
-    await page
-      .locator(
-        '#inviteRows [data-invite-household="22222222-2222-4222-8222-222222222222"]',
-      )
-      .evaluate((n) => (n.open = true));
-    await page.waitForFunction(() =>
-      document.querySelector(
-        "#invite-rsvp-22222222-2222-4222-8222-222222222222",
-      ),
-    );
+    const household = page.locator('#inviteRows [data-invite-household="22222222-2222-4222-8222-222222222222"]');
+    const rsvpPopup = await openHouseholdPopup(page, household, "rsvp");
     assert(
       (
-        await page.locator(".admin-rsvp-comment").first().textContent()
+        await rsvpPopup.locator(".admin-rsvp-comment").textContent()
       ).includes("Admin can see"),
     );
+    await rsvpPopup.getByRole("button", { name: "Close", exact: true }).click();
     await page.locator("[data-tab=food]").click();
     await page.locator("#expandFood").click();
     assert.equal(
@@ -464,9 +534,8 @@ fixtures.households[1].latest_rsvp_submission_id='new-submission';fixtures.rsvp_
     );
     await page.close();
     console.log(
-      "PASS new guest browser: " +
-        cases +
-        " phone/desktop/EN-DE-FO cases; comment review/edit/retry/reload/XSS, quantity updates/focus/remaining need/notes/review, nested guest/admin categories, parent creation and deletion guards; event unpublished.",
+      `PASS ${cases} guest browser cases covering RSVP comments, all-decline food interest, ` +
+        "existing food commitments, quantity changes, and nested food categories.",
     );
   } finally {
     await browser.close();

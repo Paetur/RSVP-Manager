@@ -2,7 +2,7 @@
 // the approved phone layout hides its desktop shortcut. Desktop uses a click.
 async function refreshFixture(page) {
   const button = page.locator("#refreshButton");
-  if (await button.isVisible()) await button.click();
+  if (await button.isVisible() && !await page.locator("dialog[open]").count()) await button.click();
   else {
     await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
     await button.evaluate((node) => node.click());

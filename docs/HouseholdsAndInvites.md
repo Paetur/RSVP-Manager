@@ -30,9 +30,11 @@ Use the **Sessions** tab to add and arrange activities. The editor groups the ve
 
 ## Replies
 
-Open **Main → Invites**, expand the household, and select **RSVP** to see the current replies and response window. Session invitations are under **Households → Household details**.
+Open **Main → Invites**, expand the household, and choose **RSVP** to see its current replies, Food Interest and response window. Expand **RSVP history** to see who submitted or changed replies, when, and which answers changed. Food history requires **Food** view access. Full administrators can also read private notes. Session invitations are under **Households → Household details**.
 
-With **Invites** edit access, select **Edit RSVP** to record or correct attendance. The household’s first submission locks the guest response form. Organizer corrections appear on its original invitation link, and the first submission stays in history. **Food** edit access also lets you correct a submitted household’s food answer. Edit dishes or quantities in **Home → Food** and remove any existing commitments there before choosing **I can’t bring food**.
+With **Invites** edit access, select **Edit RSVP** in the popup to record or correct attendance. Confirming your edits returns you to the current replies in the same popup. With **Food** edit access, you can also record or correct the household’s food answer. Edit dishes or quantities in **Home → Food** and remove any existing commitments there before choosing **I can’t bring food**.
+
+If a household asks you to submit for them, answer all required attendance questions and select **Submit on behalf of household**. Check the answers and select **Submit and lock RSVP**. The original invitation link shows the saved replies, and Logs records who submitted them. If you have only some of the answers, use **Review changes** and **Confirm** to save them while the RSVP stays open. For a household that declines every invitation, the submission review shows when an unanswered Food Interest will be saved as No. Existing food answers and commitments are kept.
 
 ![Edit RSVP for a locked household with attendance, food interest and Add guest controls](images/ipad-edit-rsvp.png)
 
@@ -42,15 +44,15 @@ With **Households** edit access, select the pencil at the end of a guest row to 
 
 Use **Add guest** in **Edit RSVP** to add a forgotten spouse or child. They follow the household’s session invitations. If the RSVP is locked, record their required attendance answers before saving. Select **Review changes**, check the summary and select **Confirm**. Select **Add a note** during review to record private context in Logs. [Logs guide](Administrators.md#logs)
 
-If a household misses the deadline for its first submission, use **Allow a late response** to set a new cutoff. Review and confirm the new deadline, with an optional private note.
+If a household misses the deadline for its first submission, open its **RSVP** popup and choose **Allow a late response** to set a new cutoff. Review and confirm the new deadline. You can add a private note.
 
 The RSVP deadline in **Home → Events → Event settings** applies across the event, including invitations with sessions at several venues. Enter the deadline using the event timezone selected beside it.
 
 ## Preview the guest experience
 
-Use the eye icon in the administrator toolbar to preview the landing page. In **Invites**, select the eye to the left of a household’s checkbox to open its preview in a new tab before or after publication. Preview requires a signed-in administrator with view access to Households, Invites and Venues, plus Food when that feature is enabled. Reloading or closing the preview tab discards test replies, food selections and added guests.
+Use the eye icon in the administrator toolbar to preview the landing page. In **Invites**, expand a household and choose **Preview** to open its invitation in a new tab before or after publication. Preview requires a signed-in administrator with view access to Households, Invites and Venues, plus Food when that feature is enabled. Reloading or closing the preview tab discards test replies, food selections and added guests.
 
-While the event is unpublished, administrators with Household edit access can select the pencil beside the household’s selection checkbox to edit its details in a dialog over Invites. New invitation codes are issued when you publish. Previously issued codes stay reserved. Prepare drafts from the Invites toolbar, then use the copy controls or expand a household to review its delivery. Sent remains a separate manual confirmation.
+While the event is unpublished, administrators with Household edit access can choose **Household** in an expanded Invites row to edit its details. New invitation codes are issued when you publish. Previously issued codes stay reserved. Prepare drafts from the Invites toolbar, then use the copy controls or expand a household to review its delivery. Sent remains a separate manual confirmation.
 
 ## Set up invitation templates
 
@@ -90,19 +92,15 @@ Invites lists active households containing guests. Open **Group by** beside **Vi
 
 Open **Invites appearance** and choose **Phone** below 512 CSS pixels, **Tablet** from 512 to 1023 CSS pixels, or **Desktop** at 1024 CSS pixels and wider. Choose **Rows** and **Shown fields** for that screen. The **Preview** starts open and updates as you make changes. Choose **Save** to apply the settings or **Cancel** to discard the draft. Use **1 Row** or **2 Row** in **View** to switch the current list layout.
 
-A new account starts with **Relational** grouping and **Show Text button** on. **Phone** starts in **1 Row** with Household, Invitation and RSVP shown, and Action buttons off under **Expanded household**. **Tablet** starts in **2 Row** with Action buttons in the list and all **Expanded household** options off. **Desktop** starts in **2 Row** with Action buttons in the list. The **Recipient** field starts off in the alternate Tablet and Desktop **1 Row** layouts.
+A new account starts with **Relational** grouping and **Show Text button** on. **Phone** starts in **1 Row** with Household, Invitation and RSVP shown. **Tablet** and **Desktop** start in **2 Row**. The **Recipient** field starts off in the alternate Tablet and Desktop **1 Row** layouts.
 
 **Reset to defaults** restores the Invites appearance saved before your first change with this feature. It restores all three screen profiles, **Group by** and **Show Text button** in the draft. Choose **Save** to apply the reset or **Cancel** to keep the current settings.
 
-![Invites appearance with the Phone profile, expanded household settings, live preview and Reset to defaults](images/ipad-invites-appearance.png)
-
-Phone defaults to Household, Invitation and RSVP and offers additional fields in **Shown fields**. Tablet and Desktop include Service by default. In **2 Row**, Invitation shows the date and time of the latest qualifying visit, or the last sent time if no visit is recorded. Food appears beneath RSVP when available. On Phone and Tablet, choose **Action buttons** under **Expanded household** to include the Preview eye and Edit pencil when you open a household. Tablet **2 Row** also has an independent **Action buttons** checkbox under **Shown fields** for displaying the icons in the list. The pencil is available while the event is unpublished and you have edit access. Saved choices follow the administrator account. A failed save keeps the edit for retry.
-
-![Phone Invites with right-aligned selection checkboxes and an expanded household showing RSVP, Food and Preview](images/phone-invites-layout.png)
+Phone defaults to Household, Invitation and RSVP and offers additional fields in **Shown fields**. Tablet and Desktop include Service by default. In **2 Row**, Invitation shows the date and time of the latest qualifying visit, or the last sent time if no visit is recorded. Food appears beneath RSVP when available. In both layouts, expanding a household shows **Household**, **Invitation**, **RSVP** and **Preview** on the left, according to your access and the event’s publication status. Saved choices follow the administrator account. A failed save keeps the edit for retry.
 
 Click the **Service** chip to copy the current recipient number or email. Click the draft’s main chip to open the household’s **Invitation → Drafts**. Check the details and use **Edit delivery** if needed. **Make invitation(s)** resolves the current RSVP link and moves an eligible draft to Ready on a published event. Click the Ready invitation’s main chip to copy it. For invitations with a picture, the chip tries to copy the picture and text together and falls back to text if necessary. Before the first qualifying visit, the **Text** button beside **Invitation** copies just the message and RSVP link. To hide it, turn off **Show Text button** under **Settings → Interface → Invites appearance** and save. Check the caption and RSVP link in the receiving app.
 
-Expand a household to open **RSVP** or **Invitation**. Under **Invitation**, **Current invitation(s)** shows the prepared or sent invitation and **Drafts** contains messages still being prepared. **Delivery logs** records sends with the time, administrator, service and subject where available. Expand a send to review its saved message and picture when available. **Change to Draft** returns a Ready invitation to Review and keeps its saved details. When no overview or list filter is active, **Inactive households** opens archived or guestless household histories when available. Session invitations are in Household details. The Food summary filters by interest in either food stage when Food is enabled and you have access.
+Expand a household and choose **Invitation** to open its delivery popup. **Current invitation(s)** shows the prepared or sent invitation and **Drafts** contains messages still being prepared. **Delivery logs** records sends with the time, administrator, service and subject where available. Expand a send to review its saved message and picture when available. **Change to Draft** returns a Ready invitation to Review and keeps its saved details. When no overview or list filter is active, **Inactive households** offers the archived or guestless household’s delivery history when available. Session invitations are in Household details. The Food summary filters by interest in either food stage when Food is enabled and you have access.
 
 In Overview, **Sent** counts recorded sends. **Not seen** covers Ready and sent invitations without a qualifying visit. **Seen** includes households with a qualifying visit, even before sending is recorded. The summary beneath **Invites** shows these counts for the filtered list. The main Invitation chip shows **Seen** after one qualifying visit and adds the count after repeat visits, for example **Seen (2)**. For a Ready invitation, clicking the chip copies the invitation. For a draft, clicking it opens the draft for review.
 
@@ -153,7 +151,7 @@ A reminder is a new draft. It does not change the original sending record.
 
 Editing invitations and sending them are separate permissions. Someone may be allowed to prepare drafts without sending, or send a prepared invitation without editing it.
 
-In **Invites**, expand a household to see **RSVP** and the **Invitation** submenu. Session invitations are in **Households → Household details**, using the household’s Save/Cancel controls. Individual guest exceptions retain Follow household / Invited / Not invited, and RSVP history protects invitation changes. After publication, the **Invitation** chip includes the current private RSVP link for a valid Ready invitation.
+Session invitations are in **Households → Household details**, using the household’s Save/Cancel controls. Individual guest exceptions retain Follow household / Invited / Not invited, and RSVP history protects invitation changes. After publication, the Ready invitation’s copy chip includes the current private RSVP link.
 
 ## Guest and household contact details
 
@@ -179,7 +177,7 @@ Guests can add one optional household comment while reviewing attendance, for ex
 
 ## Food-interest follow-up
 
-With Food enabled and Food View permission, click **Yes**, **No** or **Unanswered** under Food interest in the **Food items** statistics box to filter Invites. Click the active choice again to clear it. Search, other filters and household hierarchy order are retained. This summary is available during both Collect interest and Choose food. Each household’s row shows its stored answer. These states are independent of RSVP and delivery. The Food items summary counts active households with active guests. Food reservations and access to the detailed list are managed separately.
+With Food enabled and Food View permission, click **Yes**, **No** or **Unanswered** under Food interest in the **Food items** statistics box to filter Invites. Click the active choice again to clear it. Search, other filters and household hierarchy order are retained. This summary is available during both Collect interest and Choose food. Each household’s row shows its stored answer, including a **No** saved when everyone declined the invitation. The Food items summary counts active households with active guests. Food reservations and access to the detailed list are managed separately.
 
 ## Placeholder categories and correction
 
