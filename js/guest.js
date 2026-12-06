@@ -57,9 +57,29 @@
     rsvpSubmitting = false;
   const $ = R.byId;
   const narrowResponseScreen = matchMedia("(max-width: 545px)");
+  const previewSettings = window.RSVP_PHOTO_SHARING;
+  let collapseCompletedResponses = previewSettings?.getSettings().collapseCompletedResponses === true;
   function t(k, params = {}) {
     return window.RSVP_I18N.t(dict[k] || k, params, language);
   }
+  const photoSharing = window.RSVP_GUEST_PHOTO_SHARING?.create({
+    host: $("guestPhotoSharing"),
+    t,
+    getEventName: () => eventData?.event?.event_name,
+    getEventTimezone: () => eventData?.event?.timezone,
+    getLanguage: () => language,
+    getHousehold: () => {
+      const household = invitation?.household;
+      if (household && previewTarget === "sample" && previewSettings?.installedTestHousehold) {
+        return previewSettings.installedTestHousehold;
+      }
+      if (!household?.id) return null;
+      return {
+        id: household.id,
+        guestCount: new Set((invitation.guests || []).map((guest) => guest.id)).size,
+      };
+    },
+  });
   function invitationLanguageStorageKey() {
     const householdId = invitation?.household?.id;
     return householdId ? "rsvp-guest-language:" + householdId : null;
@@ -194,6 +214,53 @@
     if (actions.some(([id]) => focused === $(id)) && !focused.classList.contains("hidden"))
       focused.focus({ preventScroll: true });
   }
+  function focusCompletedResponse(id) {
+    const disclosure = $(id);
+    if (!disclosure || disclosure.classList.contains("hidden")) return false;
+    disclosure.querySelector("summary").focus({ preventScroll: true });
+    return true;
+  }
+  function placeCompletedResponse(id, panel, anchor, done, label) {
+    const disclosure = $(id);
+    const attached = panel.parentNode === disclosure;
+    if (done !== attached) {
+      const focused = document.activeElement;
+      const hadFocus = disclosure.contains(focused) || panel.contains(focused);
+      disclosure.open = false;
+      if (done) disclosure.append(panel);
+      else anchor.after(panel);
+      disclosure.classList.toggle("hidden", !done);
+      if (hadFocus && done) focusCompletedResponse(id);
+      else if (panel.contains(focused)) focused.focus({ preventScroll: true });
+      else if (hadFocus && !panel.classList.contains("hidden")) {
+        panel.tabIndex = -1;
+        panel.focus({ preventScroll: true });
+      }
+    }
+    if (done) disclosure.querySelector(".guest-completed-label").textContent = t(label);
+  }
+  function renderCompletedResponses(showFood) {
+    if (!previewSettings) return;
+    const rsvpDone = collapseCompletedResponses && invitation?.household?.rsvp_state === "locked";
+    const foodConfirmed = foodState?.confirmed === true;
+    const foodInterestConfirmed = foodState?.stage === "interest" && foodState.interest === true;
+    const noFoodContribution = foodState?.interest === false &&
+      !foodState.has_commitments && !hasVisibleFoodCommitments();
+    const foodDone = collapseCompletedResponses && showFood &&
+      (foodConfirmed || foodInterestConfirmed || noFoodContribution);
+    const foodLabel = foodConfirmed ? "interface.messages.guest_food_confirmed" :
+      foodInterestConfirmed ? "interface.messages.guest_food_interest_confirmed" :
+        "interface.messages.guest_no_food_contribution";
+    const completed = $("guestCompletedResponses");
+    if (rsvpDone || foodDone) {
+      completed.classList.remove("hidden");
+      $("guestCompletedResponsesTitle").textContent = t("interface.messages.your_responses");
+    }
+    placeCompletedResponse("guestCompletedRsvp", $("rsvpReview"), $("rsvpEditor"), rsvpDone,
+      "interface.messages.guest_rsvp_confirmed");
+    placeCompletedResponse("guestCompletedFood", $("foodCard"), completed, foodDone, foodLabel);
+    completed.classList.toggle("hidden", !rsvpDone && !foodDone);
+  }
   function renderResponseActions() {
     const allDeclined = allInvitationsDeclined();
     const combined = combinedResponseAvailable(allDeclined);
@@ -233,6 +300,7 @@
     $("foodCard").classList.toggle("hidden", !showFood);
     if (!combined || allDeclined) R.showStatus("foodResponseValidation", "");
     placeResponseButtons();
+    renderCompletedResponses(showFood);
   }
   async function setLanguage(lang, save = false) {
     const change = ++languageChange;
@@ -406,10 +474,26 @@
     name.append(document.createTextNode([guest?.first_name, guestLastName(guest)].filter(Boolean).join(" ") || t("interface.messages.guest")));
     return name;
   }
-  function appendSessionDetails(card, session) {
-    const venue = eventData?.locations?.find(
-      (v) => v.id === session.location_id,
+  function appendSessionIntroduction(card, session, venue) {
+    const binding = { venueId: venue?.id, sessionId: session.id };
+    const welcome = translated("venue:" + venue?.id + ":welcome", {
+      en: venue?.welcome_en,
+    });
+    if (welcome)
+      card.append(
+        R.dom("p", { class: "venue-welcome" }, wording(welcome, binding)),
+      );
+    const description = translated(
+      "session:" + session.id + ":description",
+      {},
+      session.description,
     );
+    if (description)
+      card.append(
+        R.dom("p", { class: "session-description" }, wording(description, binding)),
+      );
+  }
+  function appendSessionDetails(card, session, venue) {
     const zone = venue?.timezone || eventData?.event?.timezone || "UTC";
     const detailRow = R.dom("div", { class: "guest-session-details" }),
       details = R.dom("p", {
@@ -474,12 +558,6 @@
         }),
       );
     if (details.childElementCount) detailRow.append(details);
-    const welcome = translated("venue:" + venue?.id + ":welcome", {
-      en: venue?.welcome_en,
-    });
-    if (welcome) card.append(R.dom("p", { class: "venue-welcome" }, wording(welcome, { venueId: venue?.id, sessionId: session.id })));
-    const description = translated("session:" + session.id + ":description", {}, session.description);
-    if (description) card.append(R.dom("p", { class: "session-description" }, wording(description, { venueId: venue?.id, sessionId: session.id })));
     card.append(detailRow);
     if (venue?.notes) card.append(R.dom("p", { class: "micro" }, wording(venue.notes, { venueId: venue?.id, sessionId: session.id })));
     if (venue?.map_url) {
@@ -545,8 +623,10 @@
     $("householdName").textContent =
       R.householdName(h) || t(previewTarget === "sample" ? "Sample household" : "dear");
     $("invitationCard").classList.remove("hidden");
-    const rows = $("rsvpRows"),
+    const attendingVenues = $("guestAttendingVenues"),
+      rows = $("rsvpRows"),
       guestHost = $("householdGuestHost");
+    attendingVenues.replaceChildren();
     rows.before(guestHost);
     rows.replaceChildren();
     let answerCount = 0;
@@ -561,11 +641,22 @@
         ])
         .filter(([, link]) => link);
       if (!guests.length) continue;
+      const venue = eventData?.locations?.find(
+        (item) => item.id === session.location_id,
+      );
       const card = R.dom("section", { class: "guest-response rsvp-session" });
       const heading = R.dom("div", { class: "guest-session-heading" });
       heading.append(R.dom("h3", {}, sessionLabel(session)));
       card.append(heading);
-      appendSessionDetails(card, session);
+      if (locked && guests.some(([, link]) => !link.requires_rsvp || link.response === "attending")) {
+        const venueCard = R.dom("section", { class: "guest-response guest-confirmed-session" });
+        venueCard.append(heading.cloneNode(true));
+        appendSessionDetails(venueCard, session, venue);
+        attendingVenues.append(venueCard);
+      } else if (!locked) {
+        appendSessionIntroduction(card, session, venue);
+        appendSessionDetails(card, session, venue);
+      }
       const groups = [];
       for (const [guest, link] of guests) {
         if (!link.requires_rsvp) {
@@ -609,6 +700,7 @@
       answerCount += groups.length;
       rows.append(card);
     }
+    attendingVenues.classList.toggle("hidden", !attendingVenues.childElementCount);
     if (!answerCount) rows.append(R.dom("p", { class: "muted" }, t("all")));
     $("rsvpHint").textContent = locked
       ? t("locked")
@@ -619,6 +711,7 @@
     (cards[cards.length - 1] || rows).append(guestHost);
     renderHouseholdGuestForm();
     renderRsvpReview();
+    photoSharing?.render();
   }
   function renderHouseholdGuestForm() {
     const host = $("householdGuestHost");
@@ -1019,6 +1112,7 @@
     reviewResponses = null;
     reviewFoodInterest = undefined;
     renderInvitation();
+    focusCompletedResponse("guestCompletedRsvp");
   }
   function finishCombinedResponse(responses, food) {
     foodState = food;
@@ -1027,9 +1121,11 @@
     combinedResponseSaved = true;
     lockReviewedRsvp(responses);
     renderFood();
-    const message = $("rsvpReviewHelp");
-    message.tabIndex = -1;
-    message.focus();
+    if (!focusCompletedResponse("guestCompletedRsvp")) {
+      const message = $("rsvpReviewHelp");
+      message.tabIndex = -1;
+      message.focus();
+    }
   }
   async function confirmRsvp() {
     if (!reviewResponses || rsvpSubmitting || foodInterestSaving || !canReviewRsvp()) return;
@@ -1152,7 +1248,8 @@
       foodInterestSaving = false;
       const refreshed = foodInterestError && await loadFood();
       if (!refreshed) renderFood();
-      if (restoreFocus && document.activeElement === document.body)
+      if (restoreFocus && document.activeElement === document.body &&
+          !focusCompletedResponse("guestCompletedFood"))
         ($("confirmFoodInterest") || $("foodInterestStatus"))?.focus({ preventScroll: true });
     }
   }
@@ -1977,7 +2074,9 @@
     } finally {
       foodConfirmSaving = false;
       renderFoodReview();
-      if (returningForFood() && foodState.confirmed) $("foodReviewTitle")?.focus({ preventScroll: true });
+      if (returningForFood() && foodState.confirmed) {
+        if (!focusCompletedResponse("guestCompletedFood")) $("foodReviewTitle")?.focus({ preventScroll: true });
+      }
       else if (restoreFocus && document.activeElement === document.body) {
         const target = $("foodReviewConfirm") || $("confirmFood");
         if (!target.classList.contains("hidden")) target.focus();
@@ -2020,6 +2119,8 @@
         eventData.event.default_language ||
         language,
     );
+    previewSettings?.activatePreview?.(invitation?.household?.id);
+    previewSettings?.refresh?.();
   }
   function indexEventTranslations() {
     contentTranslations.clear();
@@ -2076,6 +2177,12 @@
     });
     $("confirmRsvp").addEventListener("click", confirmRsvp);
     $("editRsvp").addEventListener("click", editRsvp);
+    previewSettings?.subscribe(() => {
+      const collapse = previewSettings.getSettings().collapseCompletedResponses === true;
+      if (collapse === collapseCompletedResponses) return;
+      collapseCompletedResponses = collapse;
+      if (invitation) renderResponseActions();
+    });
     $("retryResponseFood").addEventListener("click", async () => {
       await loadFood();
       if (foodAccess === "failed") $("retryResponseFood").focus();

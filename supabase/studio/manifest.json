@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "version": "0.11.0",
+  "version": "0.12.0",
   "functions": {
     "guest-gateway": {
       "file": "guest-gateway.ts",
-      "sha256": "2580c869daae7b290ef6b81828c9fd0cbed18c4717eb86c643cbe093eccede23",
+      "sha256": "8e75e4cce7534a6ef6f51ad2081e01d9cad6ddb77b49826879707ccf7dd45eff",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.mjs": "9b3b31903310d20199c36ac79f6f3155e5248fcfd9c3fb8a2ca66cd6d8ea3948",
@@ -14,7 +14,7 @@
     },
     "admin-invitations": {
       "file": "admin-invitations.ts",
-      "sha256": "5e25dce5fe0b4345bdf35861045ff220cc08137c66599eb755d4361eb533bfa4",
+      "sha256": "0aa6acc48a5be3c9a6c8012f89174453ef1fdd0670f57496872e88cdfe8e0f60",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.mjs": "9b3b31903310d20199c36ac79f6f3155e5248fcfd9c3fb8a2ca66cd6d8ea3948",
@@ -25,7 +25,7 @@
     },
     "invitation-shortcuts": {
       "file": "invitation-shortcuts.ts",
-      "sha256": "365c8ae46fa393511fbb0955d1edff9a83bac2acc8cc7413f58a8d966a91b861",
+      "sha256": "276572e98de98e4735ff5d4ec63bb2115edb63eae1c9dd5a5681edb1415c785e",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.mjs": "9b3b31903310d20199c36ac79f6f3155e5248fcfd9c3fb8a2ca66cd6d8ea3948",

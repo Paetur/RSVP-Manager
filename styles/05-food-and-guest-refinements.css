@@ -1,4 +1,50 @@
 /* Guest food categories, bundled choices and add-person forms. */
+.guest-completed-responses.panel {
+  padding: clamp(16px, 3vw, 24px);
+}
+.guest-completed-responses h2 {
+  font-size: 1.2rem;
+  margin: 0 0 8px;
+}
+.guest-completed-response + .guest-completed-response {
+  border-top: 1px solid var(--line);
+}
+.guest-completed-response > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.guest-completed-response > summary::-webkit-details-marker {
+  display: none;
+}
+.guest-completed-response > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin: -3px 5px 0 auto;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.guest-completed-response[open] > summary::after {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+.guest-completed-check {
+  color: var(--action-text);
+}
+.guest-completed-response > #foodCard {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .guest-food-category {
   min-width: 0;
 }
@@ -1059,6 +1105,111 @@ body.guest-photo .guest-layout {
 
 body.guest-photo .rsvp-inline .radio-pill:has(input:checked)::before { color: #b4dcc7; }
 html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:checked)::before { color: var(--teal); }
+
+.guest-photo-sharing {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.guest-photo-allowance {
+  display: grid;
+  gap: 8px;
+  margin-block: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.guest-photo-allowance progress {
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--teal);
+}
+.guest-photo-allowance progress::-webkit-progress-bar { background: var(--line); }
+.guest-photo-allowance progress::-webkit-progress-value { background: var(--teal); }
+.guest-photo-allowance progress::-moz-progress-bar { background: var(--teal); }
+.guest-photo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+}
+.guest-photo-selection {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.guest-photo-selection strong { flex: 1 0 100%; }
+.guest-photo-upload .notice { margin-block: 12px; }
+.guest-photo-upload > p:last-child { margin-bottom: 0; }
+.guest-photo-album-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.guest-photo-album-heading > h2 { margin: 0; }
+.guest-photo-album-choice {
+  margin-inline-start: auto;
+}
+.guest-photo-album-groups {
+  display: grid;
+  gap: 16px;
+}
+.guest-photo-album-group { min-width: 0; }
+.guest-photo-album-group > h3 { margin: 0 0 8px; }
+.guest-photo-album-entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guest-photo-album-entry {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.guest-photo-album-entry:has(.guest-photo-album-open) { padding: 0; }
+.guest-photo-album-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.guest-photo-album-open:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -3px;
+}
+.guest-photo-album-entry img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+@media (max-width: 545px) {
+  .guest-photo-sharing { gap: 16px; }
+  .guest-photo-controls .btn { min-height: 44px; }
+}
 
 @media (max-width: 700px), (pointer: coarse) {
   .guest-layout input:not([type=checkbox]):not([type=radio]):not([type=hidden]),

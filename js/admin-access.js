@@ -65,10 +65,12 @@
       "venues",
       ...(features.food_enabled === false ? [] : ["food"]),
     ].every((section) => can(section));
+  const canViewPhotos = () => Boolean(window.RSVP_PHOTO_SHARING) && can("settings");
   const settingsAllowed = (name) =>
     name === "checklist" ||
     (name === "placeholders" && (can("settings") || can("languages") || can("invites"))) ||
     (name === "interface" && can("settings")) ||
+    (name === "photo-sharing" && canViewPhotos()) ||
     (name === "administrators" && can("administrators")) ||
     (name === "languages" && can("languages")) ||
     (["application", "templates"].includes(name) && can("settings")) ||
@@ -78,7 +80,7 @@
     name === "settings" ||
     (name === "language" && can("languages")) ||
     (name === "events" && can("settings")) ||
-    can(name);
+    (name === "photos" ? canViewPhotos() : can(name));
   async function refresh(current = () => true) {
     const next = await rpc("admin_get_access");
     if (!current()) return null;
@@ -100,7 +102,7 @@
       setHidden(tab, !settingsAllowed(tab.dataset.settingsTab));
     for (const panel of document.querySelectorAll("[data-panel]")) {
       const name = panel.dataset.panel,
-        section = name === "language" ? "languages" : name === "events" ? "settings" : name;
+        section = { language: "languages", events: "settings", photos: "settings" }[name] || name;
       setHidden(panel, !tabAllowed(name));
       panel.dataset.permissionEdit = String(
         name === "settings" || can(section, "edit"),
@@ -124,6 +126,7 @@
           administrators: "administrators",
           languages: "languages",
           interface: "settings",
+          "photo-sharing": "settings",
           backups: "restoreBackup",
           logs: "full",
         }[name];

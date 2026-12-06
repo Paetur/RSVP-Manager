@@ -69,8 +69,20 @@ Enter dates as **DD/MM/YYYY** or use the calendars in **From** and **Through**. 
 
 For one household, open **Main → Invites**, expand the household, select **RSVP**, and open **RSVP history**. Organizers with Invites view access can see submissions and attendance changes for that household. Food history requires Food view access, and private notes require Full access.
 
+## Photo review
+
+The Photo Sharing preview requires a separately provisioned authenticated photo service on a Local VM. This section applies to authorized organizers testing that preview. Open **Main → Photos** to review uploads. An organizer upload starts under **Admin** and the event’s photo category. Choose another category in **Upload photos** if needed. Use **Add category** and the category header controls to organize the review list. Storage connections and collection limits are in **Settings → Photo Sharing**.
+
+Under **Settings → Photo Sharing → Storage**, use the pencil in **Default storage** to select **Local storage** or **Google Drive** and save. New guest uploads go only to that destination. Photos already uploaded stay in their current locations.
+
+Enable the Drive API in your Google project. In the **Google Drive** tab, use **Set up Google Drive** to enter the OAuth client ID and secret for a **TVs and Limited Input devices** client. Follow the on-screen steps to grant access, then use **Choose folder** to select the event’s destination. **Open Google Drive** opens that folder in a new tab. Configure the folder before selecting Google Drive as the guest default.
+
+Use **Group → Review** to see the moderation queue. **Filter** narrows the list to Pending or Approved photos, and the magnifying glass opens Search. Turn on **Show hidden** to include photos removed from the album. Open a thumbnail and use the arrows to move through the current review results. **Approve for album** makes a photo visible in the enabled guest album. **Hide from album** is available for approved photos and keeps the original in storage.
+
+Choose **Select** to mark photos individually or use the checkbox at the end of a group header to select its matching photos. The action bar appears once you select a photo and shows the count and **Clear selection** on the left. Use **Delete** and confirm to permanently remove the selected originals from storage. A photo whose deletion is incomplete stays in review so an organizer can retry it.
+
 ## Personal settings
 
-Settings first opens **Application**. **Settings → Interface** opens **Interface**, **Invites appearance**, **Overview appearance** and **Event messages** directly to their controls. The Interface tab contains **Appearance** and **Date and time**, plus HTTP/SSL and Apple Shortcuts. Each personal preference form saves its own choices to your administrator account. Use **Event messages** to manage Admin and Guest notices for the event. **Button hover appearance** offers Toolbar, Pencil and Create examples. Delete actions stay red, with an icon and label on desktop and a label on phones. [Event messages guide](GettingStarted.md#temporary-status-messages)
+Settings first opens **Application**. **Settings → Interface** opens **Interface**, **Invites appearance**, **Overview appearance** and **Event messages** directly to their controls. The Interface tab contains **Appearance**, **Date and time**, **HTTP/SSL** and **Experimental**. Settings editors manage Apple Shortcuts and Database Connection visibility under **Experimental**. Each personal preference form saves its own choices to your administrator account. Use **Event messages** to manage Admin and Guest notices for the event. **Button hover appearance** offers Toolbar, Pencil and Create examples. Delete actions stay red, with an icon and label on desktop and a label on phones. [Event messages guide](GettingStarted.md#temporary-status-messages)
 
 [All user guides](README.md)

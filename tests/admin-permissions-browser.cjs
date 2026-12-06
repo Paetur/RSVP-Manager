@@ -22,6 +22,7 @@ client.rpc=async(name,args)=>{
 };`;
 const connectionProbe = `
 const connectionRpc=client.rpc;
+fixtures.event_settings[0].show_database_connection=true;
 window.__connectionRequests=[];
 window.RSVP_CONFIG=location.search==='?browser-only' ? {} : {...window.RSVP_CONFIG, serverOnly:'synthetic-unrelated-value'};
 client.rpc=(name,args)=>{

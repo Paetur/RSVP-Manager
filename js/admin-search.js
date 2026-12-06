@@ -1,7 +1,7 @@
 // Main-list search disclosure; filtering and permissions remain with each controller.
 (function () {
   "use strict";
-  const ids = ["householdSearch", "inviteSearch", "foodSearch", "logSearch"];
+  const ids = ["householdSearch", "inviteSearch", "foodSearch", "logSearch", "adminPhotoSearch"];
   const enhanced = new WeakMap();
 
   function enhance({ R, T, iconAction, ids: requested = ids, onClear }) {

@@ -7,8 +7,9 @@
       pendingRecordFocus = null;
     const policies = [
       ["#transportProtocols", "transport-security", "HTTP/SSL", "settings"],
-      ["#shortcutExperimentalForm", "experimental-shortcuts", "Apple Shortcuts", "settings"],
+      ["#shortcutExperimentalForm", "experimental-shortcuts", "Experimental", "settings"],
       ["#guestNamesHost form", "guest-names", "Guest titles", "settings"],
+      ["#guestResponseDisplayHost:not(.hidden) form", "guest-response-display", "Response display", "settings"],
       ["#eventFeaturesHost form", "event-features", "Features", "settings"],
       [
         "#planningConfigHost form",

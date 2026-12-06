@@ -39,18 +39,21 @@
 .rsvp-submit-row #rsvpValidation {
   margin: 0;
 }
-.rsvp-session {
+.guest-attending-venues {
+  margin: 16px 0 0;
+}
+:is(.rsvp-session, .guest-confirmed-session) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(88px, 25%, 140px);
   column-gap: 16px;
   align-items: start;
 }
-.rsvp-session > .guest-session-heading,
-.rsvp-session > .venue-welcome,
-.rsvp-session > .guest-session-details {
+:is(.rsvp-session, .guest-confirmed-session) > .guest-session-heading,
+:is(.rsvp-session, .guest-confirmed-session) > .venue-welcome,
+:is(.rsvp-session, .guest-confirmed-session) > .guest-session-details {
   grid-column: 1;
 }
-.rsvp-session > .guest-mini-map {
+:is(.rsvp-session, .guest-confirmed-session) > .guest-mini-map {
   grid-column: 2;
   grid-row: 1 / span 3;
   width: 100%;
@@ -58,7 +61,7 @@
   margin-bottom: 12px;
 }
 .rsvp-session > .rsvp-guest,
-.rsvp-session > p.micro {
+:is(.rsvp-session, .guest-confirmed-session) > p.micro {
   grid-column: 1/-1;
 }
 .guest-map-thumbnail {
@@ -120,7 +123,7 @@
   width: clamp(88px, 16vw, 112px);
 }
 @media (max-width: 600px) {
-  .rsvp-session {
+  :is(.rsvp-session, .guest-confirmed-session) {
     column-gap: 12px;
   }
   .venue-summary-content {
@@ -137,13 +140,13 @@
 }
 
 /* Tighter attendance rhythm; prompt above its left-aligned action. */
-.rsvp-session > .guest-session-heading {
+:is(.rsvp-session, .guest-confirmed-session) > .guest-session-heading {
   margin-bottom: 4px;
 }
-.rsvp-session > .guest-session-heading h3 {
+:is(.rsvp-session, .guest-confirmed-session) > .guest-session-heading h3 {
   margin-bottom: 0;
 }
-.rsvp-session > .venue-welcome {
+:is(.rsvp-session, .guest-confirmed-session) > .venue-welcome {
   grid-column: 1/-1;
   grid-row: 4;
   margin: 8px 0 12px;
@@ -475,7 +478,7 @@
 
 @media (max-width: 700px) {
 
-  .rsvp-session > .venue-welcome { padding-left: 0; }
+  :is(.rsvp-session, .guest-confirmed-session) > .venue-welcome { padding-left: 0; }
 }
 
 /* Inline editors belong to the represented record, without a modal backdrop. */

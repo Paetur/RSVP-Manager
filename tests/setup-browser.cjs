@@ -437,6 +437,53 @@ const server = http.createServer((req, res) => {
       if(failure)assert(await page.locator("#setupRetry").isVisible());
       await page.close();
     }
+    const secureSetup = "https://rsvp-local.example.invalid";
+    for (const state of ["locked", "verified", "unmarked", "unavailable", "http"]) {
+      const suppliedByHost = state !== "unmarked";
+      const locked = state !== "verified";
+      const page = await browser.newPage();
+      await page.addInitScript(sdk + ';window.__setupLocked=' + locked +
+        ';window.__setupProbeFailure=' + (state === "unavailable") +
+        ';window.RSVP_CONFIG={supabaseUrl:"https://setup.example.invalid",supabaseKey:"sb_publishable_synthetic"};');
+      const photoRequests = [];
+      page.on("request", request => {
+        if (new URL(request.url()).pathname.startsWith("/photo-local/")) photoRequests.push(request.url());
+      });
+      const testOrigin = state === "http" ? origin : secureSetup;
+      await page.route(testOrigin + "/**", async route => {
+        const url = new URL(route.request().url());
+        const response = await route.fetch({ url: origin + url.pathname + url.search });
+        const marked = url.pathname === "/event/setup.html" && suppliedByHost;
+        if (!marked) return route.fulfill({ response });
+        const body = (await response.text()).replace(
+          /(<script src="js\/setup\.js[^"]+" )/,
+          "$1data-installed-photo-store ",
+        );
+        await route.fulfill({ response, body });
+      });
+      await page.route("**/supabase.min.js", route => route.fulfill({ contentType: "application/javascript", body: sdk }));
+      await page.goto(testOrigin + "/event/setup.html");
+      if (locked) await page.locator(state === "unavailable" ? "#setupProbeFailure:not(.hidden)" : "#setupClosed:not(.hidden)").waitFor();
+      const card = page.locator("#setupLocalPhotoStorage");
+      if (state === "verified") {
+        assert.equal(await card.isVisible(), false);
+        await page.locator('[data-step-panel="1"] [data-next]').click();
+        await page.locator("#connectForm button[type=submit]").click();
+        await page.locator('[data-step-panel="3"]:visible').waitFor();
+        await page.locator("#setupAdminEmail").fill("setup-example@example.invalid");
+        await page.locator("#setupAdminPassword").fill("synthetic-password");
+        await page.locator("#setupLoginForm button[type=submit]").click();
+        await page.locator('[data-step-panel="4"]:visible [data-next]').click();
+      }
+      const available = state === "locked" || state === "verified";
+      assert.equal(await card.isVisible(), available, state);
+      if (available) {
+        const target = await card.getByRole("link").evaluate(link => link.href);
+        assert.equal(target, secureSetup + "/event/admin/#photo-storage-setup");
+      }
+      assert.deepEqual(photoRequests, [], "setup never accesses the photo service before admin handoff");
+      await page.close();
+    }
     const installedConfig={supabaseUrl:"https://installed.example.invalid",supabaseKey:"sb_publishable_installed"},
       otherConfig={supabaseUrl:"https://other.example.invalid",supabaseKey:"sb_publishable_other"};
     for(const suffix of ["","?manual=1"]) {

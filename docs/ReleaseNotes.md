@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.12.0
+
+- After confirming an RSVP, find the venue address, map and local time under **Personal invitation** for sessions someone in the household confirmed they will attend and invitations that require no reply. [Guest guide](Guests.md#attendance)
+- Settings editors can turn on **Show Database Connection tab** site-wide in **Settings → Interface → Experimental**, alongside the Apple Shortcuts option. The Connection tab starts hidden and is available to administrators with backup export or restore access when enabled. [Database connection guide](Backups.md#check-the-database-connection)
+
+The package includes the browser components for Photo Sharing and the completed-response layout. Live uploads and Google Drive are available through the separately provisioned Local VM preview for authorized organizer testing.
+
+Existing 0.11.0 installations need a reviewed backend update for the site-wide experimental settings, administrator settings projection and translation registry. Backup format 3 retains the same 44-table column manifest. [Existing-installation instructions](../INSTALL.md#existing-installations)
+
 ## 0.11.0
 
 - Expand a household in Invites to open **Household**, **Invitation**, **RSVP**, or **Preview** from the left side of either row layout. Available actions follow your permissions and the event’s publication status. [Invites guide](HouseholdsAndInvites.md#invites-overview)

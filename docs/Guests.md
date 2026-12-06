@@ -22,6 +22,8 @@ Submitting locks your household’s RSVP. If you need help replying, contact the
 
 Each session shows its welcome message, address and local time. The map thumbnail and **Map & directions** caption open the venue’s directions. Maps need an internet connection.
 
+After confirming your RSVP, look under **Personal invitation** for the address, map and time of each session someone in your household is attending or that requires no reply.
+
 ## Food
 
 If offered, choose **I can bring food** or **I can’t bring food**. When RSVP is due too, include both answers in **Submit responses**. When only the food question needs an answer, select **Confirm food answer**. You can change your choice before saving. The saved answer records your household’s interest.
@@ -50,6 +52,12 @@ If your link fails, check that it is complete. The event may be unpublished or y
 
 [All user guides](README.md)
 
+
+## Photo Sharing
+
+In an authorized **Photo Sharing** test invitation, use **Choose photos** to pick photos from your device, then use **Share selected photos** to send them to the organizer. The app saves new uploads to the destination the organizer selected.
+
+The album shows photos the organizer has approved. Open a photo and use **Previous** or **Next** to browse the album, or choose **Download** to save the original.
 
 ## Invitation appearance for organizers
 

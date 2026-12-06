@@ -3,6 +3,8 @@
   const T = (text, params) => window.RSVP_I18N?.t(text, params) || text;
   const R = window.RSVP,
     $ = R.byId;
+  const localPhotoSetup = location.protocol === "https:" &&
+    document.currentScript?.hasAttribute("data-installed-photo-store");
   const connectionAtEntry = { ...R.config() },
     companionHandoff = location.hash.startsWith("#connection=")
       ? location.hash.slice("#connection=".length) : null;
@@ -69,10 +71,14 @@
     $("bootstrapSql").value = "";
     connected = false;
     verified = false;
+    showPhotoSetup(false);
     transportSecurity?.clear();
     return ++connectionVersion;
   }
   const stateMessage = (m, t = "info") => R.showStatus("setupStatus", m, t);
+  function showPhotoSetup(available) {
+    $("setupLocalPhotoStorage").hidden = !(localPhotoSetup && available);
+  }
   function displayStep(next) {
     if (setupLocked) return;
     if (next > 1 && mode === "new" && !databaseLocation) {
@@ -113,6 +119,7 @@
         b.classList.toggle("active", Number(b.dataset.step) === step),
       );
     if (step === 5) transportSecurity?.refresh();
+    showPhotoSetup(step === 5 && verified);
     stateMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -164,6 +171,7 @@
   }
   function hideWizard() {
     setupLocked = true;
+    showPhotoSetup(false);
     $("bootstrapSql").value = "";
     $("setupCompanionEntry").classList.add("hidden");
     document.querySelectorAll(".steps, .wizard-step").forEach(node => node.classList.add("hidden"));
@@ -176,6 +184,7 @@
         hideWizard();
         $("setupClosed").classList.remove("hidden");
         $("setupProbeFailure").classList.add("hidden");
+        showPhotoSetup(true);
         return false;
       }
       return true;

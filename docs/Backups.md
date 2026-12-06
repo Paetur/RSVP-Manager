@@ -8,6 +8,8 @@ Open **Settings → Database**. **Backup** contains the export options, **Restor
 
 Open **Settings → Database → Connection** to see the configuration source and the active Supabase project URL. Click the URL or masked public browser key to copy it.
 
+The tab starts hidden. An administrator who can edit Settings can enable **Show Database Connection tab** under **Settings → Interface → Experimental**. This controls visibility for the site and keeps the existing administrator permissions in effect.
+
 Open **Manage Backend Profiles** to test the connection or download its public `config.js`. On VM installations with backend profile management enabled, Full administrators can edit the deployed profile or add more profiles. **Test connection** checks the URL and key entered in the editor, and **Download config.js** exports those values. **Save profile** stores the profile for future use. The website connects using its deployed configuration.
 
 On GitHub Pages with hosted backend management enabled, **Manage Backend Profiles** opens the deployment controls. You can also reach them from the administrator sign-in page and the setup wizard, including while the event database is offline. Sign in with GitHub, choose a saved profile, and test the connection. The test checks the RSVP schema, Auth and both RSVP Edge Functions from the hosted site. Choose **Deploy to GitHub Pages** and confirm. Follow the deployment link to see when it finishes. Open Admin in a new tab and verify sign-in on the target. **Restore previous connection** starts another deployment with the previous configuration.

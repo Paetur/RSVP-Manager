@@ -473,7 +473,8 @@
     const tabList = R.byId("databaseTabs");
     const tabs = Array.from(tabList?.querySelectorAll("[data-database-tab]") || []);
     const powers = { backup: "exportBackup", restore: "restoreBackup", wipe: "full" };
-    const canViewConnection = () => getActor() && (can("exportBackup") || can("restoreBackup"));
+    const canViewConnection = () => getActor() && getStore().settings?.show_database_connection === true &&
+      (can("exportBackup") || can("restoreBackup"));
     const host = () => R.byId("databaseWipeHost");
     const allowed = () => Boolean(getActor() && can("full"));
     const connection = createConnection({ R, T, getActor, canView: canViewConnection, canManage: allowed });

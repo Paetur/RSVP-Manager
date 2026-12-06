@@ -234,7 +234,9 @@ async function run(type){const browser=await type.launch({headless:true});try{
  const beforeTheme=await page.locator('html').getAttribute('data-theme');await page.locator('#themeToggle').click();assert.notEqual(await page.locator('html').getAttribute('data-theme'),beforeTheme);await page.locator('#themeToggle').click();
  if(preview&&type.name()==='webkit')await page.screenshot({path:preview+'/header-main.png',fullPage:true});
  if(preview&&type.name()==='webkit')await page.locator('.admin-main-tabs').screenshot({path:preview+'/main-menu.png'});
- assert.deepEqual(await page.locator('.admin-main-tabs [role="tab"]').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.tab)),['invites','events','venues','households','food','other']);
+ assert.deepEqual(await page.locator('.admin-main-tabs [role="tab"]:visible').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.tab)),['invites','events','venues','households','food','other']);
+ assert.equal(await page.locator('#mainPhotosTab').isHidden(),true,'Photo Sharing requires the preview adapter');
+ assert.equal(await page.locator('#settingsMenuPhotoSharing').evaluate(tab=>tab.classList.contains('permission-hidden')),true);
  assert.equal(await page.locator('[data-tab=overview],[data-panel=overview]').count(),0,'Overview remains merged into Invites');
  await selectWorkTab(page,'venues');
  const venueTab=page.locator('[data-venue-tab="venues"]'),sessionTab=page.locator('[data-venue-tab="sessions"]');

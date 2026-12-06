@@ -10,6 +10,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("experimental-i
 
 const integration = `
 fixtures.event_settings[0].apple_shortcuts_enabled=false;
+fixtures.event_settings[0].show_database_connection=JSON.parse(sessionStorage.getItem('syntheticDatabaseConnection') ?? 'false');
 fixtures.invitation_send_queue.push({id:'99999999-1111-4111-8111-111111111111',household_id:h2,
  revision:1,status:'ready',channel:'whatsapp',invitation_code_snapshot:fixtures.households.find(row=>row.id===h2).invite_code,
  message_body:'Synthetic invitation https://example.invalid/?invite=EFGHJKLM',
@@ -22,16 +23,20 @@ client.auth.updateUser=async values=>{window.__authWrites.push(values);return cl
 const experimentalRpc=client.rpc;
 client.rpc=async(name,args)=>{
  if(name==='admin_load_data'&&window.__failExperimentalReload){window.__failExperimentalReload=false;return {error:{message:'Synthetic reload failure'}};}
- if(name==='admin_set_shortcuts_enabled'){
+ if(name==='admin_save_experimental_settings'){
   window.__experimentalWrites.push(structuredClone(args));
   if(window.__holdExperimental)await new Promise(resolve=>window.__releaseExperimental=resolve);
   if(window.__failExperimental){window.__failExperimental=false;return {error:{message:'Synthetic offline'}};}
-  if(window.__malformedExperimental){window.__malformedExperimental=false;return {data:{enabled:'true'}};}
+  if(window.__malformedExperimental){window.__malformedExperimental=false;return {data:{apple_shortcuts_enabled:true,show_database_connection:'true'}};}
   if(window.__accessPermissions.sections.settings!=='edit')return {error:{message:'Synthetic permission changed'}};
-  if(args.p_expected!==fixtures.event_settings[0].apple_shortcuts_enabled)return {error:{message:'Synthetic stale value'}};
-  fixtures.event_settings[0].apple_shortcuts_enabled=args.p_enabled;
+  const settings=fixtures.event_settings[0];
+  if(args.p_expected_apple_shortcuts_enabled!==settings.apple_shortcuts_enabled||
+     args.p_expected_show_database_connection!==settings.show_database_connection)return {error:{message:'Synthetic stale value'}};
+  settings.apple_shortcuts_enabled=args.p_apple_shortcuts_enabled;
+  settings.show_database_connection=args.p_show_database_connection;
+  sessionStorage.setItem('syntheticDatabaseConnection',JSON.stringify(settings.show_database_connection));
   if(window.__failReloadAfterExperimental){window.__failReloadAfterExperimental=false;window.__failExperimentalReload=true;}
-  return {data:{enabled:args.p_enabled}};
+  return {data:{apple_shortcuts_enabled:settings.apple_shortcuts_enabled,show_database_connection:settings.show_database_connection}};
  }
  if(name==='admin_preview_wipe_all'){
   window.__wipePreparationCalls.push({name,args:structuredClone(args)});
@@ -79,9 +84,17 @@ client.rpc=async(name,args)=>{
     const box = card.locator('[data-editor-key="experimental-shortcuts"]');
     const helper = card.getByText("Shortcuts synthetic test helper", { exact: true });
     const checkbox = page.locator("#shortcutExperimentalEnabled");
+    const showConnection = page.locator("#showDatabaseConnectionTab");
     const save = page.locator("#saveShortcutExperimental");
     const cancel = page.locator("#cancelShortcutExperimental");
+    const savedNotice = page.locator('#shortcutExperimentalStatus[data-state="saved"]');
     const writes = () => page.evaluate(() => window.__experimentalWrites);
+    const experimentalWrite = (shortcuts, connection, expectedShortcuts, expectedConnection) => ({
+      p_apple_shortcuts_enabled: shortcuts,
+      p_show_database_connection: connection,
+      p_expected_apple_shortcuts_enabled: expectedShortcuts,
+      p_expected_show_database_connection: expectedConnection,
+    });
     const interfaceTab = async () => {
       if (!await page.locator("#adminApp").evaluate(node => node.classList.contains("showing-settings")))
         await page.locator("#settingsToggle").click();
@@ -101,7 +114,10 @@ client.rpc=async(name,args)=>{
     assert.equal(await workspace.evaluate(node => node.hidden), true);
     assert.equal(await page.locator("#shortcutBatchHost").isHidden(), true);
     await interfaceTab();
-    assert.equal(await card.getByRole("heading", { name: "Apple Shortcuts", exact: true }).isVisible(), true);
+    await page.locator('[data-settings-tab="backups"]').click();
+    assert.equal(await page.locator("#databaseTabConnection").isHidden(), true, "Connection starts hidden");
+    await interfaceTab();
+    assert.equal(await card.getByRole("heading", { name: "Experimental", exact: true }).isVisible(), true);
     assert.equal(await helper.isHidden(), true, "standard builds have no synthetic helper link");
     const helperUrl = "https://127.0.0.1:8443/shortcuts-test.html";
     await page.evaluate(url => { window.RSVP_CONFIG.shortcutsTestHelperUrl = url; }, helperUrl);
@@ -123,18 +139,22 @@ client.rpc=async(name,args)=>{
     assert.equal(await checkbox.isVisible(), false, "initial setting is a read summary with a pencil");
     await openBox(page, "experimental-shortcuts");
     assert.equal(await checkbox.isChecked(), false);
+    assert.equal(await showConnection.isChecked(), false, "Connection starts unchecked");
     assert.equal(await save.isDisabled(), true);
     await checkbox.check();
+    await showConnection.check();
     assert.equal(await save.isEnabled(), true);
     assert.equal((await writes()).length, 0, "checkbox stages the application setting");
     await cancel.click();
     assert.equal(await checkbox.isChecked(), false);
+    assert.equal(await showConnection.isChecked(), false);
     assert.equal(await checkbox.isVisible(), false);
     assert.equal((await writes()).length, 0, "Cancel has no RPC or Auth side effect");
     checks.push("default disabled, pencil, local draft and Cancel");
 
     await openBox(page, "experimental-shortcuts");
     await checkbox.check();
+    await showConnection.check();
     await page.evaluate(() => { window.__failExperimental = true; });
     await save.click();
     await page.locator('#shortcutExperimentalStatus[data-state="error"]').waitFor();
@@ -164,10 +184,11 @@ client.rpc=async(name,args)=>{
     await save.click();
     await page.locator('#shortcutExperimentalStatus[data-state="saving"]').waitFor();
     assert.equal(await checkbox.isDisabled(), true);
+    assert.equal(await showConnection.isDisabled(), true);
     assert.equal(await save.isDisabled(), true);
     assert.equal(await cancel.isDisabled(), true);
     await page.evaluate(() => { window.__holdExperimental = false; window.__releaseExperimental(); });
-    await page.locator('#shortcutExperimentalStatus[data-state="saved"]').waitFor({ state: "attached" });
+    await savedNotice.waitFor({ state: "attached" });
     assert.equal(await checkbox.isVisible(), false, "saved application card returns to its summary");
     assert.match(await box.locator(".local-editor-summary").innerText(), /Enabled/);
     assert.equal(await page.locator("#timeFormat").inputValue(), "12", "global reload preserves another Interface draft");
@@ -175,7 +196,7 @@ client.rpc=async(name,args)=>{
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
     assert.deepEqual(await page.evaluate(() => window.RSVP.timeOptions()), { hourCycle: "h23" });
     assert.deepEqual(await page.evaluate(() => window.__authWrites), [], "experimental save never writes personal Auth metadata");
-    assert.deepEqual(await writes(), Array.from({ length: 3 }, () => ({ p_enabled: true, p_expected: false })));
+    assert.deepEqual(await writes(), Array.from({ length: 3 }, () => experimentalWrite(true, true, false, false)));
     await page.locator("#cancelPersonalPreferences").click();
     checks.push("independent application save, busy controls, Auth isolation and personal draft preservation");
 
@@ -244,9 +265,11 @@ client.rpc=async(name,args)=>{
     assert.equal(await page.locator('[data-local-edit="experimental-shortcuts"]').isVisible(), false, "settings viewers cannot edit the global setting");
     const priorWrites = (await writes()).length;
     await checkbox.evaluate(node => { node.checked = false; node.dispatchEvent(new Event("change", { bubbles: true })); });
+    await showConnection.evaluate(node => { node.checked = false; node.dispatchEvent(new Event("change", { bubbles: true })); });
     await page.locator("#shortcutExperimentalForm").evaluate(node => node.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     assert.equal((await writes()).length, priorWrites, "direct DOM dispatch cannot bypass permission");
     assert.equal(await checkbox.isChecked(), true);
+    assert.equal(await showConnection.isChecked(), true);
     await page.evaluate(async () => {
       window.__accessPermissions.preset = "full";
       window.__accessPermissions.sections.settings = "edit";
@@ -258,7 +281,7 @@ client.rpc=async(name,args)=>{
     await checkbox.uncheck();
     await page.evaluate(() => { window.__failReloadAfterExperimental = true; });
     await save.click();
-    await page.locator('#shortcutExperimentalStatus[data-state="saved"]').waitFor({ state: "attached" });
+    await savedNotice.waitFor({ state: "attached" });
     assert.equal(await workspace.evaluate(node => node.hidden), true);
     assert.equal(await page.locator("#shortcutBatchHost").innerText(), "");
     assert.deepEqual(await page.evaluate(() => window.__authWrites), []);
@@ -296,8 +319,39 @@ client.rpc=async(name,args)=>{
     await cancel.click();
     checks.push("permission loss during save clears busy state and stale draft without enabling the feature");
 
-    await page.locator('[data-settings-tab="backups"]').click();
-    assert.match(await page.locator('[data-settings-tab="backups"]').innerText(), /Database/);
+    const databaseMenu = page.locator('[data-settings-tab="backups"]');
+    const connectionTab = page.locator("#databaseTabConnection");
+    const connectionPanel = page.locator("#databaseConnectionPanel");
+    const backupTab = page.locator("#databaseTabBackup");
+    await databaseMenu.click();
+    assert.match(await databaseMenu.innerText(), /Database/);
+    assert.equal(await connectionTab.isVisible(), true);
+    await selectDatabaseTab(page, "connection");
+    assert.equal(await connectionPanel.isVisible(), true);
+    await interfaceTab();
+    await openBox(page, "experimental-shortcuts");
+    await showConnection.uncheck();
+    await save.click();
+    await savedNotice.waitFor({ state: "attached" });
+    assert.deepEqual((await writes()).at(-1), experimentalWrite(false, false, false, true));
+    await databaseMenu.click();
+    assert.equal(await connectionTab.isHidden(), true);
+    assert.equal(await connectionPanel.isHidden(), true);
+    assert.equal(await backupTab.getAttribute("aria-selected"), "true", "hiding the selected Connection tab falls back to Backup");
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
+    await interfaceTab();
+    await openBox(page, "experimental-shortcuts");
+    assert.equal(await showConnection.isChecked(), false, "a fresh load uses the saved navigation setting");
+    await showConnection.check();
+    await save.click();
+    await savedNotice.waitFor({ state: "attached" });
+    assert.deepEqual((await writes()).at(-1), experimentalWrite(false, true, false, false));
+    await databaseMenu.click();
+    assert.equal(await connectionTab.isVisible(), true);
+    assert.equal(await backupTab.getAttribute("aria-selected"), "true", "showing Connection does not open it automatically");
+    checks.push("saved Connection visibility, selection fallback, persistence on reload and re-enabling");
+
     await selectDatabaseTab(page, "wipe");
     const retain = page.locator("#databaseKeepAdmin");
     assert.equal(await retain.isChecked(), true, "actual R.dom rendering visibly retains the current admin by default");

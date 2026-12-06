@@ -47,8 +47,8 @@ async function run(){
    await page.goto(url,{waitUntil:'load'});
    await page.locator('#adminApp:not(.hidden)').waitFor({timeout:12000});
    await page.locator('#householdRows .hierarchy-section').first().waitFor({state:'attached'});
-   assert.equal(await page.locator('.admin-main-tabs [data-tab]').count(),6,'six main work tabs');
-   assert.deepEqual(await page.locator('.admin-main-tabs [data-tab]').evaluateAll(nodes=>nodes.map(n=>n.textContent.trim())),['Main','Events','Venues','Households','Food','Other']);
+   assert.equal(await page.locator('.admin-main-tabs [data-tab]:visible').count(),6,'six main work tabs');
+   assert.deepEqual(await page.locator('.admin-main-tabs [data-tab]:visible').evaluateAll(nodes=>nodes.map(n=>n.textContent.trim())),['Main','Events','Venues','Households','Food','Other']);
    assert.deepEqual(await page.locator('.admin-top-actions>button').evaluateAll(nodes=>nodes.map(n=>n.id)),
      ['refreshButton','themeToggle','logout'],'topbar action icon order');
    assert.equal(await page.locator('#guestPreviewButton').getAttribute('target'),'_blank','website link opens a new tab');

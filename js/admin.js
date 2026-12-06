@@ -53,7 +53,7 @@
       otherCategories: [],
     };
   let publicationBusy = false;
-  const mainTabs = ["invites", "events", "venues", "households", "food", "other"];
+  const mainTabs = ["invites", "events", "venues", "households", "food", "photos", "other"];
   let appearanceMode = "phone",
     appearanceOwner = null,
     appearancePreviewOpen = false,
@@ -154,6 +154,7 @@
           "languages",
           "interface",
           "templates",
+          "photo-sharing",
           "placeholders",
           "backups",
           "logs",
@@ -176,6 +177,21 @@
     });
     if (name === "logs") loadLogs(true);
     if (name === "placeholders") window.RSVP_ADMIN_PLACEHOLDERS.render({ R, T });
+    if (name === "photo-sharing") {
+      window.RSVP_PHOTO_SHARING?.refresh?.();
+      photoSharingView?.render({ settings: true });
+    }
+    if (name === "interface") renderGuestResponseDisplay();
+  }
+  function tabFromLocation() {
+    const fragment = location.hash.slice(1);
+    if (["photo-storage-setup", "photo-drive"].includes(fragment) && window.RSVP_PHOTO_SHARING?.installed) {
+      activeSettingsTab = "photo-sharing";
+      return "settings";
+    }
+    return [...mainTabs, "language", "settings", "overview"].includes(fragment)
+      ? fragment
+      : fragment === "tasks" ? "other" : defaultMainTab();
   }
   function tab(name, updateUrl = true) {
     const previousTab = activeTab;
@@ -224,6 +240,10 @@
     );
     if (name === "settings") settingsTab(activeSettingsTab);
     A.apply();
+    if (name === "photos") {
+      window.RSVP_PHOTO_SHARING?.refresh?.();
+      photoSharingView?.render({ review: true });
+    }
     if (name === "invites" && name !== previousTab) invitesView.refreshInvitationActivity();
     if (previousTab === "invites" && name !== previousTab && manualSendInvitesOpen) {
       manualSendInvitesOpen = false;
@@ -572,6 +592,10 @@
     readingView($("languagePreferences"), "language-preferences");
     A.render();
     A.apply();
+    photoSharingView?.render({
+      settings: activeTab === "settings" && activeSettingsTab === "photo-sharing",
+      review: activeTab === "photos",
+    });
     localEditors.refresh(true);
     if (!A.tabAllowed(activeTab)) tab(defaultMainTab(), false);
     else if (activeTab === "settings" && !A.settingsAllowed(activeSettingsTab))
@@ -2652,9 +2676,24 @@
   const experimentalView = window.RSVP_ADMIN_EXPERIMENTAL.create({
     R, T, getStore: () => store, getActor: () => user?.id || null, can,
     managementRpc, reload, show,
-    onChange: () => { shortcutsView.clear(); shortcutsView.render(); },
+    onChange: (settings, previous) => {
+      if (settings.apple_shortcuts_enabled !== previous.apple_shortcuts_enabled) {
+        shortcutsView.clear();
+        shortcutsView.render();
+      }
+      if (settings.show_database_connection !== previous.show_database_connection)
+        databaseView.render();
+    },
     saved: form => localEditors.saved(form),
     cancelled: form => localEditors.cancel(form),
+  });
+  const photoSharingView = window.RSVP_PHOTO_SHARING && window.RSVP_ADMIN_PHOTO_SHARING?.create({
+    R, T, can, iconAction, actionGlyph, photoSharing: window.RSVP_PHOTO_SHARING,
+    getEventName: () => store.settings?.event_name,
+    getEventTimezone: () => store.settings?.timezone,
+    settingsHost: $("photoSharingSettings"),
+    reviewHost: $("photoReviewHost"),
+    guestPreviewHref: window.RSVP_PHOTO_SHARING.installed ? R.guestPreviewURL("sample") : "../?EFGHJKLM",
   });
   const databaseView = window.RSVP_ADMIN_DATABASE.create({
     R, T, getStore: () => store, getActor: () => user?.id || null,
@@ -4676,6 +4715,39 @@
   function renderFeatures() {
     featuresView.render();
   }
+  function renderGuestResponseDisplay() {
+    const host = $("guestResponseDisplayHost"), preview = window.RSVP_PHOTO_SHARING;
+    host.classList.toggle("hidden", !preview || !can("settings"));
+    if (host.classList.contains("hidden")) return;
+    const form = $("guestResponseDisplayForm"), input = $("collapseCompletedResponses");
+    const editable = can("settings", "edit");
+    input.disabled = !editable;
+    if (editable && form.localEditor?.box.classList.contains("local-editor-open")) return;
+    const status = $("guestResponseDisplayStatus");
+    if (!form.cleanSaveUpdate) {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!can("settings", "edit")) return;
+        if (!preview.saveSettings({ collapseCompletedResponses: input.checked }).ok) {
+          R.showStatus(status, T("interface.messages.personal_preference_failed"), "error");
+          return;
+        }
+        cleanSave(form);
+        window.RSVP_I18N.markClean(form);
+        R.showStatus(status, "");
+        localEditors.saved(form);
+      });
+      form.querySelector("[data-discard]").addEventListener("click", () => {
+        restoreDraft(form);
+        R.showStatus(status, "");
+      });
+      input.addEventListener("input", () => R.showStatus(status, ""));
+    }
+    input.checked = preview.getSettings().collapseCompletedResponses !== false;
+    cleanSave(form);
+    if (!editable) form.querySelector("button[type=submit]").disabled = true;
+    localEditors.refresh(true);
+  }
   function renderGuestAppearance() {
     const host = $("guestAppearanceHost");
     const owner = user?.id || null,
@@ -4797,6 +4869,7 @@
     renderNotificationSettings();
     renderFeatures();
     $("guestNamesHost").hidden = true;
+    renderGuestResponseDisplay();
     renderGuestAppearance();
     const e = store.settings || {};
     for (const id of ["wordingLanguage"]) {
@@ -5524,15 +5597,14 @@
         return;
       }
     }
-    const fragment =
-      location.hash.slice(1) === "tasks" ? "other" : location.hash.slice(1);
-    activeTab = [...mainTabs, "language", "settings", "overview"].includes(fragment)
-      ? fragment
-      : defaultMainTab();
-    tab(activeTab, false);
+    tab(tabFromLocation(), false);
 
     const loaded = await reload();
     if (!currentActor(actor)) return;
+    if (loaded && location.hash === "#photo-storage-setup" && activeSettingsTab === "photo-sharing")
+      photoSharingView?.openLocalSetup();
+    if (loaded && location.hash === "#photo-drive" && activeSettingsTab === "photo-sharing")
+      photoSharingView?.openDrive();
     const logged = await R.adminRpc("admin_record_session", {
       p_action: "login",
     });
@@ -5645,14 +5717,11 @@
       if (nav.isConnected) buttons[next].focus();
     });
     window.addEventListener("popstate", () => {
-      const fragment =
-        location.hash.slice(1) === "tasks" ? "other" : location.hash.slice(1);
-      tab(
-        [...mainTabs, "language", "settings", "overview"].includes(fragment)
-          ? fragment
-          : defaultMainTab(),
-        false,
-      );
+      tab(tabFromLocation(), false);
+      if (location.hash === "#photo-storage-setup" && activeSettingsTab === "photo-sharing")
+        photoSharingView?.openLocalSetup();
+      if (location.hash === "#photo-drive" && activeSettingsTab === "photo-sharing")
+        photoSharingView?.openDrive();
     });
     authRecovery = window.RSVP_ADMIN_AUTH_RECOVERY.create({
       R, T, onMessage: show,

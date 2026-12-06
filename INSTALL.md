@@ -14,6 +14,8 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+Version 0.12.0 adds a site-wide setting for the Database Connection tab. When updating from 0.11.0, apply a reviewed backend update for experimental settings, the administrator settings projection and the translation registry with the matching website files. The format 3 backup manifest matches 0.11.0. [Release notes](docs/ReleaseNotes.md#0120)
+
 Version 0.10.0 lets authorized organizers edit submitted household RSVPs. It also moves status message settings to **Settings → Interface → Event messages**. When updating from 0.9.1, verify and apply reviewed updates for RSVP administration, guest submission, food interest, correction logs and the translation key registry with the matching website files. The backup manifest matches 0.9.1.
 
 Version 0.9.1 adds a filtered Logs query and current translation mappings. Before updating an existing installation, verify those routines and mappings against this release. The 0.9.1 backup manifest matches 0.9.0.

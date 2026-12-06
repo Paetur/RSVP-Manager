@@ -4,23 +4,36 @@
   function create({ R, T, getStore, getActor, can, managementRpc, reload, show, onChange, saved, cancelled }) {
     const form = R.byId("shortcutExperimentalForm");
     const helper = R.byId("shortcutsTestHelper");
-    const checkbox = R.byId("shortcutExperimentalEnabled");
+    const checkboxes = {
+      apple_shortcuts_enabled: R.byId("shortcutExperimentalEnabled"),
+      show_database_connection: R.byId("showDatabaseConnectionTab"),
+    };
     const save = R.byId("saveShortcutExperimental");
     const cancel = R.byId("cancelShortcutExperimental");
     const status = R.byId("shortcutExperimentalStatus");
-    let owner = null, initialized = false, baseline = false, draft = false, busy = false, generation = 0;
-    const current = () => getStore().settings?.apple_shortcuts_enabled === true;
+    let owner = null, baseline = null, draft = null, busy = false, generation = 0;
+    const current = () => ({
+      apple_shortcuts_enabled: getStore().settings?.apple_shortcuts_enabled === true,
+      show_database_connection: getStore().settings?.show_database_connection === true,
+    });
     const permitted = () => Boolean(getActor()) && can("settings", "edit");
-    const dirty = () => initialized && draft !== baseline;
+    const matches = (left, right) => Boolean(left && right) &&
+      Object.keys(checkboxes).every(key => left[key] === right[key]);
+    const dirty = () => Boolean(baseline) && !matches(draft, baseline);
     function feedback(message = "", state = "") {
       status.textContent = message;
       status.hidden = !message;
       status.dataset.state = state;
     }
     function controls() {
-      checkbox.checked = draft;
-      checkbox.disabled = busy || !permitted();
-      save.disabled = busy || !permitted() || !dirty();
+      const disabled = busy || !permitted();
+      const values = draft || current();
+      for (const [key, checkbox] of Object.entries(checkboxes)) {
+        if (!checkbox) continue;
+        checkbox.checked = values[key];
+        checkbox.disabled = disabled;
+      }
+      save.disabled = disabled || !dirty();
       cancel.disabled = busy;
       form.dataset.dirty = String(dirty());
       form.setAttribute("aria-busy", String(busy));
@@ -45,7 +58,7 @@
     }
     function clear() {
       generation++;
-      owner = null; initialized = false; baseline = draft = false; busy = false;
+      owner = null; baseline = draft = null; busy = false;
       feedback(); controls(); renderHelper(null);
     }
     function render() {
@@ -54,28 +67,35 @@
       if (owner !== actor) {
         clear(); owner = actor;
       }
-      if (!initialized || (!busy && (!dirty() || draft === current()))) {
-        baseline = draft = current(); initialized = true;
-      }
+      const settings = current();
+      if (!baseline || (!busy && (!dirty() || matches(draft, settings))))
+        baseline = draft = settings;
       if (!permitted() && dirty()) {
-        baseline = draft = current();
+        baseline = draft = settings;
         generation++; busy = false; feedback();
       }
       renderHelper(actor);
       form.renderReadSummary = host => {
         const list = R.dom("dl", { class: "record-read-grid compact-read-grid" });
-        list.append(R.dom("dt", {}, T("Status")), R.dom("dd", {}, T(current() ? "Enabled" : "Disabled")));
+        const settings = current();
+        list.append(
+          R.dom("dt", {}, T("Apple Shortcuts")),
+          R.dom("dd", {}, T(settings.apple_shortcuts_enabled ? "Enabled" : "Disabled")),
+          R.dom("dt", {}, T("Show Database Connection tab")),
+          R.dom("dd", {}, T(settings.show_database_connection ? "Enabled" : "Disabled")),
+        );
         host.append(list);
       };
       controls();
     }
-    checkbox?.addEventListener("change", () => {
-      if (busy || !permitted()) { controls(); return; }
-      draft = checkbox.checked; feedback(); controls();
-    });
+    for (const [key, checkbox] of Object.entries(checkboxes))
+      checkbox?.addEventListener("change", () => {
+        if (busy || !permitted()) { controls(); return; }
+        draft = { ...draft, [key]: checkbox.checked }; feedback(); controls();
+      });
     cancel?.addEventListener("click", () => {
       if (busy) return;
-      baseline = draft = current(); initialized = true;
+      baseline = draft = current();
       feedback(); controls(); window.RSVP_I18N?.markClean(form); cancelled?.(form);
     });
     form?.addEventListener("submit", async event => {
@@ -84,12 +104,20 @@
       const ticket = generation, actor = getActor(), requested = draft, expected = baseline;
       busy = true; feedback(T("Saving…"), "saving"); controls();
       try {
-        const result = await managementRpc("admin_set_shortcuts_enabled", { p_enabled: requested, p_expected: expected });
+        const result = await managementRpc("admin_save_experimental_settings", {
+          p_apple_shortcuts_enabled: requested.apple_shortcuts_enabled,
+          p_show_database_connection: requested.show_database_connection,
+          p_expected_apple_shortcuts_enabled: expected.apple_shortcuts_enabled,
+          p_expected_show_database_connection: expected.show_database_connection,
+        });
         if (generation !== ticket || getActor() !== actor || !permitted()) return;
-        if (!result || typeof result.enabled !== "boolean" || result.enabled !== requested) throw Error("Invalid setting response");
-        getStore().settings.apple_shortcuts_enabled = result.enabled;
-        baseline = draft = result.enabled;
-        onChange?.(result.enabled);
+        if (!matches(result, requested)) throw Error("Invalid setting response");
+        const settings = getStore().settings;
+        const previous = current();
+        settings.apple_shortcuts_enabled = result.apple_shortcuts_enabled;
+        settings.show_database_connection = result.show_database_connection;
+        baseline = draft = current();
+        onChange?.(draft, previous);
         await reload();
         if (generation !== ticket || getActor() !== actor || !permitted()) return;
         window.RSVP_I18N?.markClean(form); feedback(T("Saved"), "saved"); saved?.(form);

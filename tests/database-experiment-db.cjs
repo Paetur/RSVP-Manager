@@ -17,6 +17,11 @@ async function backup(db) {await asAdmin(db);return value(db,'SELECT public.admi
 async function preview(db,keep=true) {await asAdmin(db);return value(db,'SELECT public.admin_preview_wipe_all($1) v',[keep]);}
 async function prepare(db,keep=true) {const p=await preview(db,keep);return value(db,'SELECT public.admin_prepare_wipe_all($1,$2) v',[keep,p.destination_state]);}
 async function wipe(db,prepared,keep=true,confirmation='WIPE') {await asAdmin(db);return value(db,'SELECT public.admin_wipe_all($1,$2,$3) v',[keep,confirmation,prepared.token]);}
+const saveExperimental = (db, values) => value(db,'SELECT public.admin_save_experimental_settings($1,$2,$3,$4) v',values);
+async function experimentalSettings(db) {
+  const {settings}=await value(db,'SELECT public.admin_load_data() v');
+  return {apple_shortcuts_enabled:settings.apple_shortcuts_enabled,show_database_connection:settings.show_database_connection};
+}
 const other='22222222-2222-4222-8222-222222222222', otherSession='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', secondSession='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 async function seed() {
   const f=await createShortcutFixture({count:2}),{db,q,value:v}=f;
@@ -39,28 +44,60 @@ async function snapshot(db) {
 }
 
 (async()=>{
-  // A new installation is closed until an authorized settings opt-in.
+  // Both Experimental settings are opt-in on a new installation.
   let db=await fresh();
   try {
-    assert.equal((await value(db,'SELECT public.admin_load_data() v')).settings.apple_shortcuts_enabled,false);
+    const initial={apple_shortcuts_enabled:false,show_database_connection:false};
+    const changed={apple_shortcuts_enabled:true,show_database_connection:true};
+    assert.deepEqual(await experimentalSettings(db),initial);
     await assert.rejects(db.query('SELECT public.admin_set_shortcuts_enabled(null,false)'),/Choose whether/);
+    await assert.rejects(saveExperimental(db,[true,null,false,false]),/Choose both/);
+    await assert.rejects(saveExperimental(db,[true,true,false,true]),/setting changed/);
+    assert.deepEqual(await experimentalSettings(db),initial,'stale Connection leaves both settings unchanged');
+    await owner(db);
+    await db.query("INSERT INTO auth.users VALUES($1,'backup-only@example.invalid',now(),'unused')",[other]);
+    await db.query("INSERT INTO public.admins(user_id,name,access_permissions) VALUES($1,'Backup-only',app_private.permission_preset('custom')||'{\"exportBackup\":true}'::jsonb)",[other]);
+    await db.query("INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)",[otherSession,other]);
+    await claims(db,other,otherSession);await asAdmin(db);
+    assert.equal(await value(db,"SELECT public.admin_has_permission('settings') v"),false);
+    assert.equal(await value(db,"SELECT public.admin_has_permission('exportBackup') v"),true);
+    const beforeMarker=await value(db,"SELECT public.admin_change_marker() v");
+    await assert.rejects(saveExperimental(db,[true,true,false,false]),/permission/i);
+    await owner(db);await claims(db);await asAdmin(db);
+    assert.deepEqual(await saveExperimental(db,[true,true,false,false]),changed);
+    assert.deepEqual(await experimentalSettings(db),changed);
+    await assert.rejects(saveExperimental(db,[false,false,false,true]),/setting changed/);
+    assert.deepEqual(await experimentalSettings(db),changed,'stale Shortcuts leaves both settings unchanged');
+    await owner(db);await claims(db,other,otherSession);await asAdmin(db);
+    assert.deepEqual(await experimentalSettings(db),{apple_shortcuts_enabled:false,show_database_connection:true});
+    assert.notEqual(await value(db,"SELECT public.admin_change_marker() v"),beforeMarker,'the Backup-only change marker covers Connection visibility');
+    await owner(db);
+    const guestEvent=await value(db,"SELECT app_private.guest_event() v");
+    assert.equal(Object.hasOwn(guestEvent.event,"show_database_connection"),false);
+    assert.equal(Object.hasOwn(guestEvent.event,"apple_shortcuts_enabled"),false);
+    await claims(db);await asAdmin(db);
+    assert.deepEqual(await value(db,'SELECT public.admin_set_shortcuts_enabled(false,true) v'),{enabled:false});
+    assert.equal((await experimentalSettings(db)).show_database_connection,true,'legacy Shortcuts save preserves Connection visibility');
     assert.deepEqual(await value(db,'SELECT public.admin_set_shortcuts_enabled(true,false) v'),{enabled:true});
     assert.equal((await value(db,'SELECT public.admin_load_data() v')).settings.apple_shortcuts_enabled,true);
     await assert.rejects(db.query('SELECT public.admin_set_shortcuts_enabled(false,false)'),/setting changed/);
     const restoreBackup=await backup(db);
+    assert.equal(JSON.stringify(restoreBackup.payload.tables).includes('show_database_connection'),false);
     await db.query('SELECT public.admin_restore_backup($1,$2)',[restoreBackup,'RESTORE My event']);
-    assert.equal((await value(db,'SELECT public.admin_load_data() v')).settings.apple_shortcuts_enabled,false,'successful recovery returns the experiment to off');
+    assert.deepEqual(await experimentalSettings(db),{apple_shortcuts_enabled:false,show_database_connection:true},'recovery turns off Shortcuts and preserves Connection visibility');
     await db.query('SELECT public.admin_set_shortcuts_enabled(true,false)');
     await owner(db);await db.exec("UPDATE public.admins SET access_permissions=app_private.permission_preset('view')");await asAdmin(db);
     await assert.rejects(db.query('SELECT public.admin_set_shortcuts_enabled(false,true)'),/permission/i);
     await assert.rejects(preview(db),/permission/i);
     await db.exec('SET ROLE anon');
     await assert.rejects(db.query('SELECT public.admin_set_shortcuts_enabled(false,true)'),/permission/i);
+    await assert.rejects(saveExperimental(db,[false,false,true,true]),/permission/i);
     await assert.rejects(db.query('SELECT public.admin_preview_wipe_all(true)'),/permission/i);
     await owner(db);await db.exec("UPDATE public.admins SET access_permissions=app_private.permission_preset('full')");
     await db.query('INSERT INTO app_private.admin_session_revocations(session_id,user_id,revoked_by) VALUES($1,$2,$2)',[session,admin]);await asAdmin(db);
     await assert.rejects(preview(db),/session|expired/i);
     await assert.rejects(db.query('SELECT public.admin_set_shortcuts_enabled(false,true)'),/session|expired/i);
+    await assert.rejects(saveExperimental(db,[false,false,true,true]),/session|expired/i);
     // Local Supabase runs safeupdate, which PGlite cannot load.
     await owner(db);
     for (const helper of ['revoke_shortcut_capabilities', 'revoke_guest_visit_receipts']) {
@@ -152,5 +189,5 @@ async function snapshot(db) {
       await claims(db,other,otherSession);await asAdmin(db);await assert.rejects(value(db,'SELECT public.admin_load_data() v'),/session|expired|access/i);
     } finally {await db.close();}
   }
-  console.log('PASS experiment default-off/opt-in permissions, disabled claims/images/renewals with results recovery; standalone Wipe all safety backup, option/session/expiry/stale/replay guards, atomic late rollback, retain-both choices, Auth/config/identity/code-ledger preservation and session revocation.');
+  console.log('PASS atomic experimental settings, permission-scoped Connection projection/refresh and restore preservation, Shortcuts recovery, and standalone Wipe all safeguards and rollback.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
