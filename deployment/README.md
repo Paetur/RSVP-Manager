@@ -14,6 +14,8 @@ The workflow generates `js/config.js` from those variables for sites using the s
 
 The workflow supports an explicit version change without manual ZIP downloads. It does not create or migrate a backend, restore data or publish an event. Each fresh backend starts unpublished; event publication is a separate administrator action. For an existing installation, keep website and backend versions compatible. Apply only the scoped backend changes required for the current work. Use the fresh installer only on an empty application database.
 
+The [optional Photo Sharing service](../docs/PhotoSharing.md) requires a host that can proxy requests on the RSVP website's HTTPS origin.
+
 Only public website files and the setup SQL download are served. Development tests, Git metadata and server-function source are omitted from the Pages artifact. `deployment-state.json` records the installed version/path and whether browser configuration was supplied.
 
 Each run publishes the complete Pages snapshot: currently a small root landing page plus the configured installation directory. Add any other site sections deliberately to the build process before expecting them to persist between deployments.

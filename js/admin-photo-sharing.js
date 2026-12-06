@@ -8,7 +8,10 @@
     const realLocal = photoSharing.isRealLocal?.() === true;
     const album = window.RSVP_PHOTO_ALBUM;
     const albumLabels = () => ({ eventName: getEventName(), fallbackName: T("Guest photos") });
-    const categoryView = window.RSVP_ADMIN_PHOTO_CATEGORIES?.create({ R, T, editable, photoSharing, host: reviewHost, getEventName });
+    const categoryView = window.RSVP_ADMIN_PHOTO_CATEGORIES?.create({
+      R, T, editable, photoSharing, host: reviewHost, getEventName,
+      onDeleted: () => { if (reviewStatus) announce(reviewStatus, T("Category deleted")); },
+    });
     const uploadDialog = "photo-sharing-organizer-upload";
     const drivePicker = "photo-sharing-google-folder-picker";
     const driveSetupDialog = "photo-sharing-google-drive-setup";

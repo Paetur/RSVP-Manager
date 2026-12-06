@@ -36,9 +36,9 @@ A fictional event in Dark mode, shown at iPad landscape width.
 
 ## Downloads and installation
 
-Download **[0.12.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.12.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
+Download **[0.13.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.13.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
 
-Use the current installer for a fresh database. Version 0.12.0 keeps confirmed session details under **Personal invitation** and adds a site-wide setting for the **Database Connection** tab. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md)
+Use the current installer for a fresh database. Version 0.13.0 recommends a Restore action after you open a backup and offers an optional service for invitation photo uploads and albums. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
 
 For a new cloud project, the [trusted automatic setup companion](docs/AutomaticSetup.md) can perform first-time setup from your own computer. The manual wizard and Studio guides remain available. Encryption usage and requirements are in [Backup encryption](docs/BackupEncryption.md).
 

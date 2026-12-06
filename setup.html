@@ -7,8 +7,8 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <title>Administration</title>
-    <link rel="stylesheet" href="css/app.css?v=20261206-0.12.0-default-photo-storage" />
-    <script src="js/translations.js?v=20261206-0.12.0-default-photo-storage" defer></script>
+    <link rel="stylesheet" href="css/app.css?v=20261206-vm-source-sync" />
+    <script src="js/translations.js?v=20261206-vm-source-sync" defer></script>
     <script src="js/interface-overrides.js?v=20261114-guest-food-maintenance" defer></script>
     <script src="js/i18n.js?v=20261115-household-name" defer></script>
     <script
@@ -26,7 +26,7 @@
     <script src="js/notifications.js?v=20261114-guest-food-maintenance" defer></script>
     <script src="js/household-name.js?v=20261115-household-name" defer></script><script src="js/core.js?v=20261204-0.11.0" data-app-core defer></script><script src="js/inline-ui.js?v=20261204-0.11.0" defer></script><script src="js/text-placeholders.js?v=20261115-inline-restore" defer></script>
     <script src="js/transport-security.js?v=20261118-http-redirect" defer></script>
-    <script src="js/setup.js?v=0.12.0" defer></script>
+    <script src="js/setup.js?v=20261206-local-first-organizer" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -254,6 +254,15 @@
       <section class="panel wizard-step hidden" data-step-panel="3">
         <span class="eyebrow">STEP 3 OF 5</span>
         <h2>Secure administrator access</h2>
+        <form id="localOrganizerForm" class="stacked-form hidden" method="post">
+          <label>Display name<input id="localOrganizerName" autocomplete="name" required maxlength="120" /></label>
+          <label>Email<input id="localOrganizerEmail" type="email" autocomplete="username" required maxlength="254" /></label>
+          <div id="localOrganizerPasswordFields" class="stacked-form">
+            <label>Password<input id="localOrganizerPassword" type="password" autocomplete="new-password" required minlength="6" maxlength="1024" /></label>
+            <label>Confirm password<input id="localOrganizerConfirm" type="password" autocomplete="new-password" required minlength="6" maxlength="1024" /></label>
+          </div>
+          <button class="btn" type="submit">Create administrator</button>
+        </form>
         <div id="adminSetupHelp" class="notice">
           <p>Create the first Supabase Auth account and administrator access with the trusted setup companion.</p>
           <a class="quiet-link" href="setup-automatic.html">Create your administrator</a>

@@ -14,6 +14,8 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+Version 0.13.0 recommends a Restore action based on the file and destination and fixes **Website URL** saves for Settings editors. When updating from 0.12.0, apply a reviewed backend update for restore eligibility and the translation registry before installing the matching website. The format 3 backup manifest continues to cover the same 44 tables. [Release notes](docs/ReleaseNotes.md#0130)
+
 Version 0.12.0 adds a site-wide setting for the Database Connection tab. When updating from 0.11.0, apply a reviewed backend update for experimental settings, the administrator settings projection and the translation registry with the matching website files. The format 3 backup manifest matches 0.11.0. [Release notes](docs/ReleaseNotes.md#0120)
 
 Version 0.10.0 lets authorized organizers edit submitted household RSVPs. It also moves status message settings to **Settings → Interface → Event messages**. When updating from 0.9.1, verify and apply reviewed updates for RSVP administration, guest submission, food interest, correction logs and the translation key registry with the matching website files. The backup manifest matches 0.9.1.
@@ -38,6 +40,8 @@ Verify the installed schema and prepare a reviewed change for that installation.
 The site origin has no path or trailing slash, such as `https://events.example.org`. The full installation URL includes the path and trailing slash, such as `https://events.example.org/marriage/`. Set Auth Site URL to that full URL and allow its `admin/?admin-invitation=1` redirect. Keep server credentials in Supabase; browser configuration contains only the public URL/key. Configure SMTP for real administrator invitations.
 
 On installations with the companion, use **Settings → Interface → HTTP/SSL** after setup to manage certificates and listeners. The redirect option is available when both HTTP and HTTPS are enabled. For a local VM, use an explicitly configured local origin and backend and keep its service configuration separate. Public release defaults deliberately contain no deployment address or backend key.
+
+For invitation photo collection and approved albums, you can add the [optional Photo Sharing service](docs/PhotoSharing.md) to an HTTPS installation with same-origin proxy access.
 
 ## Local or Cloud
 

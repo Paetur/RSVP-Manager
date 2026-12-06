@@ -95,14 +95,18 @@ const assert = require('node:assert/strict'),
  const field = id => {
   if (!fields.has(id)) fields.set(id, {
    value: '',
+   dataset: {},
    events: {},
    classList: { toggle() {} },
+   closest() { return this; },
+   reset() {},
    addEventListener(name, handler) { this.events[name] = handler; }
   });
   return fields.get(id);
  };
  let finishProbe, setupReady;
  let gatewayProbes = 0;
+ const databaseProbes = [];
  const pendingProbe = new Promise(resolve => { finishProbe = resolve; });
  vm.runInNewContext(fs.readFileSync('js/setup.js', 'utf8'), {
   URL, URLSearchParams,
@@ -121,7 +125,14 @@ const assert = require('node:assert/strict'),
     connectionGuide: R.connectionGuide,
     config: () => ({ supabaseUrl: 'https://old.invalid' }),
     savePreview: supabaseUrl => ({ supabaseUrl }),
-    getClient: () => ({ rpc: () => pendingProbe }),
+    getClient: () => ({
+     rpc(name) {
+      databaseProbes.push(name);
+      if (name === 'get_setup_status') return Promise.resolve({ data: { initialized: false } });
+      assert.equal(name, 'get_public_event');
+      return pendingProbe;
+     }
+    }),
     guestRpc: async () => { gatewayProbes++; return {}; },
     showStatus: (id, message) => { field(id).value = message; },
     safeError: error => error.message
@@ -132,6 +143,8 @@ const assert = require('node:assert/strict'),
  await Promise.resolve();
  assert.equal(typeof field('connectForm').events.submit, 'function', field('setupStatus').value || 'Setup must initialize before testing a stale connection');
  const attempt = field('connectForm').events.submit({ preventDefault() {}, submitter: {} });
+ await new Promise(setImmediate);
+ assert.deepEqual(databaseProbes, ['get_setup_status', 'get_public_event']);
  field('setupUrl').value = 'https://new.invalid';
  field('connectForm').events.input();
  finishProbe({});

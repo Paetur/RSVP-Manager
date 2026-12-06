@@ -4719,16 +4719,30 @@
     const host = $("guestResponseDisplayHost"), preview = window.RSVP_PHOTO_SHARING;
     host.classList.toggle("hidden", !preview || !can("settings"));
     if (host.classList.contains("hidden")) return;
+    $("guestResponseDisplayPreviewHelp")?.classList.toggle("hidden", window.RSVP_LOCAL_PHOTO_INSTALLATION?.invitationUploads === true);
     const form = $("guestResponseDisplayForm"), input = $("collapseCompletedResponses");
+    if (form.getAttribute("aria-busy") === "true") return;
     const editable = can("settings", "edit");
     input.disabled = !editable;
     if (editable && form.localEditor?.box.classList.contains("local-editor-open")) return;
     const status = $("guestResponseDisplayStatus");
     if (!form.cleanSaveUpdate) {
-      form.addEventListener("submit", (event) => {
+      form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        if (!can("settings", "edit")) return;
-        if (!preview.saveSettings({ collapseCompletedResponses: input.checked }).ok) {
+        if (!can("settings", "edit") || form.getAttribute("aria-busy") === "true") return;
+        const patch = { collapseCompletedResponses: input.checked };
+        form.setAttribute("aria-busy", "true");
+        input.disabled = true;
+        form.cleanSaveUpdate();
+        let result;
+        try {
+          result = preview.installed ? await preview.saveRealSettings(patch) : preview.saveSettings(patch);
+        } finally {
+          form.removeAttribute("aria-busy");
+          input.disabled = !can("settings", "edit");
+          form.cleanSaveUpdate();
+        }
+        if (!result.ok) {
           R.showStatus(status, T("interface.messages.personal_preference_failed"), "error");
           return;
         }
@@ -4742,6 +4756,9 @@
         R.showStatus(status, "");
       });
       input.addEventListener("input", () => R.showStatus(status, ""));
+      preview.subscribe(change => {
+        if (change?.settingsChanged) renderGuestResponseDisplay();
+      });
     }
     input.checked = preview.getSettings().collapseCompletedResponses !== false;
     cleanSave(form);
@@ -6090,15 +6107,17 @@
         organizer_email: $("settingOrganizerEmail").value.trim() || null,
         organizer_phone: $("settingOrganizerPhone").value.trim() || null,
         ...deadlines,
-        default_language: store.settings.default_language,
-        fallback_language: store.settings?.fallback_language || "en",
         timezone,
         website_url: $("settingUrl").value.trim() || null,
         updated_at: new Date().toISOString(),
       };
+      // Setup seeds the settings row, and Languages saves its own preferences.
       const { error } = await db
         .from("event_settings")
-        .upsert({ id: 1, ...settings }, { onConflict: "id" });
+        .update(settings)
+        .eq("id", 1)
+        .select("id")
+        .single();
       e.target.removeAttribute("aria-busy");
       if (error) {
         formFeedback(e.target, "error", R.safeError(error));

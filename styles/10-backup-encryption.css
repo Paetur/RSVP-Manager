@@ -268,80 +268,42 @@
 .backup-restore-actions #replacementSafetyStatus:empty {
   display: none;
 }
-.backup-restore-destinations {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  min-width: 0;
-  margin: 16px 0 0;
-  border: 0;
-  padding: 0;
+.backup-restore-options,
+.backup-restore-route,
+.backup-restore-alternatives {
+  margin-top: 12px;
 }
-.backup-restore-destinations legend,
+.backup-restore-route {
+  padding: 10px 12px;
+  border: 1px solid var(--teal);
+  border-radius: 8px;
+  background: var(--light);
+  overflow-wrap: anywhere;
+}
+.backup-restore-route h3 {
+  margin: 0;
+}
+.backup-restore-route p {
+  margin: 4px 0 0;
+}
+.backup-restore-options p {
+  margin: 0 0 6px;
+}
+.backup-restore-alternatives summary {
+  width: fit-content;
+  padding: 5px 0;
+  color: var(--action-text, var(--teal-dark));
+  cursor: pointer;
+}
+.backup-restore-alternatives .btn {
+  margin-top: 5px;
+  max-width: 100%;
+  white-space: normal;
+}
 .backup-restore-panel #backupRestoreSectionsTitle {
   padding: 0;
   margin-bottom: 6px;
   font-weight: 700;
-}
-.backup-restore-destinations .backup-destination {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  min-height: 44px;
-  margin: 0;
-  padding: 8px 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 0.86rem;
-  cursor: pointer;
-}
-.backup-destination strong,
-.backup-destination small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.backup-destination small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-weight: 400;
-}
-.backup-restore-destinations .backup-destination:has(:checked) {
-  border-color: var(--teal);
-  background: var(--light);
-}
-.backup-restore-destinations .backup-destination:has(:disabled) {
-  color: var(--muted);
-  cursor: default;
-}
-#adminApp .backup-destination input[type="radio"] {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  width: 16px;
-  height: 16px;
-  min-height: 0;
-  margin: 2px 0 0;
-  padding: 0;
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: transparent;
-}
-#adminApp .backup-destination input[type="radio"]:checked {
-  border-color: var(--teal);
-  background: var(--teal);
-}
-#adminApp .backup-destination input[type="radio"]:checked::after {
-  width: 8px;
-  height: 5px;
-  border: solid white;
-  border-width: 0 0 2px 2px;
-  transform: translateY(-1px) rotate(-45deg);
-  content: "";
-}
-#adminApp .backup-destination input:focus-visible {
-  outline: 2px solid var(--action-text, var(--teal-dark));
-  outline-offset: 3px;
 }
 .backup-restore-panel .backup-template-sections,
 .backup-restore-readonly-sections {
@@ -403,7 +365,6 @@
   text-align: center;
 }
 @media (max-width: 480px) {
-  .backup-restore-destinations,
   .backup-restore-panel .backup-template-sections,
   .backup-restore-readonly-sections {
     grid-template-columns: minmax(0, 1fr);

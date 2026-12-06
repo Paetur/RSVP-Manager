@@ -92,11 +92,18 @@ async function run(browserType){
    }
    await page.locator('[data-database-tab="restore"]').click();
    const destinations=page.locator('#backupRestoreDestination');
-   assert.equal(await destinations.getByRole('radio').count(),4);
-   for(const [value,label] of [['clean','Clean database'],['restart','Restart planning from backup'],['replace','Replace event data'],['wipe','Wipe and restore']]){
-    const text=await destinations.locator('input[value="'+value+'"]').evaluate(input=>input.labels[0].textContent);
-    assert.ok(text.includes(lang==='en'?label:catalog[label][lang]),lang+': '+label);
-   }
+    const restore=page.locator('#databaseRestorePanel');
+    assert.equal(await restore.getByLabel(localized('Backup file'),{exact:true}).isVisible(),true);
+    assert.equal(await destinations.isVisible(),false);
+    const backup={format:'rsvp-application-backup',version:3,checksum:'synthetic-localization',payload:{
+     selection:{mode:'backup',sections:['venues','households','food','other','wording'],include_logs:false},
+     tables:{'public.event_settings':[{event_name:'Synthetic event'}]}
+    }};
+    await restore.locator('#backupFile').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
+    await destinations.getByText(localized('Restore to empty installation'),{exact:true}).waitFor();
+    assert.equal(await restore.getByRole('button',{name:localized('Validate backup'),exact:true}).isEnabled(),true);
+    await restore.getByText(localized('Other restore option'),{exact:true}).click();
+    assert.equal(await restore.getByRole('button',{name:localized('Import event and suspend other administrators'),exact:true}).isVisible(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'backup controls fit at 390px in '+lang);
    await page.locator('[data-settings-tab="languages"]').click();
    await selectContentTranslation(page,'welcome');

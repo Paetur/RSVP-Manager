@@ -49,6 +49,7 @@ jobs:
           node --experimental-strip-types tests/automatic-setup.mjs
           node --experimental-strip-types tests/automatic-setup-http.mjs
           node --experimental-strip-types tests/local-administrator-setup.mjs
+          node --experimental-strip-types tests/lan-first-organizer.mjs
           node --experimental-strip-types tests/automatic-setup-live-acceptance.mjs
           node tools/build-css.cjs --check
           node tests/css-build.cjs
@@ -95,6 +96,9 @@ jobs:
           node tests/queued-settings-db.cjs
           node tests/database-experiment-db.cjs
           node tests/household-visits-db.cjs
+      - name: Test Photo Sharing authorization, storage and provisioning
+        run: |
+          node --test deployment/photo-sharing/local-photo-storage/server.test.cjs deployment/photo-sharing/local-photo-storage/google-drive.test.cjs deployment/photo-sharing/photo-sharing-preview/state.test.cjs deployment/photo-sharing/install.test.cjs
   guest-feedback-concurrency:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -124,7 +128,7 @@ jobs:
         run: node tests/guest-feedback-concurrency.cjs
   browser-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     container:
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
       options: --ipc=host
@@ -216,6 +220,8 @@ jobs:
         run: node tests/inline-restore-browser.cjs && node tests/admin-design-flow-browser.cjs && node tests/guest-interface-browser.cjs
       - name: Test compact admin layout with mocked data
         run: node tests/admin-layout.cjs
+      - name: Test organizer previews and invitation Photo Sharing
+        run: node --test deployment/photo-sharing/local-photo-storage/preview-browser.test.cjs
       - name: Upload light and dark browser previews
         if: always()
         uses: actions/upload-artifact@v4

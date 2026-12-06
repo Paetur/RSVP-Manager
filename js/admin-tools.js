@@ -5,6 +5,8 @@
     T = (text, params) => I.t(text, params);
   let ctx,
     backup = null,
+    restoreEligibility = null,
+    restoreUsingImport = false,
     preview = null,
     replacementToken = null,
     restoreConfirmationPending = false,
@@ -54,41 +56,88 @@
   const restoreActions = {
     replace: {
       preview: "admin_preview_event_replacement", prepare: "admin_prepare_event_replacement", apply: "admin_replace_event_data",
-      label: "Replace event data", confirmation: "REPLACE ", fileMode: "backup",
+      label: "Restore this installation", confirmation: "REPLACE ",
+      description: "Restore event data and keep current administrator access.",
     },
     wipe: {
       preview: "admin_preview_wipe", prepare: "admin_prepare_wipe", apply: "admin_wipe_restore",
-      label: "Wipe and restore", confirmation: "WIPE ", fileMode: "backup",
+      label: "Import event and suspend other administrators", confirmation: "WIPE ",
+      description: "Keep your access and this installation’s website address. Other administrators are suspended and their application sessions are revoked.",
     },
     restart: {
       preview: "admin_preview_planning_restart", prepare: "admin_prepare_planning_restart", apply: "admin_restart_planning",
-      label: "Restart planning from backup", confirmation: "RESTART ", fileMode: "template",
+      label: "Restart planning", confirmation: "RESTART ",
+      description: "Keep current administrator access and this installation’s issued-code reservations.",
     },
   };
   const restoreFileMode = () => backup?.payload?.selection?.mode;
-  const restoreOperation = () => $("backupRestoreDestination").querySelector("input:checked")?.value || "clean";
-  const compatibleDestination = (operation) =>
-    !backup || !restoreActions[operation] || restoreActions[operation].fileMode === restoreFileMode();
-  function restoreStep() {
-    if (!preview?.can_restore) return "validate";
-    if (restoreActions[restoreOperation()] && !replacementToken) return "safety";
-    return "restore";
+  const canRestoreBackup = () => ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("restoreBackup");
+  function restorePlan() {
+    const check = restoreEligibility;
+    if (!backup || !canRestoreBackup() || !check || check.actor !== ctx.getActor()) return {};
+    if (check.pending) return { status: "Checking restore options…" };
+    if (!check.result) return { status: "Could not check restore options. Try again.", retry: true };
+    const { destination_empty, destination_unpublished, same_installation } = check.result;
+    if (!destination_unpublished)
+      return { status: "Unpublish the event before restoring a backup.", retry: true };
+    const full = window.RSVP_ADMIN_ACCESS.can("full"), fullFile = restoreFileMode() === "backup";
+    if (!destination_empty && !full)
+      return { status: "This backup would replace existing data. A Full administrator is required." };
+    const recommended = destination_empty ? "clean" : !fullFile ? "restart" : same_installation ? "replace" : "wipe";
+    const alternate = full && fullFile && recommended !== "wipe";
+    return {
+      recommended, alternate,
+      operation: alternate && restoreUsingImport ? "wipe" : recommended,
+      status: check.revised ? "Restore options changed. Review them before continuing." : "",
+    };
   }
-  function mode() {
-    const destination = $("backupRestoreDestination"), full = window.RSVP_ADMIN_ACCESS.can("full");
-    if (!full && restoreActions[restoreOperation()]) {
-      destination.querySelector('input[value="clean"]').checked = true;
+  const restoreOperation = () => restorePlan().operation;
+  function restoreTitle(operation) {
+    if (operation !== "clean") return restoreActions[operation]?.label || "";
+    return restoreFileMode() === "template" ? "Restore planning to empty installation" : "Restore to empty installation";
+  }
+  function renderRestoreRoute(busy, restoring) {
+    const { operation, recommended, alternate, status, retry } = restorePlan();
+    const destination = $("backupRestoreDestination"), alternatives = $("backupRestoreAlternatives");
+    if (destination.dataset.restoreOperation !== (operation || "")) {
+      destination.dataset.restoreOperation = operation || "";
       clearRestorePreview();
       updateRestoreChoices();
     }
-    const operation = restoreOperation(), action = restoreActions[operation],
-      restoreForm = $("restoreBackupForm"),
+    const showText = (id, source) => {
+      const node = $(id), text = source ? T(source) : "";
+      if (node.textContent !== text) node.textContent = text;
+      node.hidden = !text;
+    };
+    destination.hidden = !operation;
+    showText("backupRestoreRouteHeading", restoreTitle(operation));
+    showText("backupRestoreRouteDescription", restoreActions[operation]?.description);
+    showText("replacementHelp", operation === "wipe"
+      ? "Unmatched historical activity is recorded under your account, with original attribution retained in the restore audit."
+      : "");
+    alternatives.hidden = !alternate;
+    if (!alternate) {
+      alternatives.open = false;
+      restoreUsingImport = false;
+    }
+    showText("backupUseAlternative", alternate && restoreTitle(operation === "wipe" ? recommended : "wipe"));
+    $("backupUseAlternative").disabled = restoring;
+    $("backupRestoreOptions").hidden = !status;
+    showText("backupRestoreOptionsStatus", status);
+    $("backupRetryRestoreOptions").hidden = !retry;
+    $("backupRetryRestoreOptions").disabled = busy;
+    return operation;
+  }
+  function restoreStep(operation) {
+    if (!preview?.can_restore) return "validate";
+    if (restoreActions[operation] && !replacementToken) return "safety";
+    return "restore";
+  }
+  function mode() {
+    const restoreForm = $("restoreBackupForm"),
       restoring = restoreForm.getAttribute("aria-busy") === "true",
       busy = restoring || restorePreparationPending || restoreConfirmationPending,
-      canRestore = ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("restoreBackup");
-    for (const input of destination.querySelectorAll("input"))
-      input.disabled = restoring || (input.value !== "clean" && (!full || !compatibleDestination(input.value)));
-    destination.disabled = restoring;
+      operation = renderRestoreRoute(busy, restoring), action = restoreActions[operation];
     $("backupTemplateSections").disabled = restoring;
     $("backupFile").disabled = restoring;
 
@@ -123,19 +172,12 @@
     taskMode();
     for (const form of document.querySelectorAll(".other-category-name-form"))
       form.cleanSaveUpdate?.();
-    const button = $("restoreBackupAction"), step = restoreStep();
-    button.disabled = busy || !canRestore || !backup || !compatibleDestination(operation);
+    const button = $("restoreBackupAction"), step = restoreStep(operation);
+    restoreForm.classList.toggle("hidden", !operation);
+    button.disabled = busy || !operation;
     button.textContent = T(step === "validate" ? "Validate backup" : step === "safety"
       ? "Download safety backup" : action?.label || "Restore backup");
     button.classList.toggle("secondary", step === "restore");
-    const details = $("replacementHelp");
-    let help = "";
-    if (!compatibleDestination(operation))
-      help = action.fileMode === "template" ? "This destination requires a Partial backup." : "This destination requires a Full backup.";
-    else if (operation === "wipe")
-      help = "Wipe accepts Full backups from other installations. Your administrator and destination configuration are kept; other administrators are disabled. Historical actors without a verified matching account are mapped to you, with original identities retained in the restore audit.";
-    details.textContent = help ? T(help) : "";
-    details.classList.toggle("hidden", !help);
   }
   function foodTypeTranslationKeys() {
     return [
@@ -2079,8 +2121,6 @@
       }
       appendClearedPlanningSections(contents, { sections: Array.from(available) });
       contents.append(ctx.R.dom("p", { class: "micro" }, T("Active invitation codes, drafts, replies and commitments start fresh.")));
-      if (available.has("code_reservations"))
-        contents.append(ctx.R.dom("p", { class: "micro" }, T("Restart uses this installation’s issued-code reservations.")));
     } else if ((operation === "replace" || operation === "wipe") && selection?.mode === "backup") {
       contents.append(ctx.R.dom("p", { class: "micro" }, T(selection.include_logs
         ? "Full event data and activity logs from this file." : "Full event data from this file.")));
@@ -2106,6 +2146,35 @@
   function resetRestorePreview() {
     clearRestorePreview();
     mode();
+  }
+  async function checkRestoreOptions(revised = false) {
+    const actor = ctx.getActor(), candidate = backup;
+    if (!actor || !candidate || !canRestoreBackup()) return;
+    const check = { actor, pending: true, revised, result: null };
+    restoreEligibility = check;
+    restoreUsingImport = false;
+    clearRestorePreview();
+    mode();
+    try {
+      const source = candidate.payload.installation_id;
+      const result = await rpc("admin_backup_restore_options", {
+        p_source_installation_id: typeof source === "string" ? source : null,
+      });
+      if (["destination_empty", "destination_unpublished", "same_installation"].every(key => typeof result?.[key] === "boolean"))
+        check.result = result;
+    } catch {
+      // A failed transport or unavailable endpoint leaves every restore action locked.
+    } finally {
+      check.pending = false;
+      if (restoreEligibility === check && backup === candidate) mode();
+    }
+  }
+  function restoreDestinationChanged(reason) {
+    return typeof reason === "string" && (
+      reason === "Destination changed; validate the backup again" ||
+      reason.startsWith("Restore requires an empty application destination;") ||
+      reason.endsWith("destination must be unpublished")
+    );
   }
   function appendClearedPlanningSections(previewBox, selection) {
     const imported = new Set(selection.sections);
@@ -2154,6 +2223,10 @@
       if (!stillCurrent()) return;
       if (!result?.counts)
         throw Error(T("interface.messages.backup_validation_is_unavailable"));
+      if (!result.can_restore && restoreDestinationChanged(result.reason)) {
+        await checkRestoreOptions(true);
+        return;
+      }
       preview = result;
       previewBox.replaceChildren(
         ctx.R.dom("h3", {}, preview.event_name),
@@ -2172,10 +2245,13 @@
         safetyStatus.textContent = T("Save a Full copy of the current event before continuing.");
     } catch (error) {
       if (stillCurrent()) {
-        const needsValidation = !download || error?.message === "Destination changed; validate the backup again";
-        if (needsValidation) preview = null;
-        const status = needsValidation ? previewBox : safetyStatus;
-        status.textContent = ctx.R.safeError(error);
+        if (restoreDestinationChanged(error?.message)) {
+          await checkRestoreOptions(true);
+        } else {
+          if (!download) preview = null;
+          const status = download ? safetyStatus : previewBox;
+          status.textContent = ctx.R.safeError(error);
+        }
       }
     } finally {
       if (download) backupEncryption.clearPasswords();
@@ -2366,6 +2442,8 @@
       const generation = ++fileGeneration;
       backupEncryption.resetImport();
       backup = null;
+      restoreEligibility = null;
+      restoreUsingImport = false;
       updateRestoreChoices();
       resetRestorePreview();
       const file = $("backupFile").files[0];
@@ -2394,11 +2472,12 @@
           );
         backupEncryption.opened();
         initializeRestoreChoices();
-        mode();
+        await checkRestoreOptions();
       } catch (error) {
         if (generation === fileGeneration) {
           backup = null;
           $("backupPreview").textContent = ctx.R.safeError(error);
+          mode();
         }
       }
     });
@@ -2414,22 +2493,29 @@
       mode();
     });
     updateExportChoices();
-    for (const container of [$("backupRestoreDestination"), $("backupTemplateSections")]) {
-      container.addEventListener("change", () => {
-        updateRestoreChoices();
-        resetRestorePreview();
-      });
-    }
+    $("backupTemplateSections").addEventListener("change", () => {
+      updateRestoreChoices();
+      resetRestorePreview();
+    });
+    $("backupRetryRestoreOptions").addEventListener("click", () => checkRestoreOptions());
+    $("backupUseAlternative").addEventListener("click", () => {
+      if (!restorePlan().alternate) return;
+      restoreUsingImport = !restoreUsingImport;
+      const alternatives = $("backupRestoreAlternatives");
+      alternatives.open = false;
+      mode();
+      alternatives.querySelector("summary").focus();
+    });
     updateRestoreChoices();
     const restoreForm = $("restoreBackupForm");
     restoreForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const button = $("restoreBackupAction"), actor = ctx.getActor();
-      if (!actor || button.disabled) return;
-      const step = restoreStep();
+      const button = $("restoreBackupAction"), actor = ctx.getActor(), operation = restoreOperation();
+      if (!actor || !operation || button.disabled) return;
+      const step = restoreStep(operation);
       if (step !== "restore") return prepareRestore(step === "safety");
       const candidate = backup, checked = preview, token = replacementToken,
-        operation = restoreOperation(), action = restoreActions[operation],
+        action = restoreActions[operation],
         confirmation = (action?.confirmation || "RESTORE ") + checked.event_name;
       restoreConfirmationPending = true;
       button.disabled = true;
@@ -2453,11 +2539,16 @@
         if (actor !== ctx.getActor()) return;
         ctx.returnToInvitesAfterDatabaseChange(operation === "restart"
           ? "Planning restarted. Current access and configuration are preserved; the event is unpublished."
+          : operation === "wipe" ? "Event imported. Other administrators were suspended. The event is unpublished."
           : action ? "Event data replaced. Current access and configuration are preserved; the event is unpublished."
             : "interface.messages.application_restored_the_event_is_unpublished_review_administrato");
       } catch (error) {
-        if (action) clearRestorePreview();
-        $("backupPreview").textContent = ctx.R.safeError(error);
+        if (restoreDestinationChanged(error?.message)) {
+          await checkRestoreOptions(true);
+        } else {
+          if (action) clearRestorePreview();
+          $("backupPreview").textContent = ctx.R.safeError(error);
+        }
       } finally {
         restoreForm.removeAttribute("aria-busy");
         updateRestoreChoices();
@@ -2477,7 +2568,9 @@
   }
   function completeDatabaseChange() {
     databaseChangeCompleted = true;
+    fileGeneration++;
     backup = null; preview = null; replacementToken = null;
+    restoreEligibility = null;
     backupEncryption?.clearPasswords();
   }
   window.RSVP_ADMIN_TOOLS = {

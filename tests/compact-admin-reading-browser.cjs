@@ -13,7 +13,17 @@ const translated = (source, language) => {
 };
 const seed = `
 Object.assign(fixtures.event_settings[0],{event_time:'14:00:00',organizer_name:'Synthetic organizer',organizer_email:'organizer@example.invalid',organizer_phone:'+12025550123',food_deadline:'2027-02-10T00:00:00Z',rsvp_deadline:'2027-02-01T00:00:00Z',timezone:'UTC',food_stage:'interest'});
-const compactFrom=client.from;client.from=name=>{const q=compactFrom(name);if(name==='event_settings')q.upsert=async values=>{Object.assign(fixtures.event_settings[0],values);window.__compactEventWrites=(window.__compactEventWrites||0)+1;return {data:null,error:null};};return q;};
+const compactFrom=client.from;
+client.from=name=>{
+  const q=compactFrom(name);
+  if(name==='event_settings')q.update=values=>({eq:(column,id)=>({select:()=>({single:async()=>{
+    if(column!=='id'||id!==1)return {error:{message:'Expected event settings ID 1'}};
+    Object.assign(fixtures.event_settings[0],values);
+    window.__compactEventWrites=(window.__compactEventWrites||0)+1;
+    return {data:{id},error:null};
+  }})})});
+  return q;
+};
 client.auth.updateUser=async values=>{Object.assign(window.__personalProfile,values.data);return {data:{user:{id:h1,email:'test-admin@example.invalid',user_metadata:window.__personalProfile}},error:null};};
 `;
 async function paired(list) {

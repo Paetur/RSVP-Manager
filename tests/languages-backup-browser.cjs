@@ -65,8 +65,6 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await page.locator('[data-settings-tab="backups"]').click();
  assert.equal(await page.locator('#backupExportMode input:checked').count(),1);
  assert.equal(await page.locator('#backupRestoreMode').count(),0);
- assert.equal(await page.locator('#backupRestoreDestination input[type=radio]').count(),4);
- assert.equal(await page.locator('#backupRestoreDestination input:checked').inputValue(),'clean');
  assert.equal(await page.locator('#backupExportSections').isVisible(),true);
  assert.equal(await page.locator('#backupExportSections > label:visible').count(),1);
  assert.equal(await page.locator('#backupExportSections #backupExportLogs').isVisible(),true);
@@ -104,7 +102,10 @@ async function run(type){const browser=await type.launch({headless:true});try{
  const openBackup=(name,data)=>page.locator('#backupFile').setInputFiles({
   name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data)),
  });
- const detectBackup=(label)=>page.waitForFunction(text=>document.querySelector('#backupFileType').textContent.trim()===text,label);
+ const detectBackup=async(label)=>{
+  await page.waitForFunction(text=>document.querySelector('#backupFileType').textContent.trim()===text,label);
+  await page.locator('#restoreBackupAction:enabled').waitFor();
+ };
  await openBackup('test-backup.json',contents);
  await detectBackup('Full backup detected');
  assert.equal(await restoreAction.textContent(),'Validate backup');

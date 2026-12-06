@@ -1,9 +1,10 @@
 (function () {
   "use strict";
 
-  function create({ R, T, editable, photoSharing, host, getEventName }) {
+  function create({ R, T, editable, photoSharing, host, getEventName, onDeleted }) {
     const editKey = "photo-category-edit";
     const moveKey = "photo-category-assignment";
+    const deleteKey = "photo-category-delete";
     const popups = window.RSVP_POPUPS;
     const failed = () => T("interface.messages.photo_sharing_settings_failed");
 
@@ -87,7 +88,7 @@
       actions.append(save, cancel);
       form.append(label, actions, status);
       render();
-      return { form, input, render };
+      return { form, input, actions, status, render };
     }
 
     function addControl(onSaved) {
@@ -124,16 +125,69 @@
 
     function edit(category, trigger) {
       const dialog = openDialog(editKey, "Edit category", trigger, () =>
-        host.querySelector(`[data-photo-category-edit="${CSS.escape(category.id)}"]`));
+        host.querySelector(`[data-photo-category-edit="${CSS.escape(category.id)}"]`) ||
+        host.querySelector("[data-photo-categories]"));
       if (!dialog) return;
       const editor = categoryEditor({
         category, connected: () => dialog.isConnected,
         finish() { dialog.close(); },
       });
+      if (category.id !== window.RSVP_PHOTO_ALBUM.eventCategoryId &&
+          category.deletable === true && typeof photoSharing.deleteCategory === "function") {
+        const remove = button("Delete category", () => confirmDelete(category, dialog, editor, remove), { class: "btn danger" });
+        remove.setAttribute("aria-haspopup", "dialog");
+        editor.actions.prepend(remove);
+      }
       dialog.append(editor.form);
       dialog.openInline();
       editor.input.focus();
       editor.input.select();
+    }
+
+    function confirmDelete(category, editDialog, editor, trigger) {
+      if (!editable() || editor.form.getAttribute("aria-busy") === "true") return;
+      const current = photoSharing.getCategories().find(item => item.id === category.id);
+      if (current?.deletable !== true) {
+        editor.status.textContent = current ? T("Move items to another category before deleting this category.") : failed();
+        editor.status.classList.add("photo-sharing-error");
+        trigger.remove();
+        editor.input.focus();
+        return;
+      }
+      const dialog = openDialog(deleteKey, "Delete empty category?", trigger, () => editor.input);
+      if (!dialog) return;
+      const status = feedback();
+      const actions = R.dom("div", { class: "form-actions" });
+      const cancel = button("Cancel", () => dialog.close());
+      const remove = button("Delete category", async () => {
+        if (!editable() || remove.disabled) return;
+        remove.disabled = cancel.disabled = true;
+        actions.setAttribute("aria-busy", "true");
+        status.textContent = "";
+        const response = await photoSharing.deleteCategory({ id: category.id, expectedName: category.name });
+        if (!dialog.isConnected) return;
+        if (response.ok) {
+          window.RSVP_I18N.markClean(editor.form);
+          dialog.close();
+          editDialog.close();
+          onDeleted?.();
+          return;
+        }
+        const nonempty = response.reason === "category-not-empty";
+        actions.removeAttribute("aria-busy");
+        cancel.disabled = false;
+        remove.disabled = nonempty || ["category-protected", "category-conflict", "missing"].includes(response.reason);
+        status.textContent = nonempty ? T("Move items to another category before deleting this category.") : failed();
+        status.classList.add("photo-sharing-error");
+        (remove.disabled ? cancel : remove).focus({ preventScroll: true });
+      }, { class: "btn danger" });
+      actions.append(cancel, remove);
+      const message = R.dom("p", {}, T("Permanently delete {name}?", { name: categoryName(category) }));
+      message.id = deleteKey + "-message";
+      dialog.setAttribute("aria-describedby", message.id);
+      dialog.append(message, actions, status);
+      dialog.openInline();
+      cancel.focus();
     }
 
     function chooseCategory({ trigger, restore, currentId, detail, saveCategory }) {
@@ -208,6 +262,7 @@
       assign,
       assignSelected,
       close() {
+        popups.get(deleteKey)?.close();
         popups.get(editKey)?.close();
         popups.get(moveKey)?.close();
       },

@@ -46,6 +46,7 @@
     foodAccess = "resolved",
     foodSavePending = false;
   const foodQuantityDrafts = new Map();
+  let invitationLoadVersion = 0;
   let language = window.RSVP_I18N.language,
     guestLanguageChoice = null,
     eventData = null,
@@ -74,6 +75,7 @@
         return previewSettings.installedTestHousehold;
       }
       if (!household?.id) return null;
+      if (previewSettings?.getInvitationHousehold) return previewSettings.getInvitationHousehold();
       return {
         id: household.id,
         guestCount: new Set((invitation.guests || []).map((guest) => guest.id)).size,
@@ -932,16 +934,21 @@
   async function loadInvitation(inviteCode) {
     const db = R.getClient();
     if (!db) return;
+    const version = ++invitationLoadVersion;
+    if (code !== inviteCode) previewSettings?.activateInvitation?.();
     status("");
     const { data, error } = await R.guestRpc("get_invitation_v2", {
       p_code: inviteCode,
       ...(visitSessionId ? { p_visit_session_id: visitSessionId } : {}),
     });
+    if (version !== invitationLoadVersion) return;
     if (error) {
+      previewSettings?.activateInvitation?.();
       status(R.safeError(error), "error");
       return;
     }
     if (!data?.eventData) {
+      previewSettings?.activateInvitation?.();
       status(t("missing"), "warning");
       return;
     }
@@ -951,6 +958,9 @@
     if (code !== inviteCode) foodQuantityDrafts.clear();
     code = inviteCode;
     invitation = data;
+    $("inviteCode").value = "";
+    // Only the validated RSVP response can bind a code to the photo session.
+    previewSettings?.activateInvitation?.(inviteCode, data.household?.id);
     rsvpCommentDraft = data.household?.rsvp_comment || "";
     $("rsvpCommentDisclosure").open = false;
     reviewComment = "";
@@ -974,6 +984,7 @@
       [savedInvitationLanguage(), invitation.household?.language, eventData.event?.default_language]
         .find((candidate) => window.RSVP_I18N.enabled(candidate)),
     );
+    if (version !== invitationLoadVersion) return;
     queueRenderedVisit(data.visitReceipt, inviteCode);
     await loadFood();
   }
@@ -2211,6 +2222,12 @@
     document.addEventListener("visibilitychange", refreshFood);
     document.addEventListener("visibilitychange", acknowledgeVisibleVisit);
     document.addEventListener("prerenderingchange", acknowledgeVisibleVisit);
+    if (previewSettings?.activateInvitation) {
+      window.addEventListener("pagehide", () => previewSettings.activateInvitation());
+      window.addEventListener("pageshow", (event) => {
+        if (event.persisted) previewSettings.activateInvitation(code, invitation?.household?.id);
+      });
+    }
     window.addEventListener("pagehide", () => clearInterval(foodRefresh), {
       once: true,
     });

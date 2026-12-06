@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "applicationVersion": "0.12.0",
+  "applicationVersion": "0.13.0",
   "baseline": "20261114034908_baseline.sql",
-  "baselineSha256": "22ae6ce270e8c54247d4458d3a733183b662fd73f43486e76e285439f465b1d4",
-  "installerSha256": "a4edfa664a55b94aa03d9917964fc929e1aee04c4f962b0fd89c7b16c50d5d26"
+  "baselineSha256": "0071ad36689179bd9dc47e11eb8ff3676dab527eeb299e27de8f1a9de3845737",
+  "installerSha256": "e3092ab609179f40bafcae08b478a6ba8d7966c773d6f0f286005922146fb647"
 }

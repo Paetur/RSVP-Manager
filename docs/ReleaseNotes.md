@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.13.0
+
+- Open a backup file first under **Settings → Database → Restore**. RSVP checks the destination and recommends an action. Full imports that suspend other administrators explain that choice before you confirm. [Backup guide](Backups.md#full-and-partial-modes)
+- Settings editors can save **Website URL** in Event settings. Event publication uses its own confirmation.
+- Offer photo uploads and an approved album on regular invitations by provisioning the optional Photo Sharing service. Organizers choose Local storage or a connected Google Drive folder as the default and can delete empty, non-default categories. An HTTPS host that can run the service and forward requests on the website’s origin is required. [Photo Sharing setup](PhotoSharing.md)
+- Use the optional LAN setup companion to verify the first organizer and grant access on a new local installation. [Automatic setup guide](AutomaticSetup.md)
+
+Existing 0.12.0 installations need a reviewed backend update for Restore eligibility and current translation mappings. Backups retain format 3 and the 44-table contract. [Existing-installation instructions](../INSTALL.md#existing-installations)
+
 ## 0.12.0
 
 - After confirming an RSVP, find the venue address, map and local time under **Personal invitation** for sessions someone in the household confirmed they will attend and invitations that require no reply. [Guest guide](Guests.md#attendance)

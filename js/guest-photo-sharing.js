@@ -165,23 +165,23 @@
     if (!store.installed) upload.append(previewHelp);
     host.append(upload, album);
 
-    let selection = [], message = null, visibleHousehold = null, visibleProvider = null;
+    let selection = [], message = null, visibleHousehold = null, visibleProvider = null, visibleScope;
     let uploading = false, uploadId = null;
 
     function current() {
       const settings = store.getSettings();
       const household = getHousehold();
-      const limit = (household?.guestCount || 0) * settings.perGuestLimit;
+      const limit = (household?.guestCount || 0) * (settings.perGuestLimit || 0);
       const used = household ? store.getUploadCount(household.id) : 0;
       const left = Math.max(0, limit - used);
-      return { settings, household, limit, used, left, real: store.isRealLocal(settings) };
+      return { settings, household, limit, used, left, scope: store.invitationScope, real: store.isRealLocal(settings) };
     }
 
     function render() {
-      const { settings, household, used, limit, left, real } = current();
+      const { settings, household, used, limit, left, scope, real } = current();
       const available = !!(household && store.isDestinationReady(settings));
       const albumVisible = !!(household && settings.albumEnabled && store.isAlbumReady(settings));
-      if (visibleHousehold !== household?.id || (!store.installed &&
+      if (visibleHousehold !== household?.id || visibleScope !== scope || (!store.installed &&
           (visibleProvider !== settings.storageProvider || !available || !settings.uploadsOpen))) {
         selection = [];
         uploadId = null;
@@ -189,6 +189,7 @@
       }
       visibleHousehold = household?.id;
       visibleProvider = settings.storageProvider;
+      visibleScope = scope;
       host.classList.toggle("hidden", !available && !albumVisible);
       upload.classList.toggle("hidden", !available);
       if (!available) {
@@ -264,7 +265,7 @@
       choose.focus();
     });
     share.addEventListener("click", async () => {
-      const { household, settings } = current();
+      const { household, settings, scope } = current();
       if (uploading || !household || !selection.length) return;
       const files = selection;
       const real = !!files[0].file;
@@ -284,7 +285,8 @@
         result = store.addUploads({ householdId: household.id, guestCount: household.guestCount, files });
       }
       const latest = current();
-      if (latest.household?.id !== household.id || (!store.installed && latest.settings.storageProvider !== settings.storageProvider)) {
+      if (latest.household?.id !== household.id || latest.scope !== scope ||
+          (!store.installed && latest.settings.storageProvider !== settings.storageProvider)) {
         render();
         return;
       }

@@ -55,7 +55,7 @@ If your link fails, check that it is complete. The event may be unpublished or y
 
 ## Photo Sharing
 
-In an authorized **Photo Sharing** test invitation, use **Choose photos** to pick photos from your device, then use **Share selected photos** to send them to the organizer. The app saves new uploads to the destination the organizer selected.
+If your invitation includes **Photo Sharing**, use **Choose photos** to pick photos from your device, then use **Share selected photos** to send them to the organizer. The app saves new uploads to the destination the organizer selected.
 
 The album shows photos the organizer has approved. Open a photo and use **Previous** or **Next** to browse the album, or choose **Download** to save the original.
 

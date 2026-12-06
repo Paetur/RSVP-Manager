@@ -9,12 +9,31 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("application-pl
     const page = await browser.newPage({ viewport: { width: 1160, height: 1000 } }), errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript(() => { if (window === window.top) localStorage.setItem("rsvp-interface-language", "en"); });
-    const publicationSeed = `window.__publicationWrites=[];
-const publicationFrom=client.from;client.from=function(name){const query=publicationFrom.call(this,name);if(name==='event_settings')query.update=values=>({eq:async()=>{
-window.__publicationWrites.push(structuredClone(values));
-if(window.__holdPublication){await new Promise(resolve=>window.__releasePublication=resolve);window.__holdPublication=false;}
-if(window.__failPublication){window.__failPublication=false;return {error:{message:'Synthetic publication failure'}};}
-Object.assign(fixtures.event_settings[0],values);return {data:null,error:null};}});return query;};`;
+    const publicationSeed = `
+window.__publicationWrites=[];
+const publicationFrom=client.from;
+client.from=function(name){
+  const query=publicationFrom.call(this,name);
+  if(name!=='event_settings')return query;
+  query.upsert=async()=>({error:{message:'permission denied for schema app_private'}});
+  query.update=values=>({eq:(column,id)=>{
+    const write=async()=>{
+      if(column!=='id'||id!==1)return {error:{message:'Expected an update of event settings ID 1'}};
+      if(window.__accessPermissions.sections.languages==='none' && ('default_language' in values || 'fallback_language' in values)){
+        return {error:{message:'Language preferences require Languages access'}};
+      }
+      if('is_published' in values){
+        window.__publicationWrites.push(structuredClone(values));
+        if(window.__holdPublication){await new Promise(resolve=>window.__releasePublication=resolve);window.__holdPublication=false;}
+        if(window.__failPublication){window.__failPublication=false;return {error:{message:'Synthetic publication failure'}};}
+      }
+      Object.assign(fixtures.event_settings[0],values);
+      return {data:{id},error:null};
+    };
+    return {then:(resolve,reject)=>write().then(resolve,reject),select:()=>({single:write})};
+  }});
+  return query;
+};`;
     await routeSyntheticSdk(page, mock + "\n" + extra + "\n" + publicationSeed);
     const base = "http://127.0.0.1:" + server.address().port;
     await page.goto(base + "/admin/");
@@ -32,6 +51,33 @@ Object.assign(fixtures.event_settings[0],values);return {data:null,error:null};}
     assert.equal(await application.locator("#launchChecklistCount").textContent(), completed + " / 7");
     assert.equal(await application.locator("#launchChecklist .application-status-badge").count(), pending);
     assert.equal(await application.locator("#publishEventButton").isDisabled(), true, "publish starts behind acknowledgement");
+    await page.evaluate(() => {
+      window.__accessPermissions.preset = "custom";
+      window.__accessPermissions.sections.languages = "none";
+    });
+    await page.locator("#refreshButton").click();
+    await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
+    await page.locator("#mainSectionToggle").click();
+    await page.locator('[data-tab="events"]').click();
+    await page.locator('[data-record-pencil="event-settings"]').click();
+    const websiteUrl = "https://rehearsal.example.invalid/";
+    const eventForm = page.locator("#eventSettingsForm");
+    await eventForm.getByLabel("Website URL", { exact: true }).fill(websiteUrl);
+    await eventForm.getByRole("button", { name: "Save", exact: true }).click();
+    const savedEvent = page.locator('[data-reading-for="event-settings"]');
+    await savedEvent.locator(".compact-contact-details > summary").click();
+    await savedEvent.getByText(websiteUrl, { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => fixtures.event_settings[0].is_published), false);
+    assert.equal(await page.evaluate(() => window.__publicationWrites.length), 0);
+    await page.locator("#settingsToggle").click();
+    assert.equal(await application.locator("#publicationBadge").textContent(), "Unpublished");
+    assert.equal(await application.locator("#publishEventButton").isDisabled(), true);
+    await page.evaluate(() => {
+      window.__accessPermissions.preset = "full";
+      window.__accessPermissions.sections.languages = "edit";
+    });
+    await page.locator("#refreshButton").click();
+    await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
     const publicationAlignment = await application.locator(".publication-actions").evaluate(actions => {
       const bounds = selector => actions.querySelector(selector).getBoundingClientRect();
       const publish = bounds("#publishEventButton"), check = bounds("#publishAck"), wording = bounds(".publish-ack span");

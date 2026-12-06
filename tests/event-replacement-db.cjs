@@ -12,6 +12,53 @@ const jpeg = (file, sourceWidth, sourceHeight) => ({
   crop: { x: 0, y: 0, width: sourceWidth, height: sourceHeight, sourceWidth, sourceHeight },
 });
 
+async function testRestoreOptions(db) {
+  const v = (sql, args) => scalar(db, sql, args);
+  const options = origin => v("SELECT public.admin_backup_restore_options($1) v", [origin]);
+  const backup = await v("SELECT public.admin_export_backup() v");
+  const origin = backup.payload.installation_id;
+  const fresh = { destination_empty: true, destination_unpublished: true, same_installation: true };
+
+  await db.exec("BEGIN READ ONLY");
+  try {
+    assert.deepEqual(await options(origin), fresh);
+    assert.deepEqual(await v("SELECT public.admin_backup_restore_options() v"), { ...fresh, same_installation: false });
+    assert.equal((await options("not an installation ID")).same_installation, false);
+    assert.equal((await options("99999999-9999-4999-8999-999999999999")).same_installation, false);
+  } finally {
+    await db.exec("ROLLBACK");
+  }
+
+  await db.exec("BEGIN; RESET ROLE");
+  try {
+    await db.exec("INSERT INTO app_private.invitation_code_registry(code,household_id) VALUES('ABCD2345',gen_random_uuid()); SET ROLE authenticated");
+    assert.deepEqual(await options(origin), { ...fresh, destination_empty: false });
+    const denied = await v("SELECT public.admin_preview_backup($1) v", [backup]);
+    assert.equal(denied.can_restore, false);
+    assert.match(denied.reason, /app_private\.invitation_code_registry contains records/);
+
+    await db.exec("RESET ROLE; UPDATE public.event_settings SET is_published=true WHERE id=1; SET ROLE authenticated");
+    assert.deepEqual(await options(origin), { ...fresh, destination_empty: false, destination_unpublished: false });
+
+    await db.exec("RESET ROLE; UPDATE public.admins SET access_permissions=jsonb_set(app_private.permission_preset('custom'),'{restoreBackup}','true'); SET ROLE authenticated");
+    assert.equal(await v("SELECT public.admin_has_permission('full') v"), false);
+    assert.equal((await options(origin)).same_installation, true);
+
+    await db.exec("RESET ROLE; UPDATE public.admins SET access_permissions=app_private.permission_preset('view'); SET ROLE authenticated");
+    await assert.rejects(() => options(origin), /permission/i);
+  } finally {
+    await db.exec("ROLLBACK");
+  }
+
+  for (const role of ["anon", "service_role"]) {
+    await db.exec("SET ROLE " + role);
+    await assert.rejects(() => options(origin), /permission denied for function admin_backup_restore_options/);
+  }
+  await db.exec("SET ROLE authenticated");
+  await assert.rejects(() => v("SELECT app_private.occupied_backup_table() v"), /permission denied/);
+  console.log("PASS restore eligibility is read-only and checks backup origin, publication, retired codes and restore permissions.");
+}
+
 async function exportPlanningFiles(destinationPicture) {
   const source = await createDatabase();
   const v = (sql, args) => scalar(source, sql, args);
@@ -224,6 +271,7 @@ async function testPlanningRestart(db, { venue, household, queue }) {
   const copy = value => JSON.parse(JSON.stringify(value));
   try {
     await signIn(db);
+    await testRestoreOptions(db);
     const venue = await v("SELECT public.admin_save_venue(NULL,$1) v", [{name:"Original venue",timezone:"UTC"}]);
     const group = await v("SELECT planning_config->'groups'->0->>'id' v FROM public.event_settings WHERE id=1");
     const household = await v("SELECT public.admin_save_household(NULL,$1) v", [{household_name:"Sample household",language:"en",planning_group_id:group,notes:"Before testing"}]);

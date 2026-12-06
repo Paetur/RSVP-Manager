@@ -16,6 +16,8 @@
     verified = false;
   let connectionVersion = 0;
   let databaseLocation = "", setupLocked = false;
+  const localOrganizerRoute = "/local-setup-api/first-organizer";
+  let localOrganizerUser = null;
   const transportSecurity = window.RSVP_TRANSPORT_SECURITY?.create(
     document.querySelector('[data-transport-security="wizard"]'),
     {
@@ -50,7 +52,8 @@
     $("setupUrl").placeholder = isLocal
       ? localEndpoints().api
       : "https://your-project.supabase.co";
-    $("localStudioLink").href = localEndpoints().studio;
+    const studioLink = $("localStudioLink");
+    studioLink.href = studioLink.dataset.studioUrl || localEndpoints().studio;
     $("setupSiteSecrets").textContent = T(
       isLocal
         ? "interface.messages.setup_local_site_settings"
@@ -69,11 +72,44 @@
   }
   function invalidateConnection() {
     $("bootstrapSql").value = "";
+    $("localOrganizerForm").reset();
+    setLocalOrganizer(false);
     connected = false;
     verified = false;
     showPhotoSetup(false);
     transportSecurity?.clear();
     return ++connectionVersion;
+  }
+  function setLocalOrganizer(available, user = null, hasAccount = false) {
+    localOrganizerUser = user;
+    $("localOrganizerForm").classList.toggle("hidden", !available);
+    $("adminSetupHelp").classList.toggle("hidden", available);
+    $("localOrganizerEmail").readOnly = !!user;
+    $("localOrganizerEmail").value = user?.email || "";
+    $("localOrganizerPasswordFields").classList.toggle("hidden", !!user);
+    const password = $("localOrganizerPassword"), confirmation = $("localOrganizerConfirm");
+    password.disabled = !!user;
+    password.autocomplete = hasAccount ? "current-password" : "new-password";
+    confirmation.disabled = !!user || hasAccount;
+    confirmation.closest("label").classList.toggle("hidden", hasAccount);
+  }
+  async function checkLocalOrganizer(cfg, db, version) {
+    if (mode !== "new" || databaseLocation !== "local" || location.protocol !== "https:" ||
+        cfg.supabaseUrl !== location.origin) return;
+    try {
+      const probe = await fetch(localOrganizerRoute, { cache: "no-store", signal: AbortSignal.timeout(4000) });
+      if (!probe.ok) return;
+      const { available, hasAccount } = await probe.json();
+      if (available !== true) return;
+      const { data: { session } } = await db.auth.getSession();
+      const { data } = session ? await db.auth.getUser() : { data: null };
+      if (version === connectionVersion) {
+        const user = data?.user;
+        setLocalOrganizer(true, user?.email_confirmed_at && user.email ? user : null, hasAccount === true);
+      }
+    } catch {
+      // Manual setup remains available when the LAN service is unavailable.
+    }
   }
   const stateMessage = (m, t = "info") => R.showStatus("setupStatus", m, t);
   function showPhotoSetup(available) {
@@ -151,6 +187,8 @@
             "interface.messages.guest_edge_function_is_unavailable_deploy_the_guest_gateway_funct",
           ) + R.safeError(probe.error),
         );
+      await checkLocalOrganizer(cfg, db, version);
+      if (version !== connectionVersion) return;
       connected = true;
       stateMessage(
         T(
@@ -259,24 +297,76 @@ COMMIT;`;
         password: $("setupAdminPassword").value,
       });
       if (error) throw error;
-      if (version !== connectionVersion) return;
-      const access = await db.rpc("is_admin");
-      if (version !== connectionVersion) return;
-      if (access.error) throw access.error;
-      if (access.data !== true)
-        throw new Error(
-          T(
-            "interface.messages.this_account_does_not_have_administrator_access_run_the_first_adm",
-          ),
-        );
-      verified = true;
-      $("setupAdminPassword").value = "";
-      displayStep(4);
+      await finishOrganizerVerification(db, version);
+      if (verified) $("setupAdminPassword").value = "";
     } catch (err) {
       if (version === connectionVersion)
         stateMessage(R.safeError(err), "error");
     } finally {
       b.disabled = false;
+    }
+  }
+  async function finishOrganizerVerification(db, version) {
+    if (version !== connectionVersion) return;
+    const access = await db.rpc("is_admin");
+    if (version !== connectionVersion) return;
+    if (access.error) throw access.error;
+    if (access.data !== true) {
+      throw new Error(T("interface.messages.this_account_does_not_have_administrator_access_run_the_first_adm"));
+    }
+    verified = true;
+    displayStep(4);
+  }
+  async function createLocalOrganizer(e) {
+    e.preventDefault();
+    if (!connected || setupLocked || $("localOrganizerForm").classList.contains("hidden")) return;
+    const version = connectionVersion;
+    const button = e.submitter || e.target.querySelector('button[type="submit"]');
+    const db = R.getClient();
+    const name = $("localOrganizerName").value.trim();
+    const email = $("localOrganizerEmail").value.trim();
+    const password = $("localOrganizerPassword").value;
+    const confirmation = $("localOrganizerConfirm");
+    if (!confirmation.disabled && password !== confirmation.value) {
+      stateMessage(T("The passwords do not match."), "warning");
+      return;
+    }
+    button.disabled = true;
+    try {
+      let input = { name, email, password };
+      if (localOrganizerUser) {
+        const { data: { session } } = await db.auth.getSession();
+        if (session?.user?.id !== localOrganizerUser.id) {
+          setLocalOrganizer(true, null, true);
+          throw new Error(T("Your administrator access or session has ended. Sign in again."));
+        }
+        input = { name, accessToken: session.access_token };
+      }
+      if (version !== connectionVersion) return;
+      const response = await fetch(localOrganizerRoute, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+      });
+      const result = await response.json().catch(() => null);
+      if (version !== connectionVersion) return;
+      const completed = response.ok && result?.initialized === true;
+      const mayResume = response.status === 409 && result?.code === "installed";
+      if (!completed && !mayResume) {
+        if (response.status === 401 && localOrganizerUser) setLocalOrganizer(true, null, true);
+        const message = response.status === 401
+          ? "Could not sign in. Check your email and password."
+          : "Administrator request failed.";
+        throw new Error(T(message));
+      }
+      if (!localOrganizerUser) {
+        const { error } = await db.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+      }
+      await finishOrganizerVerification(db, version);
+      if (verified) $("localOrganizerForm").reset();
+    } catch (err) {
+      if (version === connectionVersion) stateMessage(R.safeError(err), "error");
+    } finally {
+      button.disabled = false;
     }
   }
   async function setup() {
@@ -365,6 +455,7 @@ COMMIT;`;
       }
     });
     $("setupLoginForm").addEventListener("submit", verifyAdmin);
+    $("localOrganizerForm").addEventListener("submit", createLocalOrganizer);
     $("downloadConfig").addEventListener("click", () =>
       R.dl("config.js", R.configSource()),
     );

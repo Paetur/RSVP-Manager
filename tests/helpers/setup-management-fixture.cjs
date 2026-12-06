@@ -234,6 +234,14 @@ async function fixture({ installed = false } = {}) {
         user: user(row),
       });
     }
+    if (path === "/auth/v1/user" && method === "GET") {
+      const token = (headers.get("authorization") || "").slice(7);
+      const session = state.sessions.get(token);
+      const row = session && (await db.query("SELECT * FROM auth.users WHERE id=$1", [session.uid])).rows[0];
+      return key === publicKey && row
+        ? response(user(row))
+        : response({ message: "Invalid session" }, 401);
+    }
     if (path === "/auth/v1/logout") return response({});
     if (path === "/rest/v1/rpc/is_admin") {
       const token = (headers.get("authorization") || "").slice(7),

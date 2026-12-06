@@ -18,21 +18,29 @@ For GitHub Pages without the management service, use the **Deploy RSVP** workflo
 
 ## Full and Partial modes
 
-Choose **Full** or **Partial** when you export a backup. When you open a restore file, the app detects its type, shows the sections available for that destination, and disables incompatible destinations. Choose one **Restore destination** using the checkmarks.
+Choose **Full** or **Partial** when you export a backup. To restore, open the file first. The app detects its type and checks the destination. The event must be unpublished.
 
-The primary button starts at **Validate backup**. After successful validation, it changes to **Download safety backup** for destinations that replace existing data. The final action appears in the same place after the safety download. **Clean database** goes directly from validation to **Restore backup**.
+| Backup and destination | Suggested action |
+|---|---|
+| Full backup into an empty installation | **Restore to empty installation** |
+| Partial backup into an empty installation | **Restore planning to empty installation** |
+| Full backup from this installation with existing data | **Restore this installation** |
+| Full backup from another installation into one with existing data | **Import event and suspend other administrators** |
+| Partial backup into an installation with existing data | **Restart planning** |
+
+Review the suggested action and select **Validate backup**. Restoring to an empty installation goes directly from validation to **Restore backup**. The other actions require a Full administrator and a fresh safety download before the final confirmation. For a Full backup, **Other restore option** gives Full administrators access to the import that suspends other administrators when the app suggests a different action.
 
 | Operation | Activity logs |
 |---|---|
 | Full backup | Optional |
 | Partial backup | Excluded |
 | Full restore to a clean database | Optional, when present in the file |
-| Replace or wipe and restore | Uses the Full file’s log selection |
+| Restore this installation or import and suspend other administrators | Uses the Full file’s log selection |
 | Partial restore | Excluded |
 
 **Full backup** keeps all sections, current replies, immutable RSVP submissions/comments, food commitments, confirmation state and manually confirmed Sent invitations. **Full restore accepts Full backup files only.** It restores everything available in that file. A file exported without logs cannot supply them later.
 
-**Partial backup/restore** retains selected planning sections and resets invitation codes, replies and food commitments. Food starts at Collect interest. Only explicitly selected drafts carry over from invitation delivery. Activity logs are always excluded. A Full restore requires a Full backup file.
+**Partial backup/restore** retains selected planning sections and resets invitation codes, replies and food commitments. Food starts at Collect interest. Explicitly selected drafts can carry over when restoring to an empty installation. Activity logs are always excluded. A Full restore requires a Full backup file.
 
 Partial export shows **Venues & sessions**, **Households & guests**, **Food**, **Other**, **Language/Text data**, and **Invitation templates**. Under Invitation templates, **Picture album** and **Drafts** have separate checkboxes. The album checkbox includes the picture library. Images needed by selected templates and drafts travel with those records. Event settings and the configured languages and guest appearance are always included. Full export includes every available section.
 
@@ -66,39 +74,39 @@ Encryption requires HTTPS or localhost, Web Crypto and Web Workers. See [encrypt
 
 ## Clean-database recovery restore
 
-Choose **Clean database** for the original recovery workflow. It requires an **empty, unpublished destination**.
+Use the suggested action for an **empty, unpublished installation**. Issued-code reservations or other retained records can make an installation ineligible even when its event looks empty.
 
 1. Prepare the destination with the current application baseline and a verified administrator.
-2. Open the file and choose **Clean database**. The detected type determines whether the app restores Full event data or uses the Partial planning sections.
-3. Choose from the included sections for a Partial file or the activity-log option for a Full file that contains logs. Changing the file, destination or any section choice clears prior validation and confirmation.
+2. Open the file. A Full file suggests **Restore to empty installation**. A Partial file suggests **Restore planning to empty installation**.
+3. Choose from the included sections for a Partial file or the activity-log option for a Full file that contains logs. Changing the file, restore action or any section choice clears prior validation and confirmation.
 4. Select **Validate backup**. The server rehearses the restore and rolls it back. Full restore may require matching verified historical actor accounts wherever retained records reference them. Resolve reported problems before proceeding.
 5. Review the result and select **Restore backup**. Choose **Yes** to proceed or **No** to return to the review.
 6. The application returns to **Home → Main** after a successful restore. Check representative households, replies/comments, food, translations, assignments and any included logs.
 
-The restored event stays **unpublished**. Review administrator access separately: included historical administrator references return disabled with View only permissions; source access rights are not automatically granted.
+The restored event stays **unpublished**. Included historical administrator references return disabled with View only permissions.
 
 Store protected copies away from the planning device and agree retention and recovery ownership.
 
 ## Replace event data on this installation
 
-Use this separate destination to return an existing unpublished event to an earlier backup before a test. It requires a full administrator and a complete current-schema Full backup downloaded from the same installation. Partial files and other installations are rejected.
+Use **Restore this installation** to return an existing unpublished event to an earlier state. It requires a Full administrator and a complete current-schema Full backup downloaded from the same installation.
 
 1. Install matching code/schema, then take a fresh Full backup before testing. Protect it and its encryption password.
-2. Select **Replace event data**, open that backup and validate. Review current versus restored record counts and the preserved security boundary.
+2. Open that backup, check that **Restore this installation** appears, and select **Validate backup**. Review the current and restored record counts.
 3. Download the fresh safety backup offered by the page. It captures the state being replaced and uses your selected compression/encryption options.
-4. Select **Replace event data** and choose **Yes** to proceed or **No** to return to the review. If data changes or the 30-minute confirmation expires, validate again and download a new safety backup.
+4. Select **Restore this installation** and choose **Yes** to proceed or **No** to return to the review. If data changes or the 30-minute confirmation expires, validate again and download a new safety backup.
 5. After replacement, **Home → Main** opens. Review representative invitations, replies, food, wording and pictures. The event remains unpublished.
 
 Event settings, private pictures, household invitation codes, replies, food commitments and delivery records return to the backup state. Current Auth accounts/passwords, administrator access/sessions, pending administrator invitations and security/restore audit history remain; a new restore audit is appended. Failed validation or replacement rolls back atomically. This cannot undo messages already sent or changes to Auth, hosting or runtime configuration.
 
 ## Restart planning from backup
 
-Use **Restart planning from backup** to refill an existing unpublished installation from a **Partial** backup. A Full administrator must run the restart.
+Use **Restart planning** to refill an existing unpublished installation from a **Partial** backup. A Full administrator must run the restart.
 
-1. Choose the restore destination **Restart planning from backup**, open the Partial backup, and select **Validate backup**. Review the sections carried over, the sections that will be cleared and the before-and-after counts.
+1. Open the Partial backup, review the suggested **Restart planning** action, and select **Validate backup**. Review the sections carried over, the sections that will be cleared and the before-and-after counts.
 2. Select **Download safety backup** to save a fresh Full backup of this installation. Store it privately. If the destination changes or 30 minutes pass, validate and download a fresh copy.
-3. Select **Restart planning from backup** and confirm. The event remains unpublished and food starts at Collect interest. Drafts, including drafts selected in the Partial file, delivery history, active invitation codes, replies and food commitments are cleared.
-4. If you need to undo the restart, open the downloaded Full safety backup on the same unpublished installation and use **Replace event data**.
+3. Select **Restart planning** and confirm. The event remains unpublished and food starts at Collect interest. Drafts, including drafts selected in the Partial file, delivery history, active invitation codes, replies and food commitments are cleared.
+4. If you need to undo the restart, open the downloaded Full safety backup on the same unpublished installation and use **Restore this installation**.
 
 The current installation keeps its administrator access, website address, runtime configuration and existing invitation-code reservations. The source registry stays out of the import. When you publish, eligible households receive new invitation codes.
 
@@ -112,20 +120,20 @@ Passwords, Auth sessions, personal administrator Interface preferences, secret k
 
 ## Wipe and restore application data
 
-Choose **Wipe and restore** under **Restore destination** to import a complete Full backup into an existing unpublished installation, including one exported by another installation. Both installations must have the same current schema and exact backup fields. Wipe uses the whole file and its log selection.
+Choose **Import event and suspend other administrators** to import a complete Full backup. The app suggests this action for a backup from another installation when the destination already contains data. A Full administrator must validate the backup and download a fresh Full safety backup before confirming. If the app suggests a different action, a Full administrator can select the import under **Other restore option**. Both installations must have the same current schema and exact backup fields. Import uses the whole file and its log selection.
 
-1. Open the Full backup and select **Validate backup**. Review the record counts.
+1. Open the Full backup, select the import if needed, and select **Validate backup**. Review the record counts.
 2. Select **Download safety backup** and store it privately.
-3. Select **Wipe and restore**. Choose **Yes** to proceed or **No** to return to the review. If data or administrator access changes, or the 30-minute receipt expires, validate and download a fresh safety backup.
+3. Select **Import event and suspend other administrators**. Choose **Yes** to proceed or **No** to return to the review. If data or administrator access changes, or the 30-minute receipt expires, validate and download a fresh safety backup.
 4. Review the imported event from **Home → Main**. It stays unpublished.
 
-Wipe replaces application data and cancels imported pending administrator invitations. It keeps the signed-in administrator's access, Auth account and personal preferences, destination website address and runtime/connection configuration. Other administrator accounts are suspended and their application sessions revoked; their Auth accounts/passwords are not deleted. Historical actors are matched by verified email. If no verified destination account matches, the importing administrator is used for the foreign key; original identities and per-record attribution are retained in the new restore audit. The destination installation ID remains unchanged.
+Import replaces application data and cancels imported pending administrator invitations. It keeps the signed-in administrator’s access, Auth account and preferences. It also keeps the destination website address, installation ID and runtime connection configuration. Other administrators are suspended and their application sessions revoked. Their Auth accounts and passwords are retained. Historical actors are matched by verified email. If no verified destination account matches, the restore attributes the record to the importing administrator and records the original identity and attribution in the new restore audit.
 
-Wipe cannot undo messages sent from another app. A database/Auth/runtime backup remains the way to recover infrastructure and account state; an application safety backup does not replace it.
+Messages sent from other apps remain delivered. Use the installation’s database, Auth and runtime backups to recover infrastructure and account state.
 
 ## Wipe all without importing a backup
 
-**Settings → Database → Wipe → Wipe all** clears application data. It requires a Full administrator and an unpublished event. To import a Full backup while clearing the installation, use **Wipe and restore** on the **Restore** tab.
+**Settings → Database → Wipe → Wipe all** clears application data. It requires a Full administrator and an unpublished event. To import a Full backup and suspend other administrators in one operation, use **Import event and suspend other administrators** on the **Restore** tab.
 
 1. Review the current counts and choose whether to retain your current administrator.
 2. Download the required fresh safety backup. The download uses the selected backup compression and encryption options. Keep the file and any password privately.

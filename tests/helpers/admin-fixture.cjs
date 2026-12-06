@@ -103,5 +103,14 @@ window.__managementRpc=(name,args)=>{
 
 // Adapt legacy synthetic fixtures to the invitation-scoped event envelope.
 module.exports = {mock:mock+`
+const restoreOptionsRpc=client.rpc;
+client.rpc=async(name,args)=>{
+  if(name==='admin_backup_restore_options')return {data:{
+    destination_empty:true,
+    destination_unpublished:fixtures.event_settings[0]?.is_published===false,
+    same_installation:false
+  }};
+  return restoreOptionsRpc(name,args);
+};
 window.supabase.createClient=()=>new Proxy(client,{get(target,key){if(key==='functions')return {invoke:async(...args)=>{const result=await target.functions.invoke(...args);if(args[1]?.body?.action==='get_household_food'&&result?.data&&result.data.interest===undefined)result.data={...result.data,stage:'selection',interest:true};if(args[1]?.body?.action==='get_invitation_v2'&&result?.data&&!result.data.eventData)result.data={...result.data,eventData:(await target.rpc('get_public_event_v2')).data};return result;}};return target[key];}});
 `};

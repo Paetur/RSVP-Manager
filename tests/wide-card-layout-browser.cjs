@@ -207,9 +207,11 @@ async function checkSessionEditor(page, session, width) {
       assert.equal(await page.locator('#backupExportSections input[value="food"]').isChecked(), false, "resizing retains included sections");
       assert(await page.locator("#backupExportCompressed").isChecked(), "resizing retains file options");
       await selectDatabaseTab(page, "restore");
-      assert(await page.getByRole("button", { name: "Validate backup", exact: true }).isDisabled(), "no validation without a selected backup");
-      assert.equal(await page.getByRole("button", { name: "Restore backup", exact: true }).count(), 0, "restore remains hidden before validation");
-      assert.equal(await page.locator("#backupFile").inputValue(), "", "no backup file was selected");
+      const backupFile = page.getByLabel("Backup file", { exact: true });
+      assert(await backupFile.isVisible(), "Restore starts with the backup file picker");
+      assert.equal(await backupFile.inputValue(), "", "no backup file was selected");
+      assert.equal(await page.locator("#restoreBackupAction").isVisible(), false, "Restore actions are hidden before a backup is opened");
+      await checkBounds(page, "File-first Restore");
       assert.equal(await page.evaluate(() => fixtures.event_settings[0].is_published), false);
       assert.equal(await page.evaluate(() => window.__calls.some(({ name }) => /restore|backup|save_venue|save_event|save_session/.test(name))), false, "layout checks never write event or backup data");
       assert.deepEqual(errors, []);

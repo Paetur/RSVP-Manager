@@ -111,17 +111,15 @@ window.__backupRequests=JSON.parse(sessionStorage.getItem('syntheticBackupReques
                   mimeType: "application/gzip",
                   buffer: bytes,
                 });
-              const restoreAction = page.locator("#restoreBackupAction"),
-                destinations = page.locator("#backupRestoreDestination");
+              const restoreAction = page.locator("#restoreBackupAction");
               await page.locator("#restoreBackupAction:enabled").waitFor();
               assert.equal(await page.locator("#backupFileType").isVisible(), true);
               const fileTypeLabel = mode === "backup" ? "Full backup detected" : "Partial backup detected";
               assert.equal((await page.locator("#backupFileType").textContent()).trim(),
                 await page.evaluate((label) => window.RSVP_I18N.t(label), fileTypeLabel));
-              assert.equal(await destinations.locator("input:checked").inputValue(), "clean");
-              assert.equal(await destinations.locator('input[value="restart"]').isDisabled(), mode === "backup");
-              assert.equal(await destinations.locator('input[value="replace"]').isDisabled(), mode === "template");
-              assert.equal(await destinations.locator('input[value="wipe"]').isDisabled(), mode === "template");
+              const routeLabel = mode === "backup" ? "Restore to empty installation" : "Restore planning to empty installation";
+              const localizedRoute = await page.evaluate(label => window.RSVP_I18N.t(label), routeLabel);
+              assert.equal(await page.locator("#databaseRestorePanel").getByText(localizedRoute, { exact: true }).isVisible(), true);
               assert.equal(
                 await page.locator("#backupRestoreLogs").isVisible(),
                 mode === "backup",

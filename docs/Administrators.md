@@ -71,7 +71,7 @@ For one household, open **Main → Invites**, expand the household, select **RSV
 
 ## Photo review
 
-The Photo Sharing preview requires a separately provisioned authenticated photo service on a Local VM. This section applies to authorized organizers testing that preview. Open **Main → Photos** to review uploads. An organizer upload starts under **Admin** and the event’s photo category. Choose another category in **Upload photos** if needed. Use **Add category** and the category header controls to organize the review list. Storage connections and collection limits are in **Settings → Photo Sharing**.
+Install and enable the optional Photo Sharing service to accept photos from regular invitations. Open **Main → Photos** to review uploads. An organizer upload starts under **Admin** and the event’s photo category. Choose another category in **Upload photos** if needed. Use **Add category** and the category header controls to organize the review list. The pencil editor offers **Delete category** for empty, non-default categories. Storage connections and collection limits are in **Settings → Photo Sharing**. [Photo Sharing setup](PhotoSharing.md)
 
 Under **Settings → Photo Sharing → Storage**, use the pencil in **Default storage** to select **Local storage** or **Google Drive** and save. New guest uploads go only to that destination. Photos already uploaded stay in their current locations.
 

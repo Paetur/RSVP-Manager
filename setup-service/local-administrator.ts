@@ -11,6 +11,7 @@ type Query = (sql: string, parameters?: unknown[]) => Promise<any[]>;
 const localSteps = ["database", "administrator", "verification"];
 const eventData = ["households", "guests", "food_items", "food_claims", "other_items", "event_locations", "event_sessions", "message_templates", "invitation_send_queue", "invitation_deliveries", "guest_session_responses", "rsvp_submissions"]
   .map(table => "EXISTS(SELECT 1 FROM public." + table + ")").join(" OR ");
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // This mode only creates the first account on an installed, empty local schema.
 // Database installation, local Edge deployment and Auth settings remain operator steps.
@@ -196,16 +197,112 @@ UPDATE app_private.installation_state SET first_admin_id=${quote(user.id)}::uuid
       throw new SetupError("schema", "Required schema objects or RLS are missing. Setup has not been finalized.",502);
     const user=(await this.rows("SELECT a.user_id FROM public.admins a JOIN auth.users u ON u.id=a.user_id WHERE a.user_id=$1::uuid AND a.access_state='active' AND a.access_permissions=app_private.permission_preset('full') AND u.email_confirmed_at IS NOT NULL",[this.state.first_admin_id]))[0];
     if (!user) throw new SetupError("administrator", "The confirmed full administrator account could not be verified. Setup has not been finalized.",502);
-    for (const [slug,body,expected] of [["guest-gateway",{action:"get_invitation_v2",args:{p_code:"AAAAAAAA"}},200],["admin-invitations",{},401]] as const) {
-      let result: Response;
-      try { result=await this.fetcher(this.config.projectUrl+"/functions/v1/"+slug,{method:"POST",headers:{"Content-Type":"application/json",apikey:this.config.publicKey,Origin:new URL(this.config.siteUrl).origin},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(30000)}); }
-      catch { throw new SetupError("functions", "An Edge Function could not be reached. Complete local deployment and retry verification.",502); }
-      if(result.status!==expected)throw new SetupError("functions", "An Edge Function did not pass its protected runtime probe. Check origin/JWT settings and retry.",502);
-    }
+    await this.verifyFunctions(new URL(this.config.siteUrl).origin);
     await this.rows(`BEGIN;SELECT pg_advisory_xact_lock(19421,9201);
 ${block(`IF EXISTS(SELECT 1 FROM public.event_settings WHERE is_published) OR (SELECT count(*) FROM public.admins)<>1 OR (${eventData}) THEN RAISE EXCEPTION 'Installation changed'; END IF;`)}
 UPDATE app_private.installation_state SET initialized_at=now(),admin_email=NULL,progress=progress||'{"verification":true}',updated_at=now() WHERE id AND installation_id=${quote(this.installationId)}::uuid AND initialized_at IS NULL;COMMIT;`);
     await this.refresh();
+  }
+  async verifyFunctions(origin: string) {
+    for (const [slug,body,expected] of [["guest-gateway",{action:"get_invitation_v2",args:{p_code:"AAAAAAAA"}},200],["admin-invitations",{},401]] as const) {
+      let result: Response;
+      try { result=await this.fetcher(this.config.projectUrl+"/functions/v1/"+slug,{method:"POST",headers:{"Content-Type":"application/json",apikey:this.config.publicKey,Origin:origin},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(30000)}); }
+      catch { throw new SetupError("functions", "An Edge Function could not be reached. Complete local deployment and retry verification.",502); }
+      if(result.status!==expected)throw new SetupError("functions", "An Edge Function did not pass its protected runtime probe. Check origin/JWT settings and retry.",502);
+    }
+  }
+  async firstOrganizerAvailable() {
+    await this.refresh();
+    return !this.initialized && !this.state;
+  }
+  async firstOrganizerStatus() {
+    if (!(await this.firstOrganizerAvailable())) return { available: false };
+    const [account] = await this.rows("SELECT EXISTS(SELECT 1 FROM auth.users) AS present");
+    return { available: true, hasAccount: account.present === true };
+  }
+  async createFirstOrganizer(input: Record<string, unknown>, edgeOrigin: string) {
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const hasToken = "accessToken" in input;
+    const fields = hasToken ? ["name", "accessToken"] : ["name", "email", "password"];
+    if (Object.keys(input).some(key => !fields.includes(key)))
+      throw new SetupError("administrator", "The setup request is invalid.");
+    if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name))
+      throw new SetupError("administrator_name", "Enter an organizer name of up to 120 characters.");
+    let accessToken = hasToken ? input.accessToken : undefined;
+    if (hasToken && (typeof accessToken !== "string" || accessToken.length > 4096 ||
+        !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(accessToken)))
+      throw new SetupError("login", "Sign in again before creating the first organizer.", 401);
+    const credentials = hasToken ? null : firstAdministratorCredentials(input, null);
+    const closed = () => new SetupError("installed", "The first organizer has already been configured or setup is in progress.", 409);
+    if (!(await this.firstOrganizerAvailable())) throw closed();
+    await this.connect();
+    if (this.initialized || this.state) throw closed();
+    await this.verifyFunctions(edgeOrigin);
+    const login = this.client();
+    let temporarySession = false;
+    await this.rows("BEGIN");
+    try {
+      // All first-organizer paths use this lock. Keep Auth and the database
+      // under the same decision about whether the installation is still empty.
+      await this.rows("SELECT pg_advisory_xact_lock(19421,9201)");
+      if (!(await this.firstOrganizerAvailable())) throw closed();
+
+      if (credentials) {
+        const [accounts] = await this.rows(
+          `SELECT EXISTS(SELECT 1 FROM auth.users) AS present,
+                  EXISTS(SELECT 1 FROM auth.users WHERE lower(email)=$1) AS matches`,
+          [credentials.email],
+        );
+        if (accounts.present && !accounts.matches)
+          throw new SetupError("login", "Sign in with an existing Auth account to create the first organizer.", 401);
+        if (!accounts.present) {
+          const created = await this.client(true).auth.admin.createUser({ ...credentials, email_confirm: true });
+          if (created.error || !created.data.user)
+            throw new SetupError("administrator", "The organizer account could not be created. Check the email and password and retry.", 409);
+        }
+        const signed = await login.auth.signInWithPassword(credentials);
+        accessToken = signed.data.session?.access_token;
+        temporarySession = !!accessToken;
+        if (signed.error || !accessToken)
+          throw new SetupError("login", "Organizer sign-in failed. For an existing account, enter its current password.", 401);
+      }
+      const { data: { user }, error } = await login.auth.getUser(accessToken as string);
+      if (error || !user?.email || !user.email_confirmed_at || user.is_anonymous ||
+          (credentials && user.email.toLowerCase() !== credentials.email))
+        throw new SetupError("login", "Sign in with a confirmed organizer account.", 401);
+      // Auth has verified the token. Match its session against the same local
+      // database before assigning access, including when a session was revoked.
+      let sessionId: string;
+      try { sessionId = JSON.parse(Buffer.from((accessToken as string).split(".")[1], "base64url").toString()).session_id; }
+      catch { throw new SetupError("login", "Sign in again before creating the first organizer.", 401); }
+      if (!uuid.test(user.id) || typeof sessionId !== "string" || !uuid.test(sessionId))
+        throw new SetupError("login", "Sign in again before creating the first organizer.", 401);
+      const [verified] = await this.rows(
+        `SELECT u.id
+         FROM auth.users u JOIN auth.sessions s ON s.user_id=u.id
+         WHERE u.id=$1::uuid AND lower(u.email)=$2 AND u.email_confirmed_at IS NOT NULL
+          AND s.id=$3::uuid
+          AND (to_jsonb(s)->>'not_after' IS NULL OR (to_jsonb(s)->>'not_after')::timestamptz > statement_timestamp())
+          AND NOT EXISTS(SELECT 1 FROM app_private.admin_session_revocations r WHERE r.session_id=s.id)
+         FOR SHARE OF u,s`,
+        [user.id, user.email.toLowerCase(), sessionId],
+      );
+      if (!verified) throw new SetupError("login", "The organizer session has ended. Sign in again.", 401);
+      await this.rows("INSERT INTO public.admins(user_id,name) VALUES($1::uuid,$2)", [user.id, name]);
+      await this.rows(
+        `INSERT INTO app_private.installation_state
+         (id,installation_id,schema_version,release_version,installer_hash,site_url,progress,first_admin_id,initialized_at)
+         VALUES(true,$1::uuid,$2,$3,$4,$5,'{"local":true,"database":true,"administrator":true,"verification":true}',$6::uuid,now())`,
+        [this.installationId, this.assets.schema, this.assets.version, this.assets.digest, this.config.siteUrl, user.id],
+      );
+      await this.rows("COMMIT");
+      return { initialized: true };
+    } catch (error) {
+      await this.rows("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      if (temporarySession) await login.auth.signOut({ scope: "local" }).catch(() => {});
+    }
   }
   forget() {
     this.config.databaseUrl="";this.config.serviceKey="";
