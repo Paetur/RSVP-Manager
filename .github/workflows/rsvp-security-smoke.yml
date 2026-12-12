@@ -98,7 +98,9 @@ jobs:
           node tests/household-visits-db.cjs
       - name: Test Photo Sharing authorization, storage and provisioning
         run: |
-          node --test deployment/photo-sharing/local-photo-storage/server.test.cjs deployment/photo-sharing/local-photo-storage/google-drive.test.cjs deployment/photo-sharing/photo-sharing-preview/state.test.cjs deployment/photo-sharing/install.test.cjs
+          node tests/photo-edge-db.cjs
+          node --test tests/photo-drive-edge.mjs tests/photo-sharing-edge.mjs
+          node tests/photo-sharing-edge.cjs
   guest-feedback-concurrency:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -216,12 +218,14 @@ jobs:
         run: node tests/guest-feedback-browser.cjs && node tests/guest-rsvp-food-browser.cjs
       - name: Test the published guest journey with a disposable database
         run: node --experimental-strip-types tests/published-guest-journey-browser.cjs
+      - name: Test the organizer's guest response display setting
+        run: node tests/response-display-settings-browser.cjs
       - name: Test inline restore, delivery navigation and guest interface
         run: node tests/inline-restore-browser.cjs && node tests/admin-design-flow-browser.cjs && node tests/guest-interface-browser.cjs
       - name: Test compact admin layout with mocked data
         run: node tests/admin-layout.cjs
-      - name: Test organizer previews and invitation Photo Sharing
-        run: node --test deployment/photo-sharing/local-photo-storage/preview-browser.test.cjs
+      - name: Test Photo Sharing in the browser
+        run: node tests/photo-sharing-edge-browser.cjs
       - name: Upload light and dark browser previews
         if: always()
         uses: actions/upload-artifact@v4

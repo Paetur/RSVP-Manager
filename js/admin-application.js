@@ -1,6 +1,12 @@
 // Application status is a projection. Publication writes remain in admin.js.
 (function () {
   "use strict";
+  const installTypes = {
+    "local-vm": "Local VM",
+    cloud: "Cloud hosting",
+    "github-pages": "GitHub Pages",
+    static: "Static hosting",
+  };
   function sync({ R, T, settings, canEdit, busy = false }) {
     const published = !!settings?.is_published,
       badge = R.byId("publicationBadge"), summary = R.byId("publicationSummary"),
@@ -11,7 +17,7 @@
     summary.replaceChildren();
     for (const [label, value] of [
       ["Guest access", published ? "Invited guests" : "Private preview only"],
-      ["Website", "Online"],
+      ["Install type", installTypes[R.installType()] || "Unknown"],
       ["Invitation delivery", published ? "Available" : "Available after publication"],
     ]) {
       const row = R.dom("div"); row.append(R.dom("dt", {}, T(label)), R.dom("dd", {}, T(value))); summary.append(row);

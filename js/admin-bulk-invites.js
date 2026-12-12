@@ -9,7 +9,7 @@
 
   function create({ R, T, getStore, getActor, can, managementRpc, reload,
     primaryContact, primaryGuest, invitationDraft, saveReady, getVisibleHouseholdIds,
-    readManualSend, applyManualSend, onManualSendChange,
+    readManualSend, applyManualSend, onManualSendChange, onQueueChange = () => {},
     onSelectionChange = () => {} }) {
     const $ = R.byId;
     const host = () => $("bulkInvitesHost");
@@ -72,6 +72,7 @@
       if (panel) panel.hidden = true;
       content()?.replaceChildren();
       renderStatus();
+      onQueueChange(sendQueueCounts());
     }
 
     function sync() {
@@ -364,8 +365,14 @@
       fallback?.focus({ preventScroll: true });
     }
 
+    function sendQueueCounts() {
+      const failed = [...sends.values()].filter(job => job.state === "retry").length;
+      return { pending: sends.size - failed, failed };
+    }
+
     function updateSending(ids, recorded = false) {
       render();
+      onQueueChange(sendQueueCounts());
       onManualSendChange(ids, { recorded });
     }
 
@@ -490,8 +497,7 @@
         queue.append(summary, retry);
         status.append(queue);
       }
-      const jobs = [...sends.values()], retryCount = jobs.filter(job => job.state === "retry").length;
-      const pendingCount = jobs.length - retryCount;
+      const { pending: pendingCount, failed: retryCount } = sendQueueCounts();
       const summary = queue.firstElementChild, retry = queue.lastElementChild;
       const queueMessage = [
         pendingCount && T("{count} recording", { count: pendingCount }),
@@ -500,9 +506,9 @@
       if (summary.textContent !== queueMessage) summary.textContent = queueMessage;
       retry.hidden = !retryCount;
       retry.disabled = !canSend();
-      queue.hidden = !jobs.length;
+      queue.hidden = !pendingCount && !retryCount;
       const explanation = !message || publicationRequired ? hint : "";
-      status.hidden = !(message || explanation || jobs.length);
+      status.hidden = !(message || explanation || pendingCount || retryCount);
       guidance.hidden = !explanation;
       if (guidance.textContent !== explanation) guidance.textContent = explanation;
       if (feedback.textContent === message && feedback.dataset.state === state) return !status.hidden;

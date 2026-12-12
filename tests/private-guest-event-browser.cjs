@@ -15,6 +15,7 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
       viewport: { width: 390, height: 950 },
     });
     const errors = [];
+    const photoRequests = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript(() =>
       localStorage.setItem("rsvp-interface-language", "en"),
@@ -22,6 +23,20 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     await page.route("**maps.google.com/**", (r) =>
       r.fulfill({ contentType: "text/html", body: "<p>Map fixture</p>" }),
     );
+    await page.route("https://synthetic.invalid/functions/v1/photo-sharing", async (route) => {
+      const headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "apikey, content-type",
+      };
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      photoRequests.push(route.request().postDataJSON());
+      return route.fulfill({ headers, json: {
+        settings: { mode: "supabase", uploadsOpen: true, maxPerHousehold: 3 },
+        remaining: 3,
+        photos: [],
+      } });
+    });
     await page.route("**/supabase.min.js", (r) =>
       r.fulfill({
         contentType: "text/javascript",
@@ -31,13 +46,20 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
           extra +
           "\n" +
           stageExtra +
-          "\nwindow.__guestCalls=[];const tracked=client.rpc;client.rpc=async(name,args)=>{window.__guestCalls.push(name);return tracked(name,args);};const invoke=client.functions.invoke;client.functions.invoke=async(name,request)=>request.body.args?.p_code==='AAAAAAAA'?{data:null}:invoke(name,request);",
+          "\nwindow.__guestCalls=[];const tracked=client.rpc;client.rpc=async(name,args)=>{window.__guestCalls.push(name);return tracked(name,args);};const invoke=client.functions.invoke;client.functions.invoke=async(name,request)=>request.body.args?.p_code==='AAAAAAAA'?{data:null}:invoke(name,request);" +
+          `
+          const fixtureFetch = window.fetch;
+          window.fetch = (url, options) => String(url) === "https://synthetic.invalid/functions/v1/photo-sharing"
+            ? localeFetch(url, options)
+            : fixtureFetch(url, options);
+          `,
       }),
     );
     const base = "http://127.0.0.1:" + server.address().port;
     const brand = page.locator("#guestBrand");
     await page.goto(base + "/");
     await page.locator("#codeCard:not(.hidden)").waitFor();
+    assert.deepEqual(photoRequests, []);
     assert.equal(await brand.getAttribute("href"), "./");
     assert.equal(await page.locator(".guest-mini-map").count(), 0);
     assert.equal(
@@ -48,10 +70,13 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     );
     await page.goto(base + "/?AAAAAAAA");
     await page.locator("#guestStatus.warning").waitFor();
+    assert.deepEqual(photoRequests, []);
     assert.equal(await brand.getAttribute("href"), "./");
     assert.equal(await page.locator(".rsvp-session").count(), 0);
     await page.goto(base + "/?ABCDEFGH");
     await page.locator(".guest-mini-map").waitFor();
+    await page.locator("#guestPhotoSharing").getByRole("button", { name: "Choose photos" }).waitFor();
+    assert.deepEqual(photoRequests, [{ action: "state", code: "ABCDEFGH" }]);
     assert.equal(await brand.getAttribute("href"), null);
     const attending = page.locator("#rsvpRows input[value=attending]").first();
     await attending.check();
@@ -85,7 +110,7 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS private guest UI: no-code landing, invalid code, invitation envelope, upper-right mini map, exact caption without arrow, no-referrer and phone bounds.",
+      "PASS private guest UI: no-code landing, invalid code, verified Photo Sharing, invitation envelope, mini map, no-referrer and phone bounds.",
     );
   } finally {
     await browser.close();

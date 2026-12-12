@@ -14,6 +14,8 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+Version 0.14.0 integrates Photo Sharing with Supabase and stores **Response display** in event settings. Before updating from 0.13.0, back up the project and prepare a reviewed update for the Photo Sharing tables and access routines, private Storage bucket, invitation and response-display routines, and translation mappings. Deploy the release-matching `photo-sharing` Edge Function if you enable Photo Sharing. Preserve the files and review records of any standalone photo service before retiring it. Set up a private disk endpoint only if the installation uses Direct Disk. [Photo Sharing setup](docs/PhotoSharing.md#enable-photo-sharing) · [Direct Disk setup](docs/PhotoSharing.md#direct-disk-setup) · [Release notes](docs/ReleaseNotes.md#0140)
+
 Version 0.13.0 recommends a Restore action based on the file and destination and fixes **Website URL** saves for Settings editors. When updating from 0.12.0, apply a reviewed backend update for restore eligibility and the translation registry before installing the matching website. The format 3 backup manifest continues to cover the same 44 tables. [Release notes](docs/ReleaseNotes.md#0130)
 
 Version 0.12.0 adds a site-wide setting for the Database Connection tab. When updating from 0.11.0, apply a reviewed backend update for experimental settings, the administrator settings projection and the translation registry with the matching website files. The format 3 backup manifest matches 0.11.0. [Release notes](docs/ReleaseNotes.md#0120)
@@ -41,7 +43,7 @@ The site origin has no path or trailing slash, such as `https://events.example.o
 
 On installations with the companion, use **Settings → Interface → HTTP/SSL** after setup to manage certificates and listeners. The redirect option is available when both HTTP and HTTPS are enabled. For a local VM, use an explicitly configured local origin and backend and keep its service configuration separate. Public release defaults deliberately contain no deployment address or backend key.
 
-For invitation photo collection and approved albums, you can add the [optional Photo Sharing service](docs/PhotoSharing.md) to an HTTPS installation with same-origin proxy access.
+For invitation photo collection and approved albums, enable [Photo Sharing through your existing Supabase project](docs/PhotoSharing.md).
 
 ## Local or Cloud
 

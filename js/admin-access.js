@@ -65,22 +65,17 @@
       "venues",
       ...(features.food_enabled === false ? [] : ["food"]),
     ].every((section) => can(section));
-  const canViewPhotos = () => Boolean(window.RSVP_PHOTO_SHARING) && can("settings");
   const settingsAllowed = (name) =>
     name === "checklist" ||
     (name === "placeholders" && (can("settings") || can("languages") || can("invites"))) ||
-    (name === "interface" && can("settings")) ||
-    (name === "photo-sharing" && canViewPhotos()) ||
     (name === "administrators" && can("administrators")) ||
     (name === "languages" && can("languages")) ||
-    (["application", "templates"].includes(name) && can("settings")) ||
+    (["application", "interface", "photo-options", "photo-sharing", "templates"].includes(name) && can("settings")) ||
     (name === "backups" && (can("exportBackup") || can("restoreBackup"))) ||
     (name === "logs" && can("full"));
+  const mainSections = { language: "languages", events: "settings", photos: "settings" };
   const tabAllowed = (name) =>
-    name === "settings" ||
-    (name === "language" && can("languages")) ||
-    (name === "events" && can("settings")) ||
-    (name === "photos" ? canViewPhotos() : can(name));
+    name === "settings" || can(mainSections[name] || name);
   async function refresh(current = () => true) {
     const next = await rpc("admin_get_access");
     if (!current()) return null;
@@ -94,15 +89,15 @@
   }
   function apply() {
     if (!access) return;
-    for (const tab of document.querySelectorAll("[data-tab]"))
-      setHidden(tab, !tabAllowed(tab.dataset.tab));
+    for (const tab of document.querySelectorAll('button[role="tab"][data-tab]'))
+      tab.disabled = !tabAllowed(tab.dataset.tab);
     setHidden(R.byId("contentLanguagesToggle"), !can("languages"));
     setHidden(R.byId("guestPreviewButton"), !canPreviewGuest());
     for (const tab of document.querySelectorAll("[data-settings-tab]"))
-      setHidden(tab, !settingsAllowed(tab.dataset.settingsTab));
+      tab.disabled = !settingsAllowed(tab.dataset.settingsTab);
     for (const panel of document.querySelectorAll("[data-panel]")) {
       const name = panel.dataset.panel,
-        section = { language: "languages", events: "settings", photos: "settings" }[name] || name;
+        section = mainSections[name] || name;
       setHidden(panel, !tabAllowed(name));
       panel.dataset.permissionEdit = String(
         name === "settings" || can(section, "edit"),
@@ -118,18 +113,20 @@
           save.disabled = true;
     }
     for (const panel of document.querySelectorAll("[data-settings-panel]")) {
-      const name = panel.dataset.settingsPanel,
-        section = {
-          checklist: "personal",
-          application: "settings",
-          templates: "settings",
-          administrators: "administrators",
-          languages: "languages",
-          interface: "settings",
-          "photo-sharing": "settings",
-          backups: "restoreBackup",
-          logs: "full",
-        }[name];
+      const name = panel.dataset.settingsPanel;
+      setHidden(panel, !settingsAllowed(name));
+      const section = {
+        checklist: "personal",
+        application: "settings",
+        templates: "settings",
+        administrators: "administrators",
+        languages: "languages",
+        interface: "settings",
+        "photo-options": "settings",
+        "photo-sharing": "settings",
+        backups: "restoreBackup",
+        logs: "full",
+      }[name];
       panel.dataset.permissionEdit = String(
         section === "personal" || can(section, "edit"),
       );
@@ -142,14 +139,11 @@
     setHidden(R.byId("authUsersLink"), !can("full"));
     setHidden(R.byId("exportBackup"), !can("exportBackup"));
     setHidden(R.byId("backupFile")?.closest(".backup-restore-panel"), !can("restoreBackup"));
-    for (const node of document.querySelectorAll("[data-requires-section]"))
-      setHidden(
-        node,
-        !can(
-          node.dataset.requiresSection,
-          node.dataset.requiresLevel || "view",
-        ),
-      );
+    for (const node of document.querySelectorAll("[data-requires-section]")) {
+      const unavailable = !can(node.dataset.requiresSection, node.dataset.requiresLevel || "view");
+      if (node.matches('button[role="tab"]')) node.disabled = unavailable;
+      else setHidden(node, unavailable);
+    }
     for (const node of document.querySelectorAll("[data-requires-power]"))
       setHidden(node, !can(node.dataset.requiresPower));
     setHidden(R.byId("launchChecklist")?.closest(".panel"), !can("full"));

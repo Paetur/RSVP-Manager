@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.14.0
+
+- Expand confirmed RSVP and Food answers independently under **Your responses**, above Photo Sharing. Organizers can change the event-wide **Collapse completed responses** setting under **Settings → Invitations → Response display**. [Guest guide](Guests.md#your-responses)
+- Enable guest uploads and an approved album on regular invitations through the existing Supabase project. **Settings → Photos** controls uploads and album visibility separately before and after the household submits its first RSVP. Both stages share one upload limit per household. Use **Preview guest access** to review those choices. [Guest photo settings](PhotoSharing.md#guest-access)
+- In **Settings → Storage**, enable private Supabase Storage, Google Drive or a configured Direct Disk provider. Choose the default upload destination and whether to keep, copy or move originals. Provider tabs show photo bucket usage, available disk space where configured, and used and available Google storage for the connected account. [Storage settings](PhotoSharing.md#choose-storage)
+- Review photos in grid or list view. Search, group by household or status, and select several at once. Sort by capture time or save a manual order. Edit attribution and capture time and leave an organizer-only comment. The enlarged guest album view shows household, guest and date taken. [Photo Review guide](PhotoSharing.md#review-photos)
+- Organizer uploads start when you choose files, with progress and retry for each item. RSVP builds private thumbnails on upload and queues missing ones automatically. Approval and visibility changes run in the background. The admin header shows queued work from Photos and Invites, and mobile admin views have Refresh. [Upload guide](PhotoSharing.md#upload-photos)
+- Scan the selected Drive folder and sync recoverable uploads. Move originals between enabled providers or remove a redundant storage copy after verifying another original. Moves keep the thumbnail and verify the destination before removing the source. Deleting a photo sends any Drive copy to Google Drive Trash, permanently removes files from Direct Disk and Supabase Storage, and deletes its review record. [Move or delete photos](PhotoSharing.md#move-or-delete-photos)
+- Restore validation shows the rehearsal result and highlights row-count differences, with decreases first. Open **All table counts** for matching rows and tables marked **Preserved**. [Backup guide](Backups.md#full-and-partial-modes)
+- Database Connection retains the first setup profile as **Default** and offers shared settings for localhost and HTTP on a private LAN in supported local deployments. [Database connection guide](Backups.md#check-the-database-connection)
+- Application settings report the installation type. Unavailable tabs are shown disabled where applicable. Publishing places the acknowledgement before **Publish event** and asks for confirmation in a desktop dialog or a mobile bottom sheet.
+
+For an existing installation, back up the project and apply a reviewed backend update before switching the website. Deploy the matching `photo-sharing` Edge Function to enable Photo Sharing, including for sites hosted on GitHub Pages. Preserve existing photo files and records before retiring a standalone photo service. [Upgrade instructions](../INSTALL.md#existing-installations) · [Photo Sharing setup](PhotoSharing.md#enable-photo-sharing)
+
 ## 0.13.0
 
 - Open a backup file first under **Settings → Database → Restore**. RSVP checks the destination and recommends an action. Full imports that suspend other administrators explain that choice before you confirm. [Backup guide](Backups.md#full-and-partial-modes)

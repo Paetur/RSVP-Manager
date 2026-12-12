@@ -94,7 +94,7 @@ async function createGuestJourneyFixture(origin) {
   try {
     const households = [];
     for (const [householdName, firstName] of [
-      ["Morgan", "Alex"], ["Riley", "Sam"], ["Quinn", "Robin"], ["Taylor", "Avery"],
+      ["Morgan", "Alex"], ["Riley", "Sam"], ["Quinn", "Robin"], ["Taylor", "Avery"], ["Jordan", "Drew"],
     ]) {
       const id = await get(
         "INSERT INTO public.households(household_name,planning_group_id,language,food) VALUES($1,'general','en',true) RETURNING id v",
@@ -169,6 +169,12 @@ async function createGuestJourneyFixture(origin) {
       sessions,
       item,
       setPublished,
+      setCollapsedResponses: async (enabled, expected) => assert.equal(
+        await organizer("SELECT public.admin_save_response_display($1,$2) v", [enabled, expected]), enabled,
+      ),
+      saveFoodInterest: (person, interest) => asRole("service_role",
+        "SELECT public.set_household_food_interest($1,$2) v", [person.code, interest],
+      ),
       correct: (person, status) => organizer(
         "SELECT public.admin_correct_rsvp($1,$2,$3,'Synthetic correction') v",
         [person.guest, sessions[0], status],

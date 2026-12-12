@@ -94,6 +94,7 @@
     $("guestPreviewButton").classList.toggle("hidden", !ready);
   }
   function resetEventLoad() {
+    adminActivity?.clear();
     eventLoadVersion++;
     eventLoading = false;
     clearEventLoading();
@@ -154,6 +155,7 @@
           "languages",
           "interface",
           "templates",
+          "photo-options",
           "photo-sharing",
           "placeholders",
           "backups",
@@ -177,15 +179,14 @@
     });
     if (name === "logs") loadLogs(true);
     if (name === "placeholders") window.RSVP_ADMIN_PLACEHOLDERS.render({ R, T });
-    if (name === "photo-sharing") {
+    if (["photo-options", "photo-sharing"].includes(name)) {
       window.RSVP_PHOTO_SHARING?.refresh?.();
-      photoSharingView?.render({ settings: true });
+      photoSharingView?.render({ settings: name === "photo-sharing", guestOptions: name === "photo-options" });
     }
-    if (name === "interface") renderGuestResponseDisplay();
   }
   function tabFromLocation() {
     const fragment = location.hash.slice(1);
-    if (["photo-storage-setup", "photo-drive"].includes(fragment) && window.RSVP_PHOTO_SHARING?.installed) {
+    if (["photo-storage-setup", "photo-drive"].includes(fragment)) {
       activeSettingsTab = "photo-sharing";
       return "settings";
     }
@@ -488,6 +489,8 @@
       if (!await reload()) return false;
       if (activeTab === "settings" && activeSettingsTab === "logs")
         await loadLogs(true);
+      if (activeTab === "photos" || (activeTab === "settings" && ["photo-options", "photo-sharing"].includes(activeSettingsTab)))
+        await window.RSVP_PHOTO_SHARING?.refresh();
       if (currentActor(actor)) show(T("interface.messages.event_data_refreshed"), "success");
       return true;
     } finally {
@@ -526,15 +529,17 @@
     $("adminEventTitle").textContent =
       store.settings?.event_name || T("interface.messages.event_dashboard");
     statisticsView.render();
+    adminActivity?.render();
     shortcutsView.render();
     const deployed = window.RSVP_CONFIG || {};
+    const currentConfig = R.config();
     let websiteConfigured = false;
     try {
       websiteConfigured = Boolean(
         deployed.supabaseUrl &&
           deployed.supabaseKey &&
-          R.normalizeUrl(deployed.supabaseUrl) ===
-            R.normalizeUrl(R.config().supabaseUrl) &&
+          R.normalizeUrl(deployed.supabaseUrl, deployed) ===
+            R.normalizeUrl(currentConfig.supabaseUrl, currentConfig) &&
           R.validateKey(deployed.supabaseKey),
       );
     } catch (_) {
@@ -594,6 +599,7 @@
     A.apply();
     photoSharingView?.render({
       settings: activeTab === "settings" && activeSettingsTab === "photo-sharing",
+      guestOptions: activeTab === "settings" && activeSettingsTab === "photo-options",
       review: activeTab === "photos",
     });
     localEditors.refresh(true);
@@ -617,6 +623,7 @@
     const drawings = {
       save: ["M5 12l4 4L19 6"],
       download: ["M12 3v12", "m7 10 5 5 5-5", "M4 17v4h16v-4"],
+      upload: ["M12 15V3", "m7 8 5-5 5 5", "M4 17v4h16v-4"],
       language: [
         "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0",
         "M3 12h18",
@@ -625,6 +632,8 @@
       ],
       move: ["M4 7h15", "m15 3 4 4-4 4", "M20 17H5", "m9 13-4 4 4 4"],
       search: ["M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0", "m16 16 6 6"],
+      grid: ["M3 3h7v7H3z", "M14 3h7v7h-7z", "M3 14h7v7H3z", "M14 14h7v7h-7z"],
+      list: ["M4 6h2m4 0h10", "M4 12h2m4 0h10", "M4 18h2m4 0h10"],
       edit: ["m16 5 3 3", "M4 20l4-1 12-12a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"],
       delete: [
         "M3 6h18",
@@ -2651,12 +2660,21 @@
     isSecure: () => window.isSecureContext && Boolean(shortcutApiBase()),
     confirm: (message, trigger) => window.RSVP_INLINE.confirm(message, { trigger }),
   });
+  const adminActivity = window.RSVP_ADMIN_ACTIVITY?.create({
+    R, T, host: $("adminActivity"),
+    navigate(source) {
+      if (!currentActor(user) || !A.tabAllowed(source)) return;
+      tab(source);
+      qs('.admin-main-tabs [data-tab="' + source + '"]')?.focus({ preventScroll: true });
+    },
+  });
   const bulkInvitesView = window.RSVP_ADMIN_BULK_INVITES.create({
     R, T, getStore: () => store, getActor: () => signingOut ? null : user?.id || null, can, managementRpc,
     saveReady: saveReadyDelivery,
     reload: () => reload({ showFeedback: false }),
     readManualSend, applyManualSend,
     onManualSendChange: (ids, options) => invitesView.refreshSentRows(ids, options),
+    onQueueChange: counts => adminActivity?.update("invites", counts),
     primaryContact: householdPrimaryContact, primaryGuest: householdPrimaryGuest, invitationDraft,
     getVisibleHouseholdIds: () => invitesView.getVisibleHouseholdIds(),
     onSelectionChange: () => invitesView.render(),
@@ -2688,12 +2706,13 @@
     cancelled: form => localEditors.cancel(form),
   });
   const photoSharingView = window.RSVP_PHOTO_SHARING && window.RSVP_ADMIN_PHOTO_SHARING?.create({
-    R, T, can, iconAction, actionGlyph, photoSharing: window.RSVP_PHOTO_SHARING,
-    getEventName: () => store.settings?.event_name,
-    getEventTimezone: () => store.settings?.timezone,
+    R, T, can, iconAction, photoSharing: window.RSVP_PHOTO_SHARING,
     settingsHost: $("photoSharingSettings"),
+    guestOptionsHost: $("photoGuestSettings"),
     reviewHost: $("photoReviewHost"),
-    guestPreviewHref: window.RSVP_PHOTO_SHARING.installed ? R.guestPreviewURL("sample") : "../?EFGHJKLM",
+    getActor: () => currentActor(user) ? user.id : null,
+    onQueueChange: counts => adminActivity?.update("photos", counts),
+    getHouseholdName: id => can("households") && R.householdName(store.households.find(household => household.id === id)),
   });
   const databaseView = window.RSVP_ADMIN_DATABASE.create({
     R, T, getStore: () => store, getActor: () => user?.id || null,
@@ -4411,7 +4430,7 @@
     const cfg = R.config();
     // Never retry an email send automatically: a timed-out request may have sent it.
     const response = await fetch(
-      R.normalizeUrl(cfg.supabaseUrl) + "/functions/v1/admin-invitations",
+      R.normalizeUrl(cfg.supabaseUrl, cfg) + "/functions/v1/admin-invitations",
       {
         method: "POST",
         headers: {
@@ -4715,55 +4734,44 @@
   function renderFeatures() {
     featuresView.render();
   }
-  function renderGuestResponseDisplay() {
-    const host = $("guestResponseDisplayHost"), preview = window.RSVP_PHOTO_SHARING;
-    host.classList.toggle("hidden", !preview || !can("settings"));
-    if (host.classList.contains("hidden")) return;
-    $("guestResponseDisplayPreviewHelp")?.classList.toggle("hidden", window.RSVP_LOCAL_PHOTO_INSTALLATION?.invitationUploads === true);
+  function renderGuestResponseDisplay(reset = false) {
     const form = $("guestResponseDisplayForm"), input = $("collapseCompletedResponses");
-    if (form.getAttribute("aria-busy") === "true") return;
-    const editable = can("settings", "edit");
-    input.disabled = !editable;
-    if (editable && form.localEditor?.box.classList.contains("local-editor-open")) return;
-    const status = $("guestResponseDisplayStatus");
-    if (!form.cleanSaveUpdate) {
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (!can("settings", "edit") || form.getAttribute("aria-busy") === "true") return;
-        const patch = { collapseCompletedResponses: input.checked };
-        form.setAttribute("aria-busy", "true");
+    const editable = can("settings", "edit"), owner = editable ? user?.id : null;
+    const changedOwner = owner !== form.responseDisplayOwner;
+    if (!form.saveActions) {
+      saveForm(form, T("Save"), async () => {
+        const actor = user;
+        if (!currentActor(actor) || !can("settings", "edit")) return false;
+        const requested = input.checked;
         input.disabled = true;
-        form.cleanSaveUpdate();
-        let result;
         try {
-          result = preview.installed ? await preview.saveRealSettings(patch) : preview.saveSettings(patch);
+          const saved = await managementRpc("admin_save_response_display", {
+            p_collapse_completed_responses: requested,
+            p_expected_collapse_completed_responses: input.dataset.cleanOriginal === "true",
+          });
+          if (!currentActor(actor) || !can("settings", "edit")) return false;
+          if (saved !== requested) throw Error(T("interface.messages.error_status"));
+          store.settings.guest_interface_modes = {
+            ...store.settings.guest_interface_modes,
+            collapse_completed_responses: saved,
+          };
+          cleanSave(form);
+          window.RSVP_I18N.markClean(form);
         } finally {
-          form.removeAttribute("aria-busy");
           input.disabled = !can("settings", "edit");
-          form.cleanSaveUpdate();
         }
-        if (!result.ok) {
-          R.showStatus(status, T("interface.messages.personal_preference_failed"), "error");
-          return;
-        }
-        cleanSave(form);
-        window.RSVP_I18N.markClean(form);
-        R.showStatus(status, "");
-        localEditors.saved(form);
       });
-      form.querySelector("[data-discard]").addEventListener("click", () => {
-        restoreDraft(form);
-        R.showStatus(status, "");
-      });
-      input.addEventListener("input", () => R.showStatus(status, ""));
-      preview.subscribe(change => {
-        if (change?.settingsChanged) renderGuestResponseDisplay();
-      });
+      form.querySelector("[data-discard]").addEventListener("click", () => renderGuestResponseDisplay(true));
     }
-    input.checked = preview.getSettings().collapseCompletedResponses !== false;
-    cleanSave(form);
-    if (!editable) form.querySelector("button[type=submit]").disabled = true;
-    localEditors.refresh(true);
+    if (form.getAttribute("aria-busy") === "true" && !changedOwner) return;
+    form.responseDisplayOwner = owner;
+    input.disabled = !editable;
+    const saved = store.settings?.guest_interface_modes?.collapse_completed_responses !== false;
+    const dirty = String(input.checked) !== input.dataset.cleanOriginal;
+    if (reset || changedOwner || !dirty || input.checked === saved) {
+      input.checked = saved;
+      cleanSave(form);
+    }
   }
   function renderGuestAppearance() {
     const host = $("guestAppearanceHost");
@@ -5599,6 +5607,7 @@
     }
     await window.RSVP_ADMIN_PREFERENCES.load(actor);
     if (!currentActor(actor)) return;
+    R.rememberDefaultConnection(R.activeConnection());
     $("acceptInvitationPanel").classList.add("hidden");
     pendingAdminInvitation = null;
     $("loginPanel").classList.add("hidden");
@@ -5796,17 +5805,19 @@
     });
     document
       .querySelectorAll("[data-tab]")
-      .forEach((b) => b.addEventListener("click", () => tab(b.dataset.tab)));
+      .forEach((b) => b.addEventListener("click", () => {
+        if (!b.disabled) tab(b.dataset.tab);
+      }));
     document
       .querySelectorAll("[data-settings-tab]")
-      .forEach((b) =>
-        b.addEventListener("click", () => settingsTab(b.dataset.settingsTab)),
-      );
+      .forEach((b) => b.addEventListener("click", () => {
+        if (!b.disabled) settingsTab(b.dataset.settingsTab);
+      }));
     for (const [navId, section] of [["settingsLanguageTabs", "languages"], ["settingsInterfaceTabs", "checklist"]]) {
       const tabs = [...$(navId).querySelectorAll('[role="tab"]')];
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
-          if (!A.settingsAllowed(section)) return;
+          if (tab.disabled || !A.settingsAllowed(section)) return;
           // Keep open forms and drafts mounted when switching panels.
           for (const item of tabs) {
             const active = item === tab;
@@ -6130,7 +6141,7 @@
       }
       e.target.cleanSaveUpdate?.();
     });
-    $("publishEventButton").addEventListener("click", async () => {
+    $("publishEventButton").addEventListener("click", async (event) => {
       if (publicationBusy || !can("settings", "edit") || store.settings?.is_published) return;
       if (!$("publishAck").checked) {
         show(
@@ -6159,7 +6170,7 @@
       if (
         !await window.RSVP_INLINE.confirm(T(
             "food.messages.publish_this_event_now_invite_code_holders_may_access_guest_rsvp_",
-          ), { action: "Publish event" })
+          ), { action: "Publish event", trigger: event.currentTarget })
       )
         return;
       if (publicationBusy || !can("settings", "edit") || !$("publishAck").checked || store.settings?.is_published || !ready()) return;
@@ -6176,12 +6187,12 @@
       } catch (error) { show(R.safeError(error), "error"); }
       finally { publicationBusy = false; syncApplicationPublication(); }
     });
-    $("unpublishEventButton").addEventListener("click", async () => {
+    $("unpublishEventButton").addEventListener("click", async (event) => {
       if (publicationBusy || !can("settings", "edit") || !store.settings?.is_published) return;
       if (
         !await window.RSVP_INLINE.confirm(T(
             "interface.messages.unpublish_this_event_guest_access_to_published_event_details_will",
-          ), { action: "Unpublish event" })
+          ), { action: "Unpublish event", trigger: event.currentTarget })
       )
         return;
       if (publicationBusy || !can("settings", "edit")) return;

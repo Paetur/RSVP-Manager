@@ -19,10 +19,23 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
         'supabase/install.sql': 'BEGIN; COMMIT;', 'supabase/install-manifest.json': '{}',
         'supabase/studio/manifest.json': '{}', 'supabase/studio/guest-gateway.ts': 'guest source',
         'supabase/studio/admin-invitations.ts': 'admin source',
+        'supabase/studio/photo-sharing.ts': 'photo source',
         'docs/StudioSetup.html': 'cloud guide', 'docs/StudioSetup.js': 'guide copy controls',
         'docs/LocalSetup.html': 'local guide', 'docs/StudioSetup.md': 'plain guide',
         'js/core.js': 'core', 'js/backend-deployment.js': 'recovery UI', 'css/app.css': 'styles', 'locales/en/interface.json': '{}',
     }
+    for screenshot in (
+        'ipad-database-connection.png',
+        'ipad-photo-direct-disk.png',
+        'ipad-photo-google-drive.png',
+        'ipad-photo-guest-access.png',
+        'ipad-photo-review.png',
+        'ipad-photo-storage.png',
+        'ipad-photo-supabase.png',
+        'ipad-restore-rehearsal.png',
+        'phone-guest-responses-photos.png',
+    ):
+        public[f'docs/images/{screenshot}'] = 'approved synthetic guide image'
     for name, text in public.items():
         put(source, name, text)
     pilot_scripts = ['js/shortcut-device-runner.js', 'js/shortcuts-test-installer.js', 'js/shortcuts-test-page.js']
@@ -32,6 +45,7 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
         put(source, name, 'unconfigured default')
     put(source, 'VERSION', '0.9.0-alpha.2\n')
     put(source, 'internal/private.md', 'must not be served')
+    put(source, 'docs/images/raw-photo.png', 'must not be served')
     put(source, 'supabase/upgrades/legacy.sql', 'retired downloadable SQL')
     put(source, 'supabase/functions/.env.local', 'must not be served')
     put(source, 'supabase/functions/guest-gateway/index.ts', 'modular server source')
@@ -56,6 +70,7 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
     assert (target / 'js/config.production.js').read_text() == 'preserve runtime production defaults'
     assert json.loads((target / 'version.json').read_text())['version'] == '0.9.0-alpha.2'
     assert not (target / 'internal').exists()
+    assert not (target / 'docs/images/raw-photo.png').exists()
     assert not (target / 'supabase/functions').exists()
     assert not (target / 'supabase/upgrades/legacy.sql').exists()
     for name in retired_files:

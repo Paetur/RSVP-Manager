@@ -222,41 +222,27 @@ client.functions.invoke=async(name,request)=>{
       await stage.locator("input[value=interest]").isDisabled(),
       true,
     );
+    const foodTab = page.locator("[data-tab=food]");
     await stage.locator("button[type=submit]").click();
     await page.waitForFunction(
-      () =>
-        window.__stageWrites === 2 &&
-        document
-          .querySelector("[data-tab=food]")
-          .classList.contains("permission-hidden"),
+      () => window.__stageWrites === 2 && document.querySelector("[data-tab=food]").disabled,
     );
-    assert.equal(
-      await page
-        .locator("[data-tab=food]")
-        .evaluate((n) => n.classList.contains("permission-hidden")),
-      true,
-    );
+    assert.equal(await foodTab.isVisible(), true);
+    assert.equal(await foodTab.isDisabled(), true);
+    assert.equal(await page.locator("[data-panel=food]").isHidden(), true);
     await openBox(page,'event-features');
     await stage.getByRole("checkbox", { name: "Food", exact: true }).check();
     await stage.locator("button[type=submit]").click();
     await page.waitForFunction(
-      () =>
-        window.__stageWrites === 3 &&
-        !document
-          .querySelector("[data-tab=food]")
-          .classList.contains("permission-hidden"),
+      () => window.__stageWrites === 3 && !document.querySelector("[data-tab=food]").disabled,
     );
-    assert.equal(
-      await page
-        .locator("[data-tab=food]")
-        .evaluate((n) => n.classList.contains("permission-hidden")),
-      false,
-    );
+    assert.equal(await foodTab.isVisible(), true);
+    assert.equal(await foodTab.isEnabled(), true);
     await openBox(page, 'event-features');
     await stage.locator("input[value=interest]").check();
     await stage.locator("button[type=submit]").click();
     await page.waitForFunction(() => window.__stageWrites === 4);
-    await page.locator("[data-tab=food]").click();
+    await foodTab.click();
     const openStage = page.getByRole("button", { name: "Open food choices", exact: true });
     const stageStatus = page.locator("#adminFoodStageStatus");
     const decision = page.locator(".inline-confirmation");

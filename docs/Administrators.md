@@ -71,15 +71,9 @@ For one household, open **Main → Invites**, expand the household, select **RSV
 
 ## Photo review
 
-Install and enable the optional Photo Sharing service to accept photos from regular invitations. Open **Main → Photos** to review uploads. An organizer upload starts under **Admin** and the event’s photo category. Choose another category in **Upload photos** if needed. Use **Add category** and the category header controls to organize the review list. The pencil editor offers **Delete category** for empty, non-default categories. Storage connections and collection limits are in **Settings → Photo Sharing**. [Photo Sharing setup](PhotoSharing.md)
+Enable Photo Sharing in the existing Supabase project to accept photos from regular invitations. **Settings → Photos** holds guest uploads, the household limit and album visibility by RSVP stage. **Settings → Storage** holds the storage plan and provider details. [Photo Sharing setup](PhotoSharing.md)
 
-Under **Settings → Photo Sharing → Storage**, use the pencil in **Default storage** to select **Local storage** or **Google Drive** and save. New guest uploads go only to that destination. Photos already uploaded stay in their current locations.
-
-Enable the Drive API in your Google project. In the **Google Drive** tab, use **Set up Google Drive** to enter the OAuth client ID and secret for a **TVs and Limited Input devices** client. Follow the on-screen steps to grant access, then use **Choose folder** to select the event’s destination. **Open Google Drive** opens that folder in a new tab. Configure the folder before selecting Google Drive as the guest default.
-
-Use **Group → Review** to see the moderation queue. **Filter** narrows the list to Pending or Approved photos, and the magnifying glass opens Search. Turn on **Show hidden** to include photos removed from the album. Open a thumbnail and use the arrows to move through the current review results. **Approve for album** makes a photo visible in the enabled guest album. **Hide from album** is available for approved photos and keeps the original in storage.
-
-Choose **Select** to mark photos individually or use the checkbox at the end of a group header to select its matching photos. The action bar appears once you select a photo and shows the count and **Clear selection** on the left. Use **Delete** and confirm to permanently remove the selected originals from storage. A photo whose deletion is incomplete stays in review so an organizer can retry it.
+Open **Main → Photos** to review guest uploads or upload photos as an organizer. Use **Group by** and Search to find photos. Open a thumbnail to move through the results or use **Select** for bulk review. Approved photos are eligible for the album according to the household’s RSVP stage. **Hide from album** keeps the photo available for organizer review. [Photo Review guide](PhotoSharing.md#review-photos)
 
 ## Personal settings
 

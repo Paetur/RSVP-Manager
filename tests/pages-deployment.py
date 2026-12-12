@@ -55,6 +55,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertFalse((output / 'marriage/supabase/functions').exists())
         self.assertIn('"supabaseUrl": ""', (output / 'marriage/js/config.js').read_text())
         self.assertNotIn('connectionSource', (output / 'marriage/js/config.js').read_text())
+        self.assertIn('"installType": "github-pages"', (output / 'marriage/js/config.js').read_text())
         manifest = json.loads((output / 'marriage/deployment-manifest.json').read_text())
         for name in PILOT_SCRIPTS:
             self.assertFalse((output / 'marriage' / name).exists(), name)
@@ -95,6 +96,30 @@ class DeploymentTests(unittest.TestCase):
         privileged = base64.urlsafe_b64encode(json.dumps({'role': 'service_role'}).encode()).decode().rstrip('=')
         with self.assertRaises(ValueError):
             pages.connection('https://project.example.invalid', 'test.' + privileged + '.signature')
+
+    def test_pages_cli_uses_public_backend_configuration_for_photos(self):
+        archive = self.archive()
+        output = self.root / 'site'
+        config = self.root / 'deployment.json'
+        config.write_text(json.dumps({'path': '', 'releaseTag': 'v' + self.version, 'releaseRepository': 'example/rsvp'}))
+        environment = {
+            'RSVP_SUPABASE_URL': 'https://project.example.invalid',
+            'RSVP_PUBLISHABLE_KEY': 'sb_publishable_synthetic',
+            'RSVP_PHOTO_SHARING': 'true',
+        }
+
+        def fetch_release(repository, tag, temporary):
+            (temporary / 'full-ci.json').write_text('{}')
+            return archive
+
+        with patch.dict('os.environ', environment, clear=True), patch.dict('sys.modules', {'pages_profiles': profiles}), \
+                patch('sys.argv', ['build-pages.py', '--config', str(config), '--output', str(output)]), \
+                patch.object(pages, 'fetch_release', side_effect=fetch_release):
+            pages.main()
+        generated = (output / 'js/config.js').read_text()
+        self.assertIn('"supabaseUrl": "https://project.example.invalid"', generated)
+        self.assertIn('"supabaseKey": "sb_publishable_synthetic"', generated)
+        self.assertNotIn('photoSharing', generated)
 
     def test_management_link_and_activation_contain_only_public_active_values(self):
         output = self.root / 'site'

@@ -1,8 +1,9 @@
-// Record-owned async decisions and editors. No browser alert/confirm or modal layer.
+// Record-owned async decisions and inline editors.
 (function () {
   "use strict";
   const T = (s) => window.RSVP_I18N?.t(s) || s;
   const panels = new Set();
+  let confirmationId = 0;
   let suspended = false;
   let lastTrigger = null;
   document.addEventListener("click", event => {
@@ -58,10 +59,13 @@
   }
   function confirm(message, { action = "Confirm", trigger = currentTrigger(), host, onSave,
     cancelAction = onSave ? "Stay here" : "Cancel", label = T(action) } = {}) {
-    const R = window.RSVP;
+    const R = window.RSVP, modal = Boolean(document.getElementById("adminApp"));
+    if (modal && document.querySelector("dialog.admin-confirmation[open]")) return Promise.resolve(false);
     return new Promise((resolve) => {
       const target = host || trigger?.closest?.(".form-actions") || owner(trigger);
-      const view = panel({ class: "inline-confirmation" }, trigger, target);
+      const view = modal
+        ? window.RSVP_POPUPS.create(`confirm:${++confirmationId}`, { class: "inline-confirmation admin-confirmation" }, trigger)
+        : panel({ class: "inline-confirmation" }, trigger, target);
       view.setAttribute("aria-label", label);
       const actions = R.dom("div", { class: "form-actions" }),
         apply = R.dom("button", { type: "button", class: "btn secondary" }, T(action)),
@@ -79,23 +83,44 @@
       view.append(R.dom("p", {}, message), actions);
       if (onSave) {
         const save = R.dom("button", { type: "button", class: "btn" }, T("Save and continue"));
+        const feedback = R.dom("p", { class: "form-feedback", role: "status" });
+        feedback.dataset.state = "error";
         save.addEventListener("click", async () => {
           save.disabled = apply.disabled = cancel.disabled = true;
+          feedback.textContent = "";
+          view.setAttribute("aria-busy", "true");
           saving = true;
-          try { if (await onSave()) finish(true); }
-          finally { saving = false; save.disabled = apply.disabled = cancel.disabled = false; }
+          try {
+            if (await onSave()) finish(true);
+            else feedback.textContent = T("Failed");
+          } catch (_) {
+            feedback.textContent = T("Failed");
+          } finally {
+            saving = false;
+            view.removeAttribute("aria-busy");
+            save.disabled = apply.disabled = cancel.disabled = false;
+            if (!view.isConnected) finish(false);
+          }
         });
         actions.append(save);
+        if (modal) view.append(feedback);
       }
       actions.append(apply, cancel);
       apply.addEventListener("click", () => finish(true));
       cancel.addEventListener("click", () => finish(false));
       view.addEventListener("close", () => finish(false));
+      if (modal) {
+        if (!target.isConnected) { finish(false); return; }
+        cancel.autofocus = true;
+        view.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+        target.append(view);
+      }
       view.openInline();
+      if (settled) return;
       observer.observe(document.body, { childList: true, subtree: true });
       cancel.focus({ preventScroll: true });
       // The decision must stay visible when its trigger is at the viewport edge.
-      view.scrollIntoView({ block: "nearest", behavior: "instant" });
+      if (!modal) view.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
   }
   function confirmIrreversible(trigger) {
@@ -275,7 +300,7 @@
     if (!I || !R) return;
     const label = I.t("Delete");
     for (const button of root.querySelectorAll("button,a.btn")) {
-      if (button.dataset.deleteLabel === label) continue;
+      if (button.hasAttribute("data-icon-only") || button.dataset.deleteLabel === label) continue;
       const text = button.textContent.trim(), title = button.getAttribute("aria-label") || button.title || text;
       const terms = ["Delete", "Löschen", "Strika", label];
       if (!terms.some(term => text === term || text.startsWith(term + " ") || title === term || title.startsWith(term + " "))) continue;

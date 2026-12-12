@@ -3,6 +3,7 @@ const assert = require("node:assert/strict"),
   fs = require("node:fs");
 const { createDatabase } = require("./helpers/alpha-database.cjs");
 const sql = fs.readFileSync("supabase/install.sql", "utf8");
+const photoTables = ["rsvp_photo_settings", "rsvp_photos"];
 (async () => {
   const db = await createDatabase();
   const v = async (q, a = []) => (await db.query(q, a)).rows[0].v;
@@ -13,9 +14,11 @@ const sql = fs.readFileSync("supabase/install.sql", "utf8");
       )
     ).rows;
     assert.equal(tables.filter((t) => t.schema === "public").length, 45);
-    assert.equal(tables.filter((t) => t.schema === "app_private").length, 17);
+    assert.equal(tables.filter((t) => t.schema === "app_private").length, 19);
     assert.ok(tables.filter((t) => t.schema === "public").every((t) => t.rls));
     for (const name of ["backup_origin", "restore_safety_receipts", "invitation_snapshots", "shortcut_runtime", "invitation_shortcut_capabilities", "invitation_shortcut_leases", "shortcut_rate_limits", "shortcut_gateway_rate_limits", "guest_visit_scope", "guest_visit_receipts", "admin_change_clock", "admin_change_pending"]) assert.ok(tables.some(t => t.schema === "app_private" && t.name === name && t.rls));
+    for (const name of photoTables)
+      assert.ok(tables.some((t) => t.schema === "app_private" && t.name === name && t.rls), `${name} needs RLS`);
     for (const name of [
       "stuff_to_bring",
       "things_to_do",
@@ -52,11 +55,13 @@ const sql = fs.readFileSync("supabase/install.sql", "utf8");
     assert.equal(Object.keys(payload.tables).length, 44);
     for (const name of ["invitation_shortcut_batches", "invitation_shortcut_items", "invitation_shortcut_attempts"]) assert.deepEqual(payload.tables["public." + name], []);
     for (const name of ["shortcut_runtime", "invitation_shortcut_capabilities", "invitation_shortcut_leases", "shortcut_rate_limits", "shortcut_gateway_rate_limits", "guest_visit_scope", "guest_visit_receipts", "restore_safety_receipts", "admin_change_clock", "admin_change_pending"]) assert.equal(payload.tables["app_private." + name], undefined);
+    for (const name of photoTables)
+      assert.equal(payload.tables["app_private." + name], undefined);
     // Studio may append automatic RLS statements for every CREATE TABLE. All targets must still exist.
     const created = [
       ...sql.matchAll(/^CREATE TABLE ((?:public|app_private)\.[a-z_]+) \(/gm),
     ].map((m) => m[1]);
-    assert.equal(created.length, 62);
+    assert.equal(created.length, 64);
     await db.exec(
       created
         .map((name) => "ALTER TABLE " + name + " ENABLE ROW LEVEL SECURITY;")

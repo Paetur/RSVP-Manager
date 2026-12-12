@@ -58,8 +58,7 @@
     rsvpSubmitting = false;
   const $ = R.byId;
   const narrowResponseScreen = matchMedia("(max-width: 545px)");
-  const previewSettings = window.RSVP_PHOTO_SHARING;
-  let collapseCompletedResponses = previewSettings?.getSettings().collapseCompletedResponses === true;
+  const photoStore = window.RSVP_PHOTO_SHARING;
   function t(k, params = {}) {
     return window.RSVP_I18N.t(dict[k] || k, params, language);
   }
@@ -71,15 +70,8 @@
     getLanguage: () => language,
     getHousehold: () => {
       const household = invitation?.household;
-      if (household && previewTarget === "sample" && previewSettings?.installedTestHousehold) {
-        return previewSettings.installedTestHousehold;
-      }
-      if (!household?.id) return null;
-      if (previewSettings?.getInvitationHousehold) return previewSettings.getInvitationHousehold();
-      return {
-        id: household.id,
-        guestCount: new Set((invitation.guests || []).map((guest) => guest.id)).size,
-      };
+      if (household?.id) return household;
+      return previewTarget === "sample" && household ? { ...household, id: "sample" } : null;
     },
   });
   function invitationLanguageStorageKey() {
@@ -216,52 +208,49 @@
     if (actions.some(([id]) => focused === $(id)) && !focused.classList.contains("hidden"))
       focused.focus({ preventScroll: true });
   }
-  function focusCompletedResponse(id) {
+  function completedResponseSummary(id) {
     const disclosure = $(id);
-    if (!disclosure || disclosure.classList.contains("hidden")) return false;
-    disclosure.querySelector("summary").focus({ preventScroll: true });
-    return true;
+    return disclosure.classList.contains("hidden") ? null : disclosure.querySelector("summary");
   }
-  function placeCompletedResponse(id, panel, anchor, done, label) {
-    const disclosure = $(id);
-    const attached = panel.parentNode === disclosure;
-    if (done !== attached) {
+  function placeCompletedResponse(id, panel, anchor, label) {
+    const disclosure = $(id), summary = disclosure.querySelector("summary");
+    const completed = !!label;
+    if ((panel.parentNode === disclosure) !== completed) {
+      // Keep the existing panel and controls when a response changes state.
       const focused = document.activeElement;
-      const hadFocus = disclosure.contains(focused) || panel.contains(focused);
+      const focusSummary = completed && panel.contains(focused);
+      const restorePanel = !completed && focused === summary;
       disclosure.open = false;
-      if (done) disclosure.append(panel);
+      disclosure.classList.toggle("hidden", !completed);
+      if (completed) disclosure.append(panel);
       else anchor.after(panel);
-      disclosure.classList.toggle("hidden", !done);
-      if (hadFocus && done) focusCompletedResponse(id);
+      if (focusSummary) summary.focus({ preventScroll: true });
       else if (panel.contains(focused)) focused.focus({ preventScroll: true });
-      else if (hadFocus && !panel.classList.contains("hidden")) {
+      else if (restorePanel && !panel.classList.contains("hidden")) {
         panel.tabIndex = -1;
         panel.focus({ preventScroll: true });
       }
     }
-    if (done) disclosure.querySelector(".guest-completed-label").textContent = t(label);
+    if (completed) summary.querySelector(".guest-completed-label").textContent = t(label);
   }
-  function renderCompletedResponses(showFood) {
-    if (!previewSettings) return;
-    const rsvpDone = collapseCompletedResponses && invitation?.household?.rsvp_state === "locked";
-    const foodConfirmed = foodState?.confirmed === true;
-    const foodInterestConfirmed = foodState?.stage === "interest" && foodState.interest === true;
-    const noFoodContribution = foodState?.interest === false &&
-      !foodState.has_commitments && !hasVisibleFoodCommitments();
-    const foodDone = collapseCompletedResponses && showFood &&
-      (foodConfirmed || foodInterestConfirmed || noFoodContribution);
-    const foodLabel = foodConfirmed ? "interface.messages.guest_food_confirmed" :
-      foodInterestConfirmed ? "interface.messages.guest_food_interest_confirmed" :
-        "interface.messages.guest_no_food_contribution";
+  function completedFoodLabel() {
+    if (foodState.confirmed === true) return "interface.messages.guest_food_confirmed";
+    if (foodState.stage === "interest" && foodState.interest === true)
+      return "interface.messages.guest_food_interest_confirmed";
+    if (foodState.interest === false && !foodState.has_commitments && !hasVisibleFoodCommitments())
+      return "interface.messages.guest_no_food_contribution";
+    return null;
+  }
+  function renderCompletedResponses(rsvpLabel, foodLabel) {
     const completed = $("guestCompletedResponses");
-    if (rsvpDone || foodDone) {
+    const hasCompleted = !!(rsvpLabel || foodLabel);
+    if (hasCompleted) {
       completed.classList.remove("hidden");
       $("guestCompletedResponsesTitle").textContent = t("interface.messages.your_responses");
     }
-    placeCompletedResponse("guestCompletedRsvp", $("rsvpReview"), $("rsvpEditor"), rsvpDone,
-      "interface.messages.guest_rsvp_confirmed");
-    placeCompletedResponse("guestCompletedFood", $("foodCard"), completed, foodDone, foodLabel);
-    completed.classList.toggle("hidden", !rsvpDone && !foodDone);
+    placeCompletedResponse("guestCompletedRsvp", $("rsvpReview"), $("rsvpEditor"), rsvpLabel);
+    placeCompletedResponse("guestCompletedFood", $("foodCard"), completed, foodLabel);
+    completed.classList.toggle("hidden", !hasCompleted);
   }
   function renderResponseActions() {
     const allDeclined = allInvitationsDeclined();
@@ -272,7 +261,11 @@
     const canProceed = editing && !checking;
     const showFood = foodState != null && reviewFoodInterest === undefined &&
       (!allDeclined || hasVisibleFoodCommitments());
-    const showFoodStep = showFood && !allDeclined;
+    const collapseCompleted = !!invitation && eventData?.event?.collapse_completed_responses === true;
+    const rsvpLabel = collapseCompleted && invitation.household?.rsvp_state === "locked"
+      ? "interface.messages.guest_rsvp_confirmed" : null;
+    const foodLabel = collapseCompleted && showFood ? completedFoodLabel() : null;
+    const showFoodStep = showFood && !allDeclined && !foodLabel;
     const returning = returningForFood();
     const reviewTitle = $("rsvpReviewTitle");
     reviewTitle.textContent = t(returning ? "interface.messages.your_rsvp" :
@@ -302,7 +295,7 @@
     $("foodCard").classList.toggle("hidden", !showFood);
     if (!combined || allDeclined) R.showStatus("foodResponseValidation", "");
     placeResponseButtons();
-    renderCompletedResponses(showFood);
+    renderCompletedResponses(rsvpLabel, foodLabel);
   }
   async function setLanguage(lang, save = false) {
     const change = ++languageChange;
@@ -328,6 +321,8 @@
     $("codeCard").querySelector("h2").textContent = t("enter");
     $("codeCard").querySelector("p").textContent = t("codeHelp");
     $("codeForm").querySelector("button").textContent = t("open");
+    const samplePreview = $("guestPreviewSample");
+    if (samplePreview) samplePreview.textContent = t("interface.messages.guest_preview_sample");
     $("saveRsvp").textContent = t("Review RSVP");
     $("reviewResponses").textContent = t("interface.messages.review_responses");
     $("retryResponseFood").textContent = t("interface.messages.retry_food_access");
@@ -935,7 +930,7 @@
     const db = R.getClient();
     if (!db) return;
     const version = ++invitationLoadVersion;
-    if (code !== inviteCode) previewSettings?.activateInvitation?.();
+    if (code !== inviteCode) photoStore?.activateInvitation();
     status("");
     const { data, error } = await R.guestRpc("get_invitation_v2", {
       p_code: inviteCode,
@@ -943,24 +938,28 @@
     });
     if (version !== invitationLoadVersion) return;
     if (error) {
-      previewSettings?.activateInvitation?.();
+      photoStore?.activateInvitation();
       status(R.safeError(error), "error");
       return;
     }
     if (!data?.eventData) {
-      previewSettings?.activateInvitation?.();
+      photoStore?.activateInvitation();
       status(t("missing"), "warning");
       return;
     }
     eventData = data.eventData;
     indexEventTranslations();
     renderEvent();
-    if (code !== inviteCode) foodQuantityDrafts.clear();
+    if (code !== inviteCode) {
+      foodQuantityDrafts.clear();
+      $("guestCompletedRsvp").open = false;
+      $("guestCompletedFood").open = false;
+    }
     code = inviteCode;
     invitation = data;
     $("inviteCode").value = "";
     // Only the validated RSVP response can bind a code to the photo session.
-    previewSettings?.activateInvitation?.(inviteCode, data.household?.id);
+    photoStore?.activateInvitation(inviteCode, data.household?.id);
     rsvpCommentDraft = data.household?.rsvp_comment || "";
     $("rsvpCommentDisclosure").open = false;
     reviewComment = "";
@@ -1043,7 +1042,7 @@
   function advanceFromRsvp() {
     if (!readRequiredRsvp()) return;
     const food = $("foodCard");
-    if (!allInvitationsDeclined() && !food.classList.contains("hidden")) {
+    if ($("rsvpNext").getAttribute("aria-controls") === food.id) {
       focusGuestResponsePanel(food, $("foodInterestYes")?.disabled === false
         ? $("foodInterestYes")
         : food.querySelector("h2"));
@@ -1120,10 +1119,11 @@
     }
     invitation.household.rsvp_comment = reviewComment;
     invitation.household.rsvp_state = "locked";
+    if (!previewTarget) photoStore?.rsvpSubmitted?.();
     reviewResponses = null;
     reviewFoodInterest = undefined;
     renderInvitation();
-    focusCompletedResponse("guestCompletedRsvp");
+    completedResponseSummary("guestCompletedRsvp")?.focus({ preventScroll: true });
   }
   function finishCombinedResponse(responses, food) {
     foodState = food;
@@ -1132,7 +1132,7 @@
     combinedResponseSaved = true;
     lockReviewedRsvp(responses);
     renderFood();
-    if (!focusCompletedResponse("guestCompletedRsvp")) {
+    if (!completedResponseSummary("guestCompletedRsvp")) {
       const message = $("rsvpReviewHelp");
       message.tabIndex = -1;
       message.focus();
@@ -1259,9 +1259,9 @@
       foodInterestSaving = false;
       const refreshed = foodInterestError && await loadFood();
       if (!refreshed) renderFood();
-      if (restoreFocus && document.activeElement === document.body &&
-          !focusCompletedResponse("guestCompletedFood"))
-        ($("confirmFoodInterest") || $("foodInterestStatus"))?.focus({ preventScroll: true });
+      if (restoreFocus && document.activeElement === document.body)
+        (completedResponseSummary("guestCompletedFood") || $("confirmFoodInterest") ||
+          $("foodInterestStatus"))?.focus({ preventScroll: true });
     }
   }
   function renderFoodInterest() {
@@ -2086,10 +2086,9 @@
       foodConfirmSaving = false;
       renderFoodReview();
       if (returningForFood() && foodState.confirmed) {
-        if (!focusCompletedResponse("guestCompletedFood")) $("foodReviewTitle")?.focus({ preventScroll: true });
-      }
-      else if (restoreFocus && document.activeElement === document.body) {
-        const target = $("foodReviewConfirm") || $("confirmFood");
+        (completedResponseSummary("guestCompletedFood") || $("foodReviewTitle"))?.focus({ preventScroll: true });
+      } else if (restoreFocus && document.activeElement === document.body) {
+        const target = completedResponseSummary("guestCompletedFood") || $("foodReviewConfirm") || $("confirmFood");
         if (!target.classList.contains("hidden")) target.focus();
       }
     }
@@ -2124,14 +2123,27 @@
     $("languageSwitcher").classList.remove("hidden");
     $("codeCard").classList.toggle("hidden", !!invitation);
     for (const input of $("codeForm").elements) input.disabled = true;
+    if (previewTarget === "landing") {
+      const samplePreview = R.dom("a", { id: "guestPreviewSample", class: "btn secondary" });
+      samplePreview.href = R.guestPreviewURL("sample");
+      $("codeCard").append(samplePreview);
+    }
     $("foodCard").classList.toggle("hidden", !foodState);
     await setLanguage(
       invitation?.household?.language ||
         eventData.event.default_language ||
         language,
     );
-    previewSettings?.activatePreview?.(invitation?.household?.id);
-    previewSettings?.refresh?.();
+    if (photoStore && invitation?.household) {
+      const startPhotos = () => photoStore.activatePreview(previewTarget);
+      const refreshPhotos = () => { if (!document.hidden) void photoStore.refresh(); };
+      window.addEventListener("focus", refreshPhotos);
+      window.addEventListener("online", refreshPhotos);
+      document.addEventListener("visibilitychange", refreshPhotos);
+      window.addEventListener("pagehide", () => photoStore.activateInvitation());
+      window.addEventListener("pageshow", event => { if (event.persisted) startPhotos(); });
+      startPhotos();
+    }
   }
   function indexEventTranslations() {
     contentTranslations.clear();
@@ -2188,12 +2200,6 @@
     });
     $("confirmRsvp").addEventListener("click", confirmRsvp);
     $("editRsvp").addEventListener("click", editRsvp);
-    previewSettings?.subscribe(() => {
-      const collapse = previewSettings.getSettings().collapseCompletedResponses === true;
-      if (collapse === collapseCompletedResponses) return;
-      collapseCompletedResponses = collapse;
-      if (invitation) renderResponseActions();
-    });
     $("retryResponseFood").addEventListener("click", async () => {
       await loadFood();
       if (foodAccess === "failed") $("retryResponseFood").focus();
@@ -2211,25 +2217,40 @@
     foodReviewButton.addEventListener("click", reviewFood);
     if (previewTarget) {
       $("adminLink").classList.add("hidden");
+      window.addEventListener("hashchange", () => {
+        if (R.guestPreviewTarget() !== previewTarget) window.location.reload();
+      });
       await openPreview();
       return;
     }
     const refreshFood = () => {
       if (foodState && !foodInterestSaving && !document.hidden) loadFood();
     };
-    const foodRefresh = setInterval(refreshFood, 30000);
-    window.addEventListener("focus", refreshFood);
-    document.addEventListener("visibilitychange", refreshFood);
+    const refreshPhotos = () => {
+      if (!document.hidden && photoStore?.invitationScope) void photoStore.refresh();
+    };
+    const refreshVisibleInvitation = () => {
+      refreshFood();
+      refreshPhotos();
+    };
+    const guestRefresh = setInterval(() => {
+      refreshFood();
+      const settings = photoStore?.getSettings();
+      if (settings && !settings.uploadsOpen && !settings.albumEnabled) refreshPhotos();
+    }, 30000);
+    window.addEventListener("focus", refreshVisibleInvitation);
+    window.addEventListener("online", refreshPhotos);
+    document.addEventListener("visibilitychange", refreshVisibleInvitation);
     document.addEventListener("visibilitychange", acknowledgeVisibleVisit);
     document.addEventListener("prerenderingchange", acknowledgeVisibleVisit);
-    if (previewSettings?.activateInvitation) {
-      window.addEventListener("pagehide", () => previewSettings.activateInvitation());
+    if (photoStore) {
+      window.addEventListener("pagehide", () => photoStore.activateInvitation());
       window.addEventListener("pageshow", (event) => {
-        if (event.persisted) previewSettings.activateInvitation(code, invitation?.household?.id);
+        if (event.persisted) photoStore.activateInvitation(code, invitation?.household?.id);
       });
     }
-    window.addEventListener("pagehide", () => clearInterval(foodRefresh), {
-      once: true,
+    window.addEventListener("pagehide", event => {
+      if (!event.persisted) clearInterval(guestRefresh);
     });
     window.addEventListener("pagehide", () => clearTimeout(visitRetryTimer), { once: true });
     await setLanguage(language);

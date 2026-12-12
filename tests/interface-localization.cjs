@@ -67,7 +67,7 @@ async function run(browserType){
    const connectionTab=databaseTabs.getByRole('tab',{name:localized('Connection'),exact:true});
    const databaseConnection=page.locator('#databaseConnectionPanel');
    await connectionTab.click();
-   assert.deepEqual(await databaseConnection.locator('dt').allTextContents(),
+   assert.deepEqual(await databaseConnection.locator('#databaseActiveProfile > .database-connection-summary dt').allTextContents(),
     ['Configuration source','Project URL','Publishable or legacy anon key'].map(localized));
    for(const label of ['Copy project URL','Copy public browser key'])assert.equal(await databaseConnection.getByRole('button',{name:localized(label),exact:true}).count(),1);
    const manageProfiles=databaseConnection.getByRole('button',{name:localized('Manage Backend Profiles'),exact:true});

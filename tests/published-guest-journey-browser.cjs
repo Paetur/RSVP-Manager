@@ -7,6 +7,9 @@ const { chromium } = require("playwright");
 const { createGuestJourneyFixture } = require("./helpers/published-guest-journey.cjs");
 
 const origin = "https://published-guest.example.invalid";
+const photoRoute = "/functions/v1/photo-sharing";
+const approvedMedia = photoRoute + "?media=synthetic-approved-photo";
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j+xkAAAAASUVORK5CYII=", "base64");
 const sdkPackage = require.resolve("@supabase/supabase-js/package.json");
 const { version: sdkVersion } = require(sdkPackage);
 const sdkUrl = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@" + sdkVersion + "/dist/umd/supabase.min.js";
@@ -22,6 +25,15 @@ assert.match(sdkScript, /\bintegrity="[^"]+"/, "The checkout must use the pinned
 const invite = person => origin + "/?" + person.code;
 const choice = (page, index, answer) =>
   page.locator("#rsvpRows fieldset").nth(index).locator("input[value=" + answer + "]");
+const completedResponses = page => page.locator("#guestCompletedResponses");
+const completedRsvp = page => page.locator("#guestCompletedRsvp");
+const completedFood = page => page.locator("#guestCompletedFood");
+async function openCompletedResponse(disclosure) {
+  await disclosure.waitFor();
+  assert.equal(await disclosure.evaluate(node => node.open), false, "a completed response starts collapsed");
+  await disclosure.locator(":scope > summary").press("Enter");
+  assert.equal(await disclosure.evaluate(node => node.open), true, "the keyboard opens the completed response");
+}
 const openInvite = async (page, person) => {
   await page.goto(invite(person));
   const householdName = page.locator("#householdName").filter({ hasText: person.name });
@@ -44,7 +56,7 @@ async function main() {
   let browser;
   try {
     browser = await chromium.launch();
-    async function guestPage(width) {
+    async function guestPage(width, photoResponse) {
       const context = await browser.newContext({
         viewport: { width, height: 1060 },
         serviceWorkers: "block",
@@ -89,6 +101,21 @@ async function main() {
             assert.deepEqual(JSON.parse(request.postData()), {});
             return route.fulfill({ json: await fixture.languageConfiguration() });
           }
+          if (method === "GET" && url.pathname + url.search === approvedMedia) {
+            return route.fulfill({ contentType: "image/png", body: pixel });
+          }
+          if (method === "POST" && url.pathname === photoRoute) {
+            const body = request.postDataJSON();
+            const headers = await request.allHeaders();
+            assert(fixture.households.some(household => household.code === body.code), "Photo state uses the current fixture invitation");
+            assert.deepEqual(body, { action: "state", code: body.code });
+            assert.equal(headers.apikey, "sb_publishable_synthetic");
+            assert.equal(headers.authorization, undefined);
+            return route.fulfill(await photoResponse?.() || { json: {
+              settings: { mode: "supabase", uploadsOpen: true, guestAlbumVisible: false, maxPerHousehold: 20 },
+              photos: [], remaining: 20,
+            } });
+          }
           assert.equal(method, "POST", "Unexpected browser request method");
           assert.equal(url.pathname, "/functions/v1/guest-gateway", "Unexpected browser endpoint");
           const body = request.postData();
@@ -120,13 +147,47 @@ async function main() {
       return page;
     }
 
-    const [primary, competing, bringingFood, decliningFood] = fixture.households;
-    const guest = await guestPage(390);
+    const [primary, competing, bringingFood, decliningFood, answeredFoodFirst] = fixture.households;
+    let photoSettings = "disabled";
+    const guest = await guestPage(390, async () => {
+      if (photoSettings === "unavailable") return { status: 503, body: "Temporarily unavailable" };
+      if (photoSettings === "forbidden") return { status: 403, body: "Forbidden" };
+      const enabled = photoSettings === "enabled" || photoSettings === "before-only";
+      const uploadsOpen = enabled && (photoSettings !== "before-only" || (await fixture.responseState(primary)).submissions === 0);
+      return { json: {
+        settings: { mode: "drive-copy", uploadsOpen, guestAlbumVisible: enabled, maxPerHousehold: 20 },
+        photos: enabled ? [{ id: "approved-photo", name: "approved.png", type: "image/png", size: pixel.length,
+          mode: "drive-copy", status: "approved", uploadedAt: "2026-12-11T12:00:00Z",
+          source: "local", url: approvedMedia, thumbnailUrl: approvedMedia }] : [],
+        remaining: 20,
+      } };
+    });
     const otherGuest = await guestPage(1160);
     const confirmRsvp = guest.locator("#confirmRsvp");
     const comment = "Synthetic review note";
 
     await openInvite(guest, primary);
+    const choosePhotos = guest.getByRole("button", { name: "Choose photos" });
+    const guestAlbum = guest.getByRole("region", { name: "Guest album" });
+    await guest.locator("#guestPhotoSharingUsage").waitFor();
+    assert.equal(await choosePhotos.isHidden(), true);
+    assert.equal(await guestAlbum.isHidden(), true);
+    photoSettings = "before-only";
+    await guest.evaluate(() => window.dispatchEvent(new Event("online")));
+    await choosePhotos.waitFor();
+    await guestAlbum.locator('[data-photo-id="approved-photo"]').waitFor();
+    photoSettings = "unavailable";
+    await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    assert.equal(await choosePhotos.isVisible(), true, "transient refresh failures retain the active invitation controls");
+    assert.equal(await guestAlbum.isVisible(), true);
+    photoSettings = "forbidden";
+    await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    await choosePhotos.waitFor({ state: "hidden" });
+    await guestAlbum.waitFor({ state: "hidden" });
+    photoSettings = "before-only";
+    await guest.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await choosePhotos.waitFor();
+    await guestAlbum.waitFor();
     await choice(guest, 0, "attending").check();
     await guest.locator("#saveRsvp").click();
     await guest.locator("#guestStatus.warning").waitFor();
@@ -159,6 +220,7 @@ async function main() {
     await guest.locator("#rsvpComment").fill(comment);
     await guest.locator("#saveRsvp").click();
     await confirmRsvp.waitFor();
+    assert.equal(await completedResponses(guest).isHidden(), true, "an unsubmitted review stays expanded");
     assert.equal(await guest.locator("#rsvpReviewRows li").count(), 4);
     assert.match(await guest.locator("#rsvpReviewRows").innerText(), /not attending/i);
     assert.equal(await guest.locator("#rsvpCommentPreview p").textContent(), comment);
@@ -184,12 +246,16 @@ async function main() {
       [companionId + "/" + reception, "attending"],
     ]));
     assert.equal(await confirmRsvp.isVisible(), false);
+    await choosePhotos.waitFor({ state: "hidden" });
+    await guestAlbum.locator('[data-photo-id="approved-photo"]').waitFor();
 
+    photoSettings = "enabled";
     await guest.reload();
     await guest.locator("#codeCard").waitFor();
     assert.equal(await guest.locator("#invitationCard").isVisible(), false);
     await guest.locator("#inviteCode").fill(primary.code);
     await guest.locator("#codeForm button").click();
+    await openCompletedResponse(completedRsvp(guest));
     const savedComment = guest.locator("#rsvpCommentPreview p");
     await savedComment.waitFor();
     assert.equal(await savedComment.textContent(), comment);
@@ -199,6 +265,7 @@ async function main() {
     await fixture.startNextVisit();
     await fixture.correct(primary, "declined");
     await openInvite(guest, primary);
+    await openCompletedResponse(completedRsvp(guest));
     assert.match(await guest.locator("#rsvpReviewRows li").first().innerText(), /not attending/i);
     assert.equal(await confirmRsvp.isVisible(), false, "A direct correction keeps the response locked");
     assert.equal(await choice(guest, 0, "declined").isChecked(), true);
@@ -239,12 +306,23 @@ async function main() {
       assert.equal(await page.locator("#foodInterestHost").isHidden(), true);
     }
     for (const page of [guest, otherGuest]) {
+      await completedRsvp(page).waitFor();
+      assert.equal(await completedFood(page).isHidden(), true, "unanswered Food does not collapse with a saved RSVP");
       await page.locator("#foodInterestYes").click();
       await page.locator("#confirmFoodInterest").click();
+      await openCompletedResponse(completedFood(page));
       await page.locator('.food-interest-choices[data-confirmed="true"] #foodInterestYes[aria-pressed="true"]:disabled').waitFor();
       assert.equal(await page.locator("#foodList").isHidden(), true);
       assert.equal(await page.locator("#confirmFood").isHidden(), true);
     }
+    await fixture.resetDeadline();
+    await fixture.saveFoodInterest(answeredFoodFirst, true);
+    const foodFirstPage = await guestPage(390);
+    await openInvite(foodFirstPage, answeredFoodFirst);
+    await completedFood(foodFirstPage).waitFor();
+    assert.equal(await completedRsvp(foodFirstPage).isHidden(), true, "an unanswered RSVP stays out of Your responses");
+    assert.equal(await choice(foodFirstPage, 0, "attending").isEnabled(), true);
+    await foodFirstPage.context().close();
     const returning = [[guest, primary, "Alex", "Not attending"], [otherGuest, competing, "Sam", "Attending"]];
     for (const [, person] of returning) {
       const response = await fixture.responseState(person);
@@ -257,8 +335,10 @@ async function main() {
     await fixture.startNextVisit();
     for (const [page, person, firstName, answer] of returning) {
       await openInvite(page, person);
+      await openCompletedResponse(completedRsvp(page));
       await assertReturningFood(page);
       await foodChoice(page).waitFor();
+      assert.equal(await completedFood(page).isHidden(), true, "Food choices reopen when the selection stage starts");
       const savedRsvp = page.locator("#rsvpReview");
       assert.equal(await savedRsvp.isVisible(), true);
       const guestReply = savedRsvp.locator("li").filter({ hasText: firstName }).first();
@@ -290,8 +370,10 @@ async function main() {
 
     await winningGuest.locator("#confirmFood").click();
     assert.match(await winningGuest.locator("#foodReview .food-review-list").innerText(), /1 × Synthetic fruit basket/);
+    assert.equal(await completedFood(winningGuest).isHidden(), true, "a Food review remains expanded before confirmation");
     await winningGuest.getByRole("button", { name: "Confirm food choices", exact: true }).click();
     const confirmation = winningGuest.locator("#foodReview [role=status]");
+    await openCompletedResponse(completedFood(winningGuest));
     await confirmation.waitFor();
     assert.match(await confirmation.innerText(), /confirmed/i);
     const [confirmed] = calls("confirm_household_food", winner);
@@ -299,6 +381,16 @@ async function main() {
     assert.deepEqual(confirmed.args.p_expected_claims, [{ food_item_id: fixture.item, quantity: 1 }]);
 
     await openInvite(winningGuest, winner);
+    await completedResponses(winningGuest).getByRole("heading", { name: "Your responses", exact: true }).waitFor();
+    const chooser = winningGuest.getByRole("button", { name: "Choose photos", exact: true });
+    await chooser.waitFor();
+    assert.equal(await chooser.isEnabled(), true, "Photo Sharing remains available with both responses collapsed");
+    assert.equal(await completedResponses(winningGuest).evaluate(node => !!(
+      node.compareDocumentPosition(document.getElementById("guestPhotoSharing")) & Node.DOCUMENT_POSITION_FOLLOWING
+    )), true, "Your responses sits above Photo Sharing");
+    await openCompletedResponse(completedRsvp(winningGuest));
+    assert.equal(await completedFood(winningGuest).evaluate(node => node.open), false, "opening RSVP leaves Food collapsed");
+    await openCompletedResponse(completedFood(winningGuest));
     await confirmation.waitFor();
     assert.match(await confirmation.innerText(), /confirmed/i);
     assert.match(await winningGuest.locator("#foodReview .food-review-list").innerText(), /1 × Synthetic fruit basket/);
@@ -308,7 +400,7 @@ async function main() {
     assert.equal(await winningGuest.locator("#foodReviewConfirm").isVisible(), false);
 
     const final = await fixture.snapshot();
-    assert.equal(final.guests, 5);
+    assert.equal(final.guests, 6);
     for (const person of [primary, competing]) {
       assert.deepEqual(
         final.submissions.filter(row => row.household_id === person.id).map(row => row.submission_number),
@@ -327,8 +419,6 @@ async function main() {
 
     await guest.context().close();
     await otherGuest.context().close();
-    await fixture.resetDeadline();
-
     async function checkCombinedResponse(page, person, foodInterest) {
       await fixture.startNextVisit();
       await openInvite(page, person);
@@ -477,10 +567,12 @@ async function main() {
       }
 
       await submit.click();
+      await openCompletedResponse(completedRsvp(page));
       await page.locator("#rsvpReviewHelp").filter({ hasText: "Your RSVP and food answer have been saved." }).waitFor();
       async function assertSavedFoodAnswer() {
         if (foodInterest) await assertReturningFood(page);
         else {
+          await openCompletedResponse(completedFood(page));
           await selectedFood.waitFor();
           assert.equal(await selectedFood.getAttribute("aria-pressed"), "true");
           assert.equal(await selectedFood.isDisabled(), true);
@@ -518,6 +610,7 @@ async function main() {
       await page.locator("#codeCard").waitFor();
       await page.locator("#inviteCode").fill(person.code);
       await page.locator("#codeForm button").click();
+      await openCompletedResponse(completedRsvp(page));
       await page.locator("#rsvpReview").waitFor();
       await assertSavedFoodAnswer();
       assert.equal(await review.isVisible(), false);
@@ -537,6 +630,7 @@ async function main() {
     );
     await openInvite(bringsFood, bringingFood);
     assert.equal(await (await deniedFood).json(), null);
+    await openCompletedResponse(completedRsvp(bringsFood));
     await bringsFood.locator("#rsvpReviewRows li").first().waitFor();
     assert.equal(await bringsFood.locator("#foodCard").isHidden(), true, "food access remains required after a saved Yes");
     assert.equal(await bringsFood.locator("#rsvpReviewTitle").isHidden(), true);
@@ -547,6 +641,14 @@ async function main() {
     assert.equal(await noFood.locator("#foodList").isHidden(), true, "a saved No never opens the menu");
     assert.equal(await noFood.locator("#confirmFood").isHidden(), true);
 
+    await fixture.setCollapsedResponses(false, true);
+    await fixture.startNextVisit();
+    await openInvite(noFood, winner);
+    await noFood.locator("#rsvpReview").waitFor();
+    await noFood.locator("#foodReview [role=status]").waitFor();
+    assert.equal(await completedResponses(noFood).isHidden(), true, "the event can keep completed answers expanded");
+
+    await fixture.startNextVisit();
     await fixture.setPublished(false);
     await noFood.goto(invite(decliningFood));
     await noFood.locator("#guestStatus.warning").waitFor();
@@ -554,7 +656,7 @@ async function main() {
     assert.deepEqual([...interceptedConfigs].sort(), ["/js/config.js", "/js/config.production.js"]);
     assert.deepEqual(errors, []);
     assert.deepEqual(fixture.bridgeErrors, []);
-    console.log("PASS published guest journey: RSVP-only and food-only flows, atomic combined response, edited and idempotent retries, reload, deadline and late window, food choices after first submission, competing claims, confirmed return visits and unpublication.");
+    console.log("PASS published guest journey: RSVP and food flows, independent completed-response disclosures, display preference, Photo Sharing, retries, reload and unpublication.");
   } catch (error) {
     if (errors.length) console.error(errors.join("\n"));
     if (fixture.bridgeErrors.length) console.error(fixture.bridgeErrors.join("\n"));

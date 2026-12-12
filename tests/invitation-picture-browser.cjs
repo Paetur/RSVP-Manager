@@ -367,7 +367,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       assert.equal(
         headerGeometry.collisions,
         false,
-        "toolbar controls cannot overlap",
+        `toolbar controls cannot overlap at ${width}px`,
       );
       assert.equal(
         headerGeometry.withinViewport,
@@ -385,7 +385,8 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
           true,
           "phone header fits on one line",
         );
-        for (const id of ["refreshButton", "themeToggle", "guestPreviewButton"])
+        await page.getByRole("button", { name: "Refresh data", exact: true }).waitFor();
+        for (const id of ["themeToggle", "guestPreviewButton"])
           assert.equal(await page.locator("#" + id).isVisible(), false);
       }
       if (process.env.RSVP_HEADER_PREVIEW_DIR) {
@@ -625,9 +626,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
           window.__accessPermissions.preset = "custom";
           window.__accessPermissions.sections.settings = "view";
         });
-        await page
-          .locator("#refreshButton")
-          .evaluate((button) => button.click());
+        await page.getByRole("button", { name: "Refresh data", exact: true }).tap();
         await page.locator("#settingsToggle").click();
         await page.getByRole("tab", { name: "Templates", exact: true }).click();
         await page.waitForFunction(

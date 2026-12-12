@@ -12,6 +12,7 @@
     const editor = byId("databaseBackendProfiles");
     const source = byId("databaseConnectionSource"), urlText = byId("databaseConnectionUrl");
     const keyText = byId("databaseConnectionKey"), copyStatus = byId("databaseConnectionStatus");
+    const inUse = byId("databaseConnectionInUse");
     const copyButtons = [...panel.querySelectorAll("[data-copy-connection]")];
     const manage = byId("databaseManageProfiles"), picker = byId("databaseBackendPicker");
     const form = byId("databaseBackendForm"), add = byId("databaseAddBackend");
@@ -21,6 +22,12 @@
     const deploy = byId("databaseDeployBackend");
     const feedback = byId("databaseBackendStatus"), help = byId("databaseBackendDeploymentHelp");
     const { profileName, profileUrl, profileKey } = form.elements;
+    const fields = { name: profileName, url: profileUrl, key: profileKey };
+    const profileFields = byId("databaseProfileFields"), urlError = byId("databaseProfileUrlError");
+    const defaultProfile = byId("databaseDefaultProfile"), defaultUrl = byId("databaseDefaultProfileUrl");
+    const httpSettings = byId("databaseConnectionHttpOptions");
+    const allowLocalhost = httpSettings.querySelector('[name="allowLocalhost"]');
+    const allowInsecureLanHttp = httpSettings.querySelector('[name="allowInsecureLanHttp"]');
     const endpoint = "/backend-api/profiles";
     const deploymentEndpoint = "/backend-api/deployment";
     const supported = location.protocol === "https:" && window.RSVP_CONFIG?.backendProfilesAvailable === true;
@@ -29,7 +36,9 @@
     if (deploymentEnabled) {
       for (const link of document.querySelectorAll("[data-local-backend-recovery]")) link.hidden = false;
     }
-    const canUseProfiles = () => supported && canView() && canManage();
+    const canUseProfiles = () => canView() && canManage();
+    const browserProfilePrefix = "rsvp-backend-profile:" + R.siteRoot.href + ":";
+    const defaultId = "default";
     const activeConnection = () => canView() && R.activeConnection();
     const connectionFailed = "Could not verify the database connection. Try again.";
     const loadFailed = "Could not load backend profiles.";
@@ -38,6 +47,37 @@
     let shown = false, registry = null, baseline = null, pending = null, failed = false, confirming = false;
     let focusEditorOnReady = false;
     let deploymentCheck = null, deploymentCheckTimer = null;
+    const drafts = new Map();
+
+    function browserProfile(id) {
+      const stored = localStorage.getItem(browserProfilePrefix + id);
+      try {
+        const value = JSON.parse(stored);
+        if (!validSavedProfile(value) || value.id !== id) return null;
+        return { id, name: value.name, url: value.url, key: R.validateKey(value.key) };
+      } catch (_) { return null; }
+    }
+
+    function browserProfiles() {
+      return Object.keys(localStorage)
+        .filter(key => key.startsWith(browserProfilePrefix))
+        .map(key => browserProfile(key.slice(browserProfilePrefix.length)))
+        .filter(Boolean);
+    }
+
+    function saveBrowserProfile(id, name, target) {
+      if (id) {
+        const previous = browserProfile(id);
+        if (!previous || previous.name !== baseline.name || previous.url !== baseline.url ||
+            previous.key !== baseline.key) throw new Error();
+      }
+      if (browserProfiles().some(profile => profile.id !== id &&
+          (profile.url === target.url || profile.name.toLowerCase() === name.toLowerCase())))
+        throw Object.assign(new Error(), { code: "duplicate_profile" });
+      const value = { id: id || R.randomId(), name, ...target };
+      localStorage.setItem(browserProfilePrefix + value.id, JSON.stringify(value));
+      return value;
+    }
 
     function status(text = "", kind = "", node = feedback) {
       node.textContent = text ? T(text) : "";
@@ -60,9 +100,10 @@
       const current = activeConnection();
       const opening = !editor.hidden;
       if (!supported && R.pagesManagementOrigin?.())
-        manage.textContent = T("Test or download configuration");
+        manage.textContent = T("Manage browser profiles");
       manage.setAttribute("aria-expanded", String(opening));
       manage.disabled = !current || confirming || Boolean(opening && pending);
+      inUse.hidden = !current;
       source.textContent = current ? activeName(current) : "";
       urlText.textContent = current?.supabaseUrl || T("Database not configured");
       keyText.textContent = current ? "••••••••••••••••••••••••" : "";
@@ -71,18 +112,43 @@
 
     function populate(selection = "") {
       const records = registry?.profiles || [];
-      picker.replaceChildren(new Option(activeName(activeConnection()), ""),
-        ...records.map(record => new Option(record.name, record.id)));
-      if (selection === "new") picker.add(new Option(T("Add backend profile"), "new"));
-      picker.value = selection === "new" || records.some(record => record.id === selection) ? selection : "";
+      const hasDefault = canUseProfiles() && R.defaultConnection();
+      const options = [new Option(activeName(activeConnection()), "")];
+      if (hasDefault) options.push(new Option(T("Default profile"), defaultId));
+      options.push(...records.map(record => new Option(record.name, record.id)));
+      if (selection === "new") options.push(new Option(T("Add backend profile"), "new"));
+      picker.replaceChildren(...options);
+      picker.value = options.some(option => option.value === selection) ? selection : "";
     }
 
-    function fill(profile) {
+    function showUrlError(text = "") {
+      status(text, text ? "error" : "", urlError);
+      urlError.hidden = !text;
+      if (text) profileUrl.setAttribute("aria-invalid", "true");
+      else profileUrl.removeAttribute("aria-invalid");
+    }
+
+    function fill(profile, { restoreDraft = true } = {}) {
       clearDeploymentCheck();
       baseline = profile;
-      profileName.value = profile?.name || "";
-      profileUrl.value = profile?.url || "";
-      profileKey.value = profile?.key || "";
+      const selected = picker.value;
+      const draft = restoreDraft && (profile || selected === "new") ? drafts.get(selected) : null;
+      for (const [field, input] of Object.entries(fields)) {
+        const saved = profile?.[field] ?? "";
+        if (draft?.[field] === saved) delete draft[field];
+        input.value = draft?.[field] ?? saved;
+      }
+      if (draft && !Object.keys(draft).length) drafts.delete(selected);
+      defaultUrl.textContent = selected === defaultId ? profile?.url || "" : "";
+      showUrlError();
+    }
+
+    function focusEditorControl() {
+      const control = !picker.disabled ? picker : retry.hidden ? profileName : retry;
+      control.focus({ preventScroll: true });
+      const bounds = control.getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > window.innerHeight)
+        control.scrollIntoView({ block: "nearest" });
     }
 
     function clearDeploymentCheck() {
@@ -99,9 +165,19 @@
         deploymentCheck.key === target.key && expiry(deploymentCheck.expiresAt) > Date.now();
     }
 
+    function normalizeDraftUrl(raw) {
+      // Continue to support an existing same-host HTTP site even if its name is not mDNS.
+      if (raw === activeConnection()?.supabaseUrl && !R.localHttpOption(raw))
+        return R.normalizeUrl(raw);
+      return R.normalizeUrl(raw, {
+        allowLocalhost: allowLocalhost.checked,
+        allowInsecureLanHttp: allowInsecureLanHttp.checked,
+      });
+    }
+
     function deploymentDraft() {
       try {
-        return { url: R.normalizeUrl(profileUrl.value), key: profileKey.value.trim() };
+        return { url: normalizeDraftUrl(profileUrl.value.trim()), key: profileKey.value.trim() };
       } catch {
         return { url: "", key: "" };
       }
@@ -109,11 +185,15 @@
 
     function render() {
       renderSummary();
-      const editable = canUseProfiles() && Boolean(registry) && Boolean(baseline || picker.value === "new");
+      const selected = picker.value;
+      const editable = canUseProfiles() && Boolean(registry) && selected !== defaultId &&
+        (selected === "new" || Boolean(baseline && (supported || selected)));
       const busy = Boolean(pending || confirming);
       const changed = !baseline || profileName.value !== baseline.name ||
         profileUrl.value !== baseline.url || profileKey.value !== baseline.key;
       editor.setAttribute("aria-busy", String(Boolean(pending)));
+      profileFields.hidden = selected === defaultId;
+      defaultProfile.hidden = selected !== defaultId || !baseline;
       picker.disabled = busy || !registry;
       add.hidden = !canUseProfiles();
       add.disabled = busy || !registry || picker.value === "new";
@@ -122,6 +202,8 @@
         input.readOnly = !editable;
         input.disabled = busy;
       }
+      httpSettings.hidden = !canUseProfiles();
+      allowLocalhost.disabled = allowInsecureLanHttp.disabled = busy || !canUseProfiles();
       save.hidden = !editable;
       save.disabled = busy || !changed;
       cancel.hidden = !editable || !changed;
@@ -138,7 +220,7 @@
       help.textContent = help.hidden ? "" : T("This profile differs from the active connection. Download config.js to deploy these settings.");
       if (focusEditorOnReady && !pending && !editor.hidden) {
         focusEditorOnReady = false;
-        (picker.disabled ? profileName : picker).focus({ preventScroll: true });
+        focusEditorControl();
       }
     }
 
@@ -171,7 +253,7 @@
     }
 
     async function request(method, path, ticket, body, base = endpoint) {
-      if (!canUseProfiles()) throw new Error();
+      if (!supported || !canUseProfiles()) throw new Error();
       const session = await R.getClient()?.auth.getSession();
       const token = session?.data?.session?.access_token;
       if (!ticket.current() || !canUseProfiles() || !token || session.error) throw new Error();
@@ -189,11 +271,22 @@
 
     async function readProfile(ticket) {
       const id = picker.value;
+      if (id === "new") {
+        fill(null);
+        return;
+      }
+      if (id === defaultId) {
+        const saved = R.defaultConnection();
+        fill(saved ? { name: T("Default profile"), ...saved } : null);
+        return;
+      }
       if (!id && !registry?.deployed) {
         fill(activeProfile());
         return;
       }
-      const result = await request("GET", "/" + (id || "deployed"), ticket);
+      const result = supported
+        ? await request("GET", "/" + (id || "deployed"), ticket)
+        : { profile: browserProfile(id) };
       if (!id && result.profile === null) {
         delete registry.deployed;
         populate();
@@ -211,7 +304,9 @@
     async function loadProfiles() {
       failed = false;
       const ok = await run(async ticket => {
-        const result = await request("GET", "", ticket);
+        const result = supported
+          ? await request("GET", "", ticket)
+          : { profiles: browserProfiles().map(({ id, name, url }) => ({ id, name, url })), allowedUrls: [] };
         if (!Array.isArray(result?.profiles) || !result.profiles.every(validSavedProfile) ||
             !Array.isArray(result.allowedUrls) || !result.allowedUrls.every(url => typeof url === "string") ||
             (result.deploymentUrls !== undefined && (!Array.isArray(result.deploymentUrls) ||
@@ -243,15 +338,22 @@
     function candidate() {
       const raw = profileUrl.value.trim(), current = activeConnection();
       if (!profileUrl.reportValidity() || !profileKey.reportValidity()) return null;
-      if (raw !== current?.supabaseUrl && !/^https:\/\/[^/?#\\\s]+\/?$/i.test(raw)) {
-        status(/^https:\/\//i.test(raw) ? "Use only the Supabase project URL, with no credentials or query string." :
-          "Supabase URL must use HTTPS (except localhost).", "error");
-        profileUrl.focus();
+      const invalidUrl = message => {
+        if (profileFields.hidden) status(message, "error");
+        else {
+          showUrlError(message);
+          profileUrl.focus({ preventScroll: true });
+          urlError.parentElement.scrollIntoView({ block: "nearest" });
+        }
         return null;
+      };
+      if (raw !== current?.supabaseUrl && !/^https?:\/\/[^/?#\\\s]+\/?$/i.test(raw)) {
+        return invalidUrl(/^https?:\/\//i.test(raw) ? "Use only the Supabase project URL, with no credentials or query string." :
+          "Use HTTPS or enable the matching local HTTP option.");
       }
       let url;
-      try { url = R.normalizeUrl(raw); }
-      catch (error) { status(error.message, "error"); profileUrl.focus(); return null; }
+      try { url = normalizeDraftUrl(raw); }
+      catch (error) { return invalidUrl(error.message); }
       try { return { url, key: R.validateKey(profileKey.value) }; }
       catch (error) { status(error.message, "error"); profileKey.focus(); return null; }
     }
@@ -314,13 +416,17 @@
       const id = picker.value, creating = id === "new";
       const stored = !creating && Boolean(id || registry.deployed);
       const payload = { name: profileName.value, url: target.url };
+      const httpOption = R.localHttpOption(target.url);
+      if (httpOption) payload[httpOption] = true;
       if (!stored || target.url !== baseline.url || target.key !== baseline.key) payload.key = target.key;
       status(payload.key ? "Testing database connection…" : "", "saving");
       const ok = await run(async ticket => {
         if (payload.key && !registry.allowedUrls.includes(target.url) && !matchesActive(target))
           await probeBrowser(target, ticket.signal);
         if (!ticket.current()) return;
-        const { profile } = await request(creating ? "POST" : "PUT", creating ? "" : "/" + (id || "deployed"), ticket, payload);
+        const profile = supported
+          ? (await request(creating ? "POST" : "PUT", creating ? "" : "/" + (id || "deployed"), ticket, payload)).profile
+          : saveBrowserProfile(creating ? "" : id, payload.name, target);
         if (!validProfile(profile) || ((creating || id) && !validSavedProfile(profile)) || (UUID.test(id) && profile.id !== id))
           throw new Error();
         if (creating || id) {
@@ -330,6 +436,7 @@
         } else {
           registry.deployed = profile;
         }
+        drafts.delete(id);
         populate(creating || id ? profile.id : "");
         fill({ name: profile.name, url: profile.url, key: target.key });
         status(creating ? "Backend profile added." : "Backend profile saved.", "saved");
@@ -351,7 +458,14 @@
       render();
       if (!accepted || !shown || !canUseProfiles()) return;
       const ok = await run(async ticket => {
-        await request("DELETE", "/" + id, ticket);
+        if (supported) await request("DELETE", "/" + id, ticket);
+        else {
+          const previous = browserProfile(id);
+          if (!previous || previous.name !== baseline.name || previous.url !== baseline.url ||
+              previous.key !== baseline.key) throw new Error();
+          localStorage.removeItem(browserProfilePrefix + id);
+        }
+        drafts.delete(id);
         registry.profiles = registry.profiles.filter(profile => profile.id !== id);
         populate();
         fill(null);
@@ -372,16 +486,19 @@
       editor.hidden = true;
       focusEditorOnReady = false;
       for (const dialog of editor.querySelectorAll(".inline-confirmation")) dialog.close?.();
-      populate();
-      fill(null);
+      fill(null, { restoreDraft: false });
       status();
     }
 
-    function clear() {
+    function clear({ preserveDrafts = false } = {}) {
       pending?.abort();
       pending = registry = null;
       shown = failed = confirming = false;
       closeEditor();
+      if (!preserveDrafts) {
+        drafts.clear();
+        populate();
+      }
       status("", "", copyStatus);
       render();
     }
@@ -406,7 +523,7 @@
         else if (failed && !registry) {
           fill(activeProfile());
           status(loadFailed, "error");
-        } else selectProfile("");
+        } else selectProfile(picker.value);
         focusEditorOnReady = true;
         render();
       } else {
@@ -417,6 +534,7 @@
     picker.addEventListener("change", () => selectProfile(picker.value));
     add.addEventListener("click", () => selectProfile("new", { focus: true }));
     cancel.addEventListener("click", () => {
+      drafts.delete(picker.value);
       if (picker.value === "new") selectProfile("");
       else fill(baseline);
       status();
@@ -425,13 +543,58 @@
     });
     retry.addEventListener("click", () => void loadProfiles());
     remove.addEventListener("click", () => void deleteProfile());
-    form.addEventListener("input", () => { clearDeploymentCheck(); status(); render(); });
+    function readHttpOptions() {
+      const options = R.connectionHttpOptions();
+      allowLocalhost.checked = options.allowLocalhost;
+      allowInsecureLanHttp.checked = options.allowInsecureLanHttp;
+    }
+    httpSettings.addEventListener("change", () => {
+      if (!canUseProfiles()) return;
+      clearDeploymentCheck();
+      showUrlError();
+      try {
+        R.saveConnectionHttpOptions(allowLocalhost.checked, allowInsecureLanHttp.checked);
+        status();
+      } catch {
+        readHttpOptions();
+        status("Browser storage is unavailable.", "error");
+      }
+      render();
+    });
+    window.addEventListener("storage", event => {
+      if (!shown || !canUseProfiles() || !event.key?.endsWith(":http-options")) return;
+      readHttpOptions();
+      clearDeploymentCheck();
+      showUrlError();
+      render();
+    });
+    form.addEventListener("input", event => {
+      const entry = Object.entries(fields).find(([, input]) => input === event.target);
+      if (!entry || !canUseProfiles()) return;
+      const [field, input] = entry;
+      const id = picker.value, draft = drafts.get(id) || {};
+      // Restore only edited fields so a newer saved value for any other field survives.
+      if (input.value === (baseline?.[field] ?? "")) delete draft[field];
+      else draft[field] = input.value;
+      if (Object.keys(draft).length) drafts.set(id, draft);
+      else drafts.delete(id);
+      clearDeploymentCheck();
+      if (input === profileUrl) showUrlError();
+      status();
+      render();
+    });
     form.addEventListener("submit", saveProfile);
     test.addEventListener("click", () => void testProfile());
     download.addEventListener("click", () => {
       if (!canView()) return;
       const target = candidate();
-      if (target) R.dl("config.js", R.configSource({ supabaseUrl: target.url, supabaseKey: target.key }));
+      if (!target) return;
+      const httpOption = R.localHttpOption(target.url);
+      R.dl("config.js", R.configSource({
+        supabaseUrl: target.url,
+        supabaseKey: target.key,
+        ...(httpOption ? { [httpOption]: true } : {}),
+      }));
     });
     deploy.addEventListener("click", () => {
       if (deploy.disabled || deploy.hidden) return;
@@ -451,13 +614,21 @@
     return {
       clear,
       show(open) {
-        if (!open || !canView()) {
+        const manageProfiles = canUseProfiles();
+        if (!manageProfiles) drafts.clear();
+        if (!canView()) {
           if (shown) clear();
+        } else if (!open) {
+          if (shown) clear({ preserveDrafts: manageProfiles });
         } else if (!shown) {
           shown = true;
+          readHttpOptions();
           renderSummary();
-          if (canUseProfiles()) void loadProfiles();
-        } else if (!canUseProfiles() && registry) {
+          if (manageProfiles) {
+            R.rememberDefaultConnection(activeConnection());
+            void loadProfiles();
+          }
+        } else if (!manageProfiles && registry) {
           clear();
           shown = true;
         }
@@ -491,7 +662,7 @@
       activeTab = selected?.dataset.databaseTab || "backup";
       for (const tab of tabs) {
         const active = tab === selected;
-        tab.hidden = !available.includes(tab);
+        tab.disabled = !available.includes(tab);
         tab.tabIndex = active ? 0 : -1;
         tab.setAttribute("aria-selected", String(active));
         tab.classList.toggle("active", active);

@@ -70,6 +70,19 @@
       description: "Keep current administrator access and this installation’s issued-code reservations.",
     },
   };
+  const restoreTableLabels = {
+    "public.guests": "interface.messages.guests",
+    "public.households": "interface.messages.households",
+    "public.event_settings": "interface.messages.event_settings",
+    "public.rsvp_submissions": "interface.messages.database_wipe_rsvp_count",
+    "public.rsvp_response_audit": "interface.messages.restore_table_rsvp_response_audit",
+    "public.backup_restore_audit": "interface.messages.restore_table_backup_restore_audit",
+    "public.rsvp_household_audit": "interface.messages.restore_table_rsvp_household_audit",
+    "public.admin_membership_audit": "interface.messages.restore_table_admin_membership_audit",
+    "public.guest_session_responses": "interface.messages.restore_table_guest_session_responses",
+    "public.invitation_send_queue": "interface.messages.restore_table_invitation_send_queue",
+    "public.invitation_access_audit": "interface.messages.restore_table_invitation_access_audit",
+  };
   const restoreFileMode = () => backup?.payload?.selection?.mode;
   const canRestoreBackup = () => ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("restoreBackup");
   function restorePlan() {
@@ -2141,7 +2154,8 @@
     replacementToken = null;
     $("replacementSafetyStatus").textContent = "";
     preview = null;
-    $("backupPreview").replaceChildren();
+    $("backupPreviewStatus").replaceChildren();
+    $("backupPreviewReport").replaceChildren();
   }
   function resetRestorePreview() {
     clearRestorePreview();
@@ -2189,6 +2203,94 @@
       previewBox.append(ctx.R.dom("p", { class: "micro" },
         T("Cleared planning sections: {sections}", { sections: cleared.join(", ") })));
   }
+  function renderRestoreCountTable(rows, compare, technical = false) {
+    const { dom } = ctx.R;
+    const number = new Intl.NumberFormat(I.locale());
+    const delta = new Intl.NumberFormat(I.locale(), { signDisplay: "exceptZero" });
+    const table = dom("table", { class: "backup-restore-counts" });
+    if (compare && !technical) table.classList.add("backup-restore-differences");
+    table.setAttribute("aria-label", T(technical ? "interface.messages.restore_all_table_counts" : compare
+      ? "interface.messages.restore_comparison_heading" : "interface.messages.restore_backup_counts_heading",
+    { count: number.format(rows.length) }));
+    const labels = ["interface.messages.restore_table_name"];
+    const differenceLabel = "interface.messages.restore_count_difference";
+    if (compare) labels.push("interface.messages.restore_current_count");
+    labels.push("interface.messages.restore_backup_count");
+    if (compare) labels.push(differenceLabel);
+    const head = table.createTHead().insertRow();
+    for (const label of labels) {
+      const cell = dom("th");
+      cell.scope = "col";
+      if (label === differenceLabel) {
+        const symbol = dom("span", { class: "backup-restore-difference-symbol" }, "±");
+        symbol.setAttribute("aria-hidden", "true");
+        cell.append(dom("span", { class: "backup-restore-difference-label" }, T(label)), symbol);
+      } else cell.textContent = T(label);
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const { name, current, count, change, preserved } of rows) {
+      const row = body.insertRow();
+      const heading = dom("th");
+      heading.scope = "row";
+      const label = Object.hasOwn(restoreTableLabels, name) && restoreTableLabels[name];
+      if (technical || !label) heading.append(dom("code", {}, name));
+      else heading.textContent = T(label);
+      row.append(heading);
+      if (compare) row.insertCell().textContent = current === undefined ? "—" : number.format(current);
+      row.insertCell().textContent = number.format(count);
+      if (compare) {
+        const cell = row.insertCell();
+        cell.textContent = preserved ? T("Preserved") : change === undefined ? "—" : delta.format(change).replace(/^-/, "−");
+        if (!preserved && change) cell.dataset.restoreDelta = change > 0 ? "increase" : "decrease";
+      }
+    }
+    return table;
+  }
+  function renderRestorePreview(result) {
+    const { dom } = ctx.R;
+    const status = $("backupPreviewStatus"), report = $("backupPreviewReport");
+    const heading = dom("h3", { class: "backup-restore-result-name" }, result.event_name);
+    if (result.can_restore) {
+      const check = dom("span", { class: "backup-restore-result-check" }, "✓");
+      check.setAttribute("aria-hidden", "true");
+      const message = dom("div");
+      message.append(dom("h4", {}, T("interface.messages.restore_rehearsal_title")),
+        dom("p", { class: "micro" }, T("interface.messages.restore_rehearsal_no_writes")));
+      const banner = dom("div", { class: "backup-restore-result-success" });
+      banner.append(check, message);
+      status.replaceChildren(heading, banner);
+    } else {
+      status.replaceChildren(heading, dom("p", {}, T("interface.messages.this_destination_cannot_be_restored") + (result.reason || "")));
+    }
+
+    const compare = Boolean(result.can_restore && result.current_counts);
+    const kept = new Set(compare ? result.preserved_tables || [] : []);
+    const rows = Object.entries(result.counts).map(([name, count]) => {
+      const current = compare && Number.isSafeInteger(result.current_counts[name])
+        ? result.current_counts[name] : undefined;
+      return { name, count, current, change: current === undefined ? undefined : count - current, preserved: kept.has(name) };
+    });
+    if (compare) {
+      const comparable = rows.filter(row => !row.preserved && row.change !== undefined);
+      const differences = comparable.filter(row => row.change !== 0).sort((a, b) => a.change - b.change);
+      const matching = comparable.length - differences.length;
+      report.append(dom("h4", {}, T("interface.messages.restore_comparison_heading")),
+        dom("p", { class: "micro" }, T("interface.messages.restore_count_summary", { different: differences.length, matching })));
+      if (differences.length) report.append(renderRestoreCountTable(differences, true));
+      const keptCount = rows.filter(row => row.preserved).length;
+      if (keptCount) report.append(dom("p", { class: "micro" }, T("interface.messages.restore_kept_table_counts", { count: keptCount })));
+    } else {
+      report.append(dom("h4", {}, T("interface.messages.restore_backup_counts_heading")),
+        renderRestoreCountTable(rows.filter(row => row.count > 0), false));
+    }
+    if (rows.length) {
+      const details = dom("details", { class: "backup-restore-table-details" });
+      details.append(dom("summary", {}, T("interface.messages.restore_all_table_counts", { count: rows.length })),
+        renderRestoreCountTable(rows, compare, true));
+      report.append(details);
+    }
+  }
   async function prepareRestore(download) {
     const actor = ctx.getActor();
     const candidate = backup, selection = restoreSelection, operation = restoreOperation(),
@@ -2197,7 +2299,7 @@
       actor === ctx.getActor() && candidate === backup && selection === restoreSelection &&
       operation === restoreOperation() && ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("restoreBackup") &&
       (!action || window.RSVP_ADMIN_ACCESS.can("full"));
-    const previewBox = $("backupPreview"), safetyStatus = $("replacementSafetyStatus");
+    const previewStatus = $("backupPreviewStatus"), safetyStatus = $("replacementSafetyStatus");
     restorePreparationPending = true;
     replacementToken = null;
     safetyStatus.textContent = "";
@@ -2216,7 +2318,8 @@
         return;
       }
       preview = null;
-      previewBox.textContent = T("interface.messages.validating_backup");
+      $("backupPreviewReport").replaceChildren();
+      previewStatus.textContent = T("interface.messages.validating_backup");
       const result = action
         ? await rpc(action.preview, { p_backup: candidate })
         : await rpc("admin_preview_backup", { p_backup: candidate, ...backupOptions() });
@@ -2228,19 +2331,7 @@
         return;
       }
       preview = result;
-      previewBox.replaceChildren(
-        ctx.R.dom("h3", {}, preview.event_name),
-        ctx.R.dom("p", {}, preview.can_restore
-          ? T("interface.messages.restore_rehearsal_passed_no_data_was_changed")
-          : T("interface.messages.this_destination_cannot_be_restored") + (preview.reason || "")),
-      );
-      for (const [name, count] of Object.entries(preview.counts)) {
-        const current = preview.current_counts?.[name] || 0;
-        if (!count && !current) continue;
-        const change = !action ? count : preview.preserved_tables?.includes(name)
-          ? current + " · " + T("Preserved") : current + " → " + count;
-        previewBox.append(ctx.R.dom("p", { class: "micro" }, name + ": " + change));
-      }
+      renderRestorePreview(result);
       if (action && preview.can_restore)
         safetyStatus.textContent = T("Save a Full copy of the current event before continuing.");
     } catch (error) {
@@ -2249,7 +2340,7 @@
           await checkRestoreOptions(true);
         } else {
           if (!download) preview = null;
-          const status = download ? safetyStatus : previewBox;
+          const status = download ? safetyStatus : previewStatus;
           status.textContent = ctx.R.safeError(error);
         }
       }
@@ -2476,7 +2567,7 @@
       } catch (error) {
         if (generation === fileGeneration) {
           backup = null;
-          $("backupPreview").textContent = ctx.R.safeError(error);
+          $("backupPreviewStatus").textContent = ctx.R.safeError(error);
           mode();
         }
       }
@@ -2547,7 +2638,7 @@
           await checkRestoreOptions(true);
         } else {
           if (action) clearRestorePreview();
-          $("backupPreview").textContent = ctx.R.safeError(error);
+          $("backupPreviewStatus").textContent = ctx.R.safeError(error);
         }
       } finally {
         restoreForm.removeAttribute("aria-busy");

@@ -2,11 +2,11 @@
 .guest-completed-responses.panel {
   padding: clamp(16px, 3vw, 24px);
 }
-.guest-completed-responses h2 {
+.guest-completed-responses > h2 {
   font-size: 1.2rem;
   margin: 0 0 8px;
 }
-.guest-completed-response + .guest-completed-response {
+.guest-completed-response:not(.hidden) + .guest-completed-response {
   border-top: 1px solid var(--line);
 }
 .guest-completed-response > summary {

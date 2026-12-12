@@ -12,3 +12,7 @@ verify_jwt = false
 [functions.invitation-shortcuts]
 verify_jwt = false
 
+# Each request is authorized by a live administrator or a published invitation.
+[functions.photo-sharing]
+verify_jwt = false
+

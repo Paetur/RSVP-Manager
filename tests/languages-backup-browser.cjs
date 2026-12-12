@@ -186,6 +186,10 @@ async function run(type){const browser=await type.launch({headless:true});try{
  const preview=await browser.newPage({viewport:{width:820,height:1180},hasTouch:true});
  preview.on('pageerror',e=>errors.push(e.message));
  const previewFixture=`
+ window.RSVP_CONFIG={...window.RSVP_CONFIG,supabaseUrl:location.origin};
+ const previewFetch=window.fetch;
+ window.fetch=(url,options)=>String(url).includes('/functions/v1/photo-sharing')
+   ?localeFetch(url,options):previewFetch(url,options);
  const previewRpc=client.rpc;
  window.__previewRequests=[];
  client.rpc=async(name,args)=>{
@@ -193,7 +197,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
    window.__previewRequests.push(args);
    if(sessionStorage.getItem('denyPreview'))return {error:{code:'PT401',message:'Sign in again'}};
    const eventData={event:{event_name:'Preview event',default_language:'en',is_published:false},content:{en:'Welcome to the preview'},sessions:[{id:s1,name:'Dinner'}]};
-   const invitation=args.p_sample||args.p_household_id?{household:{name:args.p_sample?null:'Example household',rsvp_state:'open'},guests:[{id:'g',first_name:'Alex'}],invitations:[{guest_id:'g',session_id:s1,requires_rsvp:true}]}:null;
+   const invitation=args.p_sample||args.p_household_id?{household:{...(args.p_sample?{}:{id:args.p_household_id}),name:args.p_sample?null:'Example household',rsvp_state:'open'},guests:[{id:'g',first_name:'Alex'}],invitations:[{guest_id:'g',session_id:s1,requires_rsvp:true}]}:null;
    const food=invitation?{stage:'selection',interest:true,items:[{id:'dish',name_en:'Test dish',quantity_needed:2,claimed_total:0}],claims:[],confirmed:false}:null;
    return {data:{eventData,invitation,food,households:[{id:h1,name:'Example household'}]}};
  };
@@ -202,14 +206,44 @@ async function run(type){const browser=await type.launch({headless:true});try{
  `;
  await preview.route('**/supabase.min.js',r=>r.fulfill({contentType:'text/javascript',body:mock+'\n'+extra+'\n'+previewFixture}));
  const base='http://127.0.0.1:'+server.address().port;
+ const previewPhotoRequests=[];
+ await preview.route(url=>url.pathname==='/functions/v1/photo-sharing',async route=>{
+  const request=route.request();
+  if(request.method()==='GET')return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64')});
+  previewPhotoRequests.push({body:request.postDataJSON(),authorization:request.headers().authorization});
+  const photo={name:'album.jpg',mode:'supabase',url:'/functions/v1/photo-sharing?media=preview-approved',uploadedAt:'2026-12-11T09:00:00Z'};
+  return route.fulfill({json:{
+   ok:true,settings:{mode:'supabase',uploadsOpen:true,guestAlbumVisible:true,maxPerHousehold:20},remaining:20,
+   photos:[{...photo,id:'preview-approved',status:'approved'},{...photo,id:'preview-pending',status:'pending'}],
+  }});
+ });
  await preview.goto(base+'/#guest-preview=landing');
  await preview.locator('#guestEventName').filter({hasText:'Preview event'}).waitFor();
  assert.equal(await preview.locator('#invitationCard').isVisible(),false);
  assert.equal(await preview.locator('#inviteCode').isDisabled(),true);
  assert.equal(await preview.locator('#guestPreviewLabel').count(),0);
- await preview.goto(base+'/#guest-preview=sample');
- await preview.reload();
+ assert.equal(await preview.locator('#guestPhotoSharing').isVisible(),false);
+ assert.equal(previewPhotoRequests.length,0);
+ await preview.getByRole('link',{name:'Sample household',exact:true}).click();
  await preview.getByRole('heading',{name:'Sample household'}).waitFor();
+ const choosePhotos=preview.getByRole('button',{name:'Choose photos',exact:true});
+ await choosePhotos.waitFor();
+ await preview.getByRole('heading',{name:'Guest album',exact:true}).waitFor();
+ const albumPhoto=preview.locator('[data-photo-id="preview-approved"] img');
+ await albumPhoto.waitFor();
+ await albumPhoto.scrollIntoViewIfNeeded();
+ await preview.waitForFunction(()=>document.querySelector('[data-photo-id="preview-approved"] img')?.naturalWidth>0);
+ assert.equal(await preview.locator('[data-photo-id="preview-pending"]').count(),0);
+ assert.deepEqual(previewPhotoRequests[0],{body:{action:'preview-state',householdId:null},authorization:'Bearer synthetic-session-token'});
+ await preview.locator('.guest-photo-upload input[type=file]').setInputFiles({name:'try.jpg',mimeType:'image/jpeg',buffer:Buffer.alloc(32)});
+ const sharePhotos=preview.getByRole('button',{name:'Share selected photos',exact:true});
+ await sharePhotos.waitFor();
+ assert.equal(await sharePhotos.isDisabled(),true);
+ assert.deepEqual(await preview.evaluate(()=>RSVP_PHOTO_SHARING.uploadFiles({
+  householdId:'sample',files:[new File(['test'],'try.jpg',{type:'image/jpeg'})],uploadId:crypto.randomUUID(),
+ })),{ok:false,reason:'closed'});
+ assert.deepEqual(await preview.evaluate(()=>RSVP_PHOTO_SHARING.approve('preview-pending')),{ok:false,reason:'closed'});
+ assert.ok(previewPhotoRequests.every(({body})=>body.action==='preview-state'&&!Object.hasOwn(body,'code')));
  assert.equal(await preview.locator('.guest-add-person>summary').innerText(),'Add person');
  assert.equal(await preview.locator('#householdGuestHost').evaluate(n=>n.parentElement===document.querySelector('.rsvp-session:last-of-type')&&!!n.previousElementSibling?.classList.contains('rsvp-guest')),true,'Add person is directly after the last attendance name');
  assert.equal(await preview.locator('form form').count(),0,'RSVP and add-person forms are separate');
@@ -251,13 +285,15 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await preview.locator('#confirmFood').isVisible(),false);
  const target=await preview.evaluate(()=>fixtures.households[0].id);
  await preview.goto(base+'/#guest-preview='+target);
- await preview.reload();
  await preview.getByRole('heading',{name:'Example household'}).waitFor();
+ await choosePhotos.waitFor();
+ assert.deepEqual(previewPhotoRequests.at(-1),{body:{action:'preview-state',householdId:target},authorization:'Bearer synthetic-session-token'});
  assert.equal(await preview.evaluate(()=>window.__previewRequests[0].p_sample),false);
  await preview.evaluate(()=>sessionStorage.setItem('denyPreview','true'));
  await preview.reload();
  await preview.getByRole('link',{name:'Sign in to preview'}).waitFor();
  assert.equal(await preview.locator('#invitationCard').isVisible(),false);
+ assert.equal(await preview.locator('#guestPhotoSharing').isVisible(),false);
  assert.match(await preview.locator('#guestPreviewSignIn').getAttribute('href'),/\/admin\/#guest-preview=/);
  await preview.evaluate(()=>sessionStorage.removeItem('denyPreview'));
  await preview.getByRole('link',{name:'Sign in to preview'}).click();
@@ -339,6 +375,6 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await dinner.locator('.rsvp-bulk').count(),0);
  assert.equal(await guest.locator('#welcomeMessage').textContent(),'Welcome');
  assert.deepEqual(errors,[]);await guest.close();
- console.log('PASS '+type.name()+': language management/fallback, persistent translations, backup download, backup validation, preview isolation and reviewed RSVP with retry');
+ console.log('PASS '+type.name()+': language management/fallback, persistent translations, backup download, backup validation, read-only preview Photo Sharing and reviewed RSVP with retry');
  }finally{await browser.close();}}
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));try{await run(chromium);if(process.env.RSVP_TEST_BROWSER!=='chromium')await run(webkit);}finally{server.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

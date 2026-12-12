@@ -126,23 +126,17 @@ export function schemaPlan(installer: string) {
         missing: `to_regclass(${quote(table)}) IS NULL`,
       });
       // Refuse incompatible existing tables instead of inventing destructive ALTERs.
-      for (const line of sql
-        .slice(sql.indexOf("(") + 1, sql.lastIndexOf(")"))
-        .split("\n")) {
-        const column = line
-          .trim()
-          .match(
-            new RegExp(
-              `^(${identifier})\\s+(.+?)(?:\\s+DEFAULT|\\s+NOT NULL|\\s+PRIMARY KEY|\\s+REFERENCES|\\s+CHECK|\\s+UNIQUE|,?$)`,
-            ),
-          );
-        if (
-          !column ||
-          /^(CONSTRAINT|CHECK|PRIMARY|FOREIGN|UNIQUE)\b/.test(line.trim())
-        )
-          continue;
+      const definitions = statements(sql.slice(sql.indexOf("(") + 1, sql.lastIndexOf(")")), ",");
+      for (const definition of definitions) {
+        if (/^(CONSTRAINT|CHECK|PRIMARY|FOREIGN|UNIQUE)\b/.test(definition)) continue;
+        const column = definition.match(
+          new RegExp(
+            `^(${identifier})\\s+(.+?)(?:\\s+DEFAULT|\\s+NOT NULL|\\s+PRIMARY KEY|\\s+REFERENCES|\\s+CHECK|\\s+UNIQUE|$)`,
+          ),
+        );
+        if (!column) continue;
         const name = column[1],
-          type = column[2].replace(/,$/, "");
+          type = column[2];
         checks.push(
           `EXISTS (${columnCatalog(table, name)} AND atttypid=to_regtype(${quote(type)}))`,
         );
@@ -262,7 +256,7 @@ export function schemaPlan(installer: string) {
         missing: `EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=to_regclass(${quote(match[1])}) AND attname=${quote(match[2])} AND attidentity='')`,
       });
     } else if (
-      /^(GRANT |REVOKE |NOTIFY pgrst|ALTER TABLE \S+ ENABLE ROW LEVEL SECURITY|DO \$(?:admin_change_triggers|guest_overview_access)\$)/.test(
+      /^(GRANT |REVOKE |NOTIFY pgrst|ALTER TABLE \S+ ENABLE ROW LEVEL SECURITY|DO \$(?:admin_change_triggers|guest_overview_access|rsvp_photo_storage)\$)/.test(
         sql,
       )
     ) {
@@ -270,7 +264,7 @@ export function schemaPlan(installer: string) {
     } else if (
       /^INSERT INTO public\.(event_languages|event_settings) /.test(sql) ||
       sql === "INSERT INTO app_private.admin_change_clock DEFAULT VALUES" ||
-      /^INSERT INTO app_private\.(backup_origin|shortcut_runtime|guest_visit_scope)\(singleton\) VALUES\(true\)$/.test(sql)
+      /^INSERT INTO app_private\.(backup_origin|shortcut_runtime|guest_visit_scope|rsvp_photo_settings)\(singleton\) VALUES\(true\)$/.test(sql)
     ) {
       seeds.push(sql + " ON CONFLICT DO NOTHING");
     } else throw Error("Unsupported installer statement: " + sql.slice(0, 65));

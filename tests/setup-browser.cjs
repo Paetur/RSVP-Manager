@@ -438,33 +438,27 @@ const server = http.createServer((req, res) => {
       await page.close();
     }
     const secureSetup = "https://rsvp-local.example.invalid";
-    for (const state of ["locked", "verified", "unmarked", "unavailable", "http"]) {
-      const suppliedByHost = state !== "unmarked";
+    for (const state of ["locked", "verified", "unavailable", "http"]) {
       const locked = state !== "verified";
+      const config = { supabaseUrl: "https://setup.example.invalid", supabaseKey: "sb_publishable_synthetic" };
       const page = await browser.newPage();
       await page.addInitScript(sdk + ';window.__setupLocked=' + locked +
         ';window.__setupProbeFailure=' + (state === "unavailable") +
-        ';window.RSVP_CONFIG={supabaseUrl:"https://setup.example.invalid",supabaseKey:"sb_publishable_synthetic"};');
+        ';window.RSVP_CONFIG=' + JSON.stringify(config) + ';');
       const photoRequests = [];
       page.on("request", request => {
-        if (new URL(request.url()).pathname.startsWith("/photo-local/")) photoRequests.push(request.url());
+        if (new URL(request.url()).pathname === "/functions/v1/photo-sharing") photoRequests.push(request.url());
       });
       const testOrigin = state === "http" ? origin : secureSetup;
       await page.route(testOrigin + "/**", async route => {
         const url = new URL(route.request().url());
         const response = await route.fetch({ url: origin + url.pathname + url.search });
-        const marked = url.pathname === "/event/setup.html" && suppliedByHost;
-        if (!marked) return route.fulfill({ response });
-        const body = (await response.text()).replace(
-          /(<script src="js\/setup\.js[^"]+" )/,
-          "$1data-installed-photo-store ",
-        );
-        await route.fulfill({ response, body });
+        await route.fulfill({ response });
       });
       await page.route("**/supabase.min.js", route => route.fulfill({ contentType: "application/javascript", body: sdk }));
       await page.goto(testOrigin + "/event/setup.html");
       if (locked) await page.locator(state === "unavailable" ? "#setupProbeFailure:not(.hidden)" : "#setupClosed:not(.hidden)").waitFor();
-      const card = page.locator("#setupLocalPhotoStorage");
+      const card = page.locator("#setupPhotoSharing");
       if (state === "verified") {
         assert.equal(await card.isVisible(), false);
         await page.locator('[data-step-panel="1"] [data-next]').click();
@@ -481,7 +475,7 @@ const server = http.createServer((req, res) => {
         const target = await card.getByRole("link").evaluate(link => link.href);
         assert.equal(target, secureSetup + "/event/admin/#photo-storage-setup");
       }
-      assert.deepEqual(photoRequests, [], "setup never accesses the photo service before admin handoff");
+      assert.deepEqual(photoRequests, [], "setup never accesses the photo function before admin handoff");
       await page.close();
     }
     const installedConfig={supabaseUrl:"https://installed.example.invalid",supabaseKey:"sb_publishable_installed"},

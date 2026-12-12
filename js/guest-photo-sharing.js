@@ -1,12 +1,7 @@
 (function () {
   "use strict";
 
-  const formats = new Map([
-    ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"], ["png", "image/png"],
-    ["webp", "image/webp"], ["avif", "image/avif"], ["heic", "image/heic"],
-    ["heif", "image/heif"],
-  ]);
-  const photoTypes = new Set(formats.values());
+  const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
   function create({ host, t, getHousehold, getEventName, getEventTimezone, getLanguage }) {
     const store = window.RSVP_PHOTO_SHARING;
@@ -34,8 +29,13 @@
     album.setAttribute("aria-labelledby", albumTitle.id);
     album.append(albumHeading, albumHelp, albumEntries);
 
-    function photoCaption(photo) {
-      return photoAlbum.photoGroupLabel(photo, { eventName: getEventName?.(), fallbackName: t("Guest photos") });
+    function photoDetails(photo) {
+      const { householdName, guestName, takenAt } = photo.attribution || {};
+      return [
+        ["Household", householdName || "—"],
+        ["Guest", guestName || "—"],
+        ["Date taken", photoAlbum.captureDateLabel(takenAt, R, getLanguage?.())],
+      ];
     }
 
     function renderPhoto(photo) {
@@ -52,21 +52,28 @@
       preview.setAttribute("aria-label", label);
       preview.setAttribute("aria-haspopup", "dialog");
       const image = dom("img");
-      image.src = photo.src;
       image.alt = "";
       image.loading = "lazy";
+      image.decoding = "async";
+      let source = photo.thumbnailSrc || photo.src;
       image.addEventListener("error", () => {
+        if (source !== photo.src) {
+          source = photo.src;
+          image.src = source;
+          return;
+        }
         const url = new URL(photo.src, location.href);
-        if (url.origin !== location.origin) return;
+        if (url.origin !== location.origin && !store.safeAssetUrl?.(url.href)) return;
         const download = dom("a", {}, photo.name);
         download.href = url.href;
         download.download = photo.name;
         entry.replaceChildren(download);
-      }, { once: true });
+      });
+      image.src = source;
       preview.addEventListener("click", () => {
         const opened = photoAlbum.openPhoto({
           R, T: t, photoId: photo.id, getPhotos: () => visiblePhotos, trigger: preview,
-          key: previewKey, getCaption: photoCaption, allowDownload: true,
+          key: previewKey, getReviewDetails: photoDetails, allowDownload: true,
         });
         if (!opened) return;
         viewer = opened;
@@ -120,22 +127,10 @@
       viewer?.refresh();
     }
 
-    if (store.previewAlbumOnly) {
-      host.append(album);
-      const render = () => {
-        const settings = store.getSettings();
-        const visible = store.isAlbumReady(settings) && settings.albumEnabled === true;
-        host.classList.toggle("hidden", !visible);
-        renderAlbum(visible);
-      };
-      store.subscribe(render);
-      return { render };
-    }
-
     const upload = dom("section", { class: "panel guest-photo-upload" });
     const label = dom("span", { class: "eyebrow" });
     const title = dom("h2", { id: "guestPhotoSharingTitle" });
-    const help = dom("p", { class: "muted" });
+    const help = dom("p", { id: "guestPhotoSharingHelp", class: "muted" });
     const allowance = dom("div", { class: "guest-photo-allowance" });
     const use = dom("strong", { id: "guestPhotoSharingUsage" });
     const remaining = dom("span", { class: "small muted" });
@@ -143,52 +138,70 @@
     const controls = dom("div", { class: "guest-photo-controls" });
     const fileInput = dom("input", { type: "file", class: "hidden" });
     const choose = dom("button", { type: "button", class: "btn" });
-    const sample = dom("button", { type: "button", class: "btn secondary" });
     const review = dom("div", { class: "guest-photo-controls guest-photo-selection hidden" });
     const count = dom("strong", { class: "small" });
     const share = dom("button", { type: "button", class: "btn" });
     const clear = dom("button", { type: "button", class: "btn secondary" });
     const unavailable = dom("p", { class: "muted small hidden" });
-    const previewHelp = dom("p", { class: "muted small" });
-    const status = dom("p", { class: "notice hidden" });
+    const status = dom("p", { id: "guestPhotoSharingStatus", class: "notice hidden" });
+    const uploadProgress = dom("progress", { class: "photo-sharing-upload-progress hidden" });
+    const progressLabels = {
+      preparing: "interface.messages.photo_sharing_upload_preparing",
+      uploading: "interface.messages.photo_sharing_upload_transferring",
+      verifying: "interface.messages.photo_sharing_upload_verifying",
+    };
 
     upload.setAttribute("aria-labelledby", title.id);
+    share.setAttribute("aria-describedby", help.id);
     meter.setAttribute("aria-labelledby", use.id);
     status.setAttribute("role", "status");
+    uploadProgress.setAttribute("aria-labelledby", status.id);
     fileInput.multiple = true;
-    fileInput.accept = "image/*,.heic,.heif";
+    fileInput.accept = store.acceptTypes;
     controls.append(fileInput, choose);
-    if (!store.installed) controls.append(sample);
     review.append(count, share, clear);
     allowance.append(use, meter, remaining);
-    upload.append(label, title, help, allowance, controls, review, unavailable, status);
-    if (!store.installed) upload.append(previewHelp);
+    upload.append(label, title, help, allowance, controls, review, unavailable, uploadProgress, status);
     host.append(upload, album);
 
-    let selection = [], message = null, visibleHousehold = null, visibleProvider = null, visibleScope;
-    let uploading = false, uploadId = null;
+    let selection = [], message = null, visibleHousehold = null, visibleScope;
+    let activeUpload = null, uploadId = null, retrying = false;
 
     function current() {
       const settings = store.getSettings();
       const household = getHousehold();
-      const limit = (household?.guestCount || 0) * (settings.perGuestLimit || 0);
-      const used = household ? store.getUploadCount(household.id) : 0;
-      const left = Math.max(0, limit - used);
-      return { settings, household, limit, used, left, scope: store.invitationScope, real: store.isRealLocal(settings) };
+      const limit = settings.maxPerHousehold;
+      const left = Math.min(limit, store.getRemaining());
+      const used = limit - left;
+      return { settings, household, limit, used, left, scope: store.invitationScope };
+    }
+
+    function resetSelection() {
+      selection = [];
+      uploadId = null;
+      retrying = false;
+      message = null;
+    }
+
+    function renderUploadStatus(householdId, scope) {
+      const attempt = activeUpload?.householdId === householdId && activeUpload?.scope === scope ? activeUpload : null;
+      const progress = attempt?.progress;
+      const key = progressLabels[progress?.phase];
+      const text = attempt
+        ? t(key || "interface.messages.photo_sharing_guest_uploading", progress)
+        : message && t(message.key, message.params);
+      const type = attempt ? "info" : message?.type || "info";
+      if (status.textContent !== (text || "") || status.dataset.notificationType !== type)
+        showStatus(status, text, type);
+      uploadProgress.classList.toggle("hidden", !progress);
     }
 
     function render() {
-      const { settings, household, used, limit, left, scope, real } = current();
+      const { settings, household, used, limit, left, scope } = current();
       const available = !!(household && store.isDestinationReady(settings));
       const albumVisible = !!(household && settings.albumEnabled && store.isAlbumReady(settings));
-      if (visibleHousehold !== household?.id || visibleScope !== scope || (!store.installed &&
-          (visibleProvider !== settings.storageProvider || !available || !settings.uploadsOpen))) {
-        selection = [];
-        uploadId = null;
-        message = null;
-      }
+      if (visibleHousehold !== household?.id || visibleScope !== scope) resetSelection();
       visibleHousehold = household?.id;
-      visibleProvider = settings.storageProvider;
       visibleScope = scope;
       host.classList.toggle("hidden", !available && !albumVisible);
       upload.classList.toggle("hidden", !available);
@@ -197,108 +210,103 @@
         return;
       }
 
-      const canShare = settings.uploadsOpen && left > 0;
+      const canChoose = settings.uploadsOpen && left > 0;
+      const canShare = canChoose || (settings.uploadsOpen && retrying && selection.length > 0);
+      const preview = scope?.preview === true;
+      const uploading = !!activeUpload;
+      const pickerFull = selection.length >= Math.min(left, store.maxFilesPerBatch);
       label.textContent = t("interface.messages.photo_sharing");
       title.textContent = t("interface.messages.photo_sharing_guest_title");
-      help.textContent = t("interface.messages.photo_sharing_guest_help");
+      help.textContent = t(preview ? "interface.messages.guest_preview_discard" : "interface.messages.photo_sharing_guest_help");
       use.textContent = t("interface.messages.photo_sharing_guest_limit", { used, limit });
       remaining.textContent = t("interface.messages.photo_sharing_guest_available", { remaining: left });
       meter.max = Math.max(1, limit);
       meter.value = Math.min(used, limit);
       choose.textContent = t("interface.messages.photo_sharing_choose");
-      sample.textContent = t("interface.messages.photo_sharing_sample");
-      controls.classList.toggle("hidden", !canShare);
+      controls.classList.toggle("hidden", !canChoose);
       review.classList.toggle("hidden", !canShare || !selection.length);
-      fileInput.disabled = choose.disabled = sample.disabled = clear.disabled = uploading;
+      fileInput.disabled = choose.disabled = uploading || retrying || pickerFull;
+      clear.disabled = uploading;
       count.textContent = t("interface.messages.photo_sharing_selected", { count: selection.length });
-      share.textContent = t("interface.messages.photo_sharing_share");
+      share.textContent = t(retrying ? "Retry" : "interface.messages.photo_sharing_share");
       clear.textContent = t("Cancel");
-      share.disabled = uploading || selection.length > left;
+      share.disabled = preview || uploading || (!retrying && selection.length > left);
       unavailable.classList.toggle("hidden", canShare);
       unavailable.textContent = t(settings.uploadsOpen ? "interface.messages.photo_sharing_guest_full" : "interface.messages.photo_sharing_guest_closed");
-      if (!store.installed) previewHelp.textContent = t(real ? "interface.messages.photo_sharing_guest_local_help"
-        : "interface.messages.photo_sharing_guest_preview_help");
-      showStatus(status, uploading ? t("interface.messages.photo_sharing_guest_uploading") :
-        message && t(message.key, message.params), message?.type);
+      renderUploadStatus(household?.id, scope);
       renderAlbum(albumVisible);
     }
 
-    function select(files) {
+    function addFiles(picked) {
+      if (activeUpload || retrying) return;
       const { left } = current();
-      selection = [];
-      uploadId = null;
-      if (files.some((file) => !file)) {
-        message = { key: "interface.messages.photo_sharing_guest_invalid", type: "warning" };
-      } else if (files.length > left) {
-        message = { key: "interface.messages.photo_sharing_guest_over_limit", params: { remaining: left }, type: "warning" };
-      } else {
-        selection = files;
-        if (files[0]?.file) uploadId = randomId();
-        message = null;
+      const available = Math.max(0, Math.min(left, store.maxFilesPerBatch) - selection.length);
+      const { files, reason } = store.prepareUploadFiles(picked, available);
+      // Keep selected photos across picker openings and avoid sharing guests' filenames.
+      if (files.length) {
+        const added = files.map(({ file, type }, index) => ({
+          file, type, size: file.size, name: `photo-${selection.length + index + 1}.${extensions[type]}`,
+        }));
+        selection = [...selection, ...added];
+        uploadId = randomId();
       }
+      const warning = {
+        invalid: "Choose JPEG, PNG, or WebP photos.",
+        size: "interface.messages.photo_sharing_guest_upload_too_large",
+        limit: "interface.messages.photo_sharing_guest_over_limit",
+      }[reason];
+      message = warning ? { key: warning, params: { remaining: available }, type: "warning" } : null;
       render();
+      if (selection.length && !share.disabled) share.focus();
     }
 
     choose.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => {
       if (!fileInput.files.length) return;
-      const { real } = current();
-      const files = Array.from(fileInput.files, (file, index) => {
-        const extension = file.name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
-        const type = file.type && file.type !== "application/octet-stream" ? file.type : formats.get(extension);
-        if (!photoTypes.has(type) || !file.size) return null;
-        const suffix = formats.get(extension) === type ? extension : Array.from(formats.keys()).find((format) => formats.get(format) === type);
-        // Keep real bytes in the temporary selection while showing generated names.
-        return { name: `photo-${index + 1}.${suffix}`, size: file.size, type, ...(real && { file }) };
-      });
+      const picked = Array.from(fileInput.files);
       fileInput.value = "";
-      select(files);
-      if (selection.length) share.focus();
-    });
-    sample.addEventListener("click", () => {
-      const numberedSamples = [1, 2, 3].slice(0, current().left);
-      select(numberedSamples.map((number) => ({ name: `sample-photo-${number}.jpg`, size: 2400000, type: "image/jpeg" })));
-      if (selection.length) share.focus();
+      addFiles(picked);
     });
     clear.addEventListener("click", () => {
-      select([]);
+      resetSelection();
+      render();
       choose.focus();
     });
     share.addEventListener("click", async () => {
-      const { household, settings, scope } = current();
-      if (uploading || !household || !selection.length) return;
+      const { household, scope } = current();
+      if (scope?.preview || activeUpload || share.disabled || !household || !selection.length) return;
       const files = selection;
-      const real = !!files[0].file;
+      const attempt = {
+        householdId: household.id, scope,
+        progress: { phase: "preparing", current: 1, total: files.length },
+      };
+      activeUpload = attempt;
+      message = null;
+      render();
       let result;
-      if (real) {
-        uploading = true;
-        message = null;
-        render();
-        try {
-          result = await store.uploadFiles({ householdId: household.id, files, uploadId });
-        } catch (_) {
-          result = { ok: false, reason: "network" };
-        } finally {
-          uploading = false;
-        }
-      } else {
-        result = store.addUploads({ householdId: household.id, guestCount: household.guestCount, files });
+      try {
+        const onProgress = progress => {
+          if (activeUpload !== attempt || getHousehold()?.id !== household.id || store.invitationScope !== scope) return;
+          attempt.progress = progress;
+          renderUploadStatus(household.id, scope);
+        };
+        result = await store.uploadFiles({ householdId: household.id, files, uploadId, onProgress });
+      } catch (_) {
+        result = { ok: false, reason: "network" };
+      } finally {
+        activeUpload = null;
       }
       const latest = current();
-      if (latest.household?.id !== household.id || latest.scope !== scope ||
-          (!store.installed && latest.settings.storageProvider !== settings.storageProvider)) {
+      if (latest.household?.id !== household.id || latest.scope !== scope) {
         render();
         return;
       }
-      const chooseAgain = real && ["closed", "invalid", "limit", "size", "upload-conflict"].includes(result.reason);
-      if (result.ok || chooseAgain) {
-        selection = [];
-        uploadId = null;
-      }
+      const chooseAgain = ["closed", "invalid", "limit", "size", "upload-conflict"].includes(result.reason);
+      if (result.ok || chooseAgain) resetSelection();
+      retrying = !result.ok && !chooseAgain;
       if (result.ok) {
         message = {
-          key: store.installed ? "interface.messages.photo_sharing_guest_saved" : real
-            ? "interface.messages.photo_sharing_guest_local_saved" : "interface.messages.photo_sharing_guest_shared",
+          key: "interface.messages.photo_sharing_guest_saved",
           params: { count: result.count ?? files.length },
         };
       } else {
@@ -306,7 +314,7 @@
           limit: "interface.messages.photo_sharing_guest_over_limit",
           storage: "interface.messages.photo_sharing_guest_storage",
           closed: "interface.messages.photo_sharing_guest_closed",
-          invalid: "interface.messages.photo_sharing_guest_invalid",
+          invalid: "Choose JPEG, PNG, or WebP photos.",
           size: "interface.messages.photo_sharing_guest_upload_too_large",
         };
         message = {

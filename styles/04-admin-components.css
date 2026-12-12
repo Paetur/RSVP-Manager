@@ -1237,6 +1237,10 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   height: 3px;
   background: var(--teal);
 }
+#adminApp button[role="tab"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .translation-tabs button:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: -2px;

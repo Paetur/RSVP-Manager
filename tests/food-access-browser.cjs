@@ -340,7 +340,9 @@ async function testPermissions(browser) {
   assert.deepEqual(readOnly.liveRequests, []);
 
   const noFood = await setup(browser, { food: "none" });
-  assert.equal(await noFood.page.getByRole("tab", { name: "Food", exact: true }).isVisible(), false);
+  const unavailableFood = noFood.page.getByRole("tab", { name: "Food", exact: true });
+  assert.equal(await unavailableFood.isVisible(), true);
+  assert.equal(await unavailableFood.isDisabled(), true);
   const invitations = (await manageSessionHouseholds(noFood.page)).dialog;
   await assertInvitationOnly(invitations);
   assert.ok(await invitations.getByRole("checkbox", { name: "Maple household", exact: true }).isChecked());

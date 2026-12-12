@@ -1236,6 +1236,23 @@ html[data-theme="dark"] code {
   padding: 20px;
 }
 .record-popup::backdrop { background: rgb(0 0 0 / 55%); }
+.admin-confirmation.record-popup { width: min(450px, calc(100vw - 24px)); }
+.admin-confirmation > p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.admin-confirmation > .form-actions { justify-content: flex-end; flex-wrap: wrap; margin: 16px 0 0; }
+.admin-confirmation > .form-feedback:not(:empty) { margin-top: 8px; text-align: right; }
+@media (max-width: 700px) {
+  .admin-confirmation.record-popup {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+  }
+  .admin-confirmation > .form-actions > .btn { flex: 1 1 auto; }
+}
 .admin-change-alert { width: min(28rem, calc(100vw - 24px)); text-align: center; }
 .admin-change-alert p { margin: .5rem 0 1rem; color: var(--muted); }
 .admin-change-alert .form-actions { justify-content: center; }

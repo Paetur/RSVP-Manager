@@ -7,17 +7,31 @@
     ["admin", "A–Z"],
   ];
   const organizer = photo => photo.source === "organizer";
-  const eventCategoryId = "organizer-event";
-  const eventPhoto = photo => organizer(photo) && (!photo.categoryId || photo.categoryId === eventCategoryId);
   const compare = (left, right) => left === right ? 0 : left < right ? -1 : 1;
 
   function photoGroupLabel(photo, { eventName, fallbackName } = {}) {
-    return photo.categoryName || (eventPhoto(photo) ? eventName : photo.householdName) || fallbackName;
+    return (organizer(photo) ? eventName : photo.householdName) || fallbackName;
   }
 
   function uploadDate(photo) {
     const uploaded = Date.parse(photo.uploadedAt);
     return Number.isFinite(uploaded) ? uploaded : Date.parse(photo.takenAt);
+  }
+
+  function captureDate(takenAt) {
+    if (typeof takenAt !== "string") return null;
+    const day = takenAt.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+    const date = day && new Date(day);
+    const localCapture = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(takenAt);
+    const time = Date.parse(localCapture ? takenAt + "Z" : takenAt);
+    if (date && Number.isFinite(time) && Number.isFinite(+date) && date.toISOString().startsWith(day))
+      return { day, time };
+    return null;
+  }
+
+  function captureDateLabel(takenAt, R, language) {
+    const date = captureDate(takenAt);
+    return date ? R.formatDate(date.day, language) : "—";
   }
 
   function groupsByDate(photos, { R, T, language, timeZone }) {
@@ -43,15 +57,13 @@
 
   function orderedPhotos(photos, language) {
     const alphabetical = new Intl.Collator(language, { sensitivity: "base", numeric: true });
-    const position = photo => Number.isSafeInteger(photo.order) && photo.order >= 0 ? photo.order : Infinity;
-    return [...photos].sort((left, right) =>
-      compare(position(left), position(right)) || alphabetical.compare(left.name, right.name));
+    return [...photos].sort((left, right) => alphabetical.compare(left.name, right.name));
   }
 
   function groups(photos, { R, T, grouping = "household", language = "en", timeZone, eventName, fallbackName }) {
     const sorted = orderedPhotos(photos, language);
-    const organizerPhotos = sorted.filter(eventPhoto);
-    const householdPhotos = sorted.filter(photo => !eventPhoto(photo));
+    const organizerPhotos = sorted.filter(organizer);
+    const householdPhotos = sorted.filter(photo => !organizer(photo));
     const pinned = organizerPhotos.length
       ? [{ key: "organizer", label: photoGroupLabel(organizerPhotos[0], { eventName, fallbackName }), photos: organizerPhotos }]
       : [];
@@ -61,19 +73,18 @@
 
     const byHousehold = new Map();
     for (const photo of householdPhotos) {
-      const household = photo.categoryId ?? photo.householdKey ?? photo.householdId ?? photo.householdName ?? "";
+      const household = photo.householdId ?? photo.householdName ?? "";
       const key = "household:" + household;
       if (!byHousehold.has(key)) {
         byHousehold.set(key, {
           key,
           label: photoGroupLabel(photo, { eventName, fallbackName }),
           photos: [],
-          rank: Number.isSafeInteger(photo.categoryOrder) ? photo.categoryOrder : Infinity,
         });
       }
       byHousehold.get(key).photos.push(photo);
     }
-    return [...pinned, ...[...byHousehold.values()].sort((a, b) => compare(a.rank, b.rank))];
+    return [...pinned, ...byHousehold.values()];
   }
 
   function createGroupMenu({ R, T, name, className, onChange, options = groupingOptions,
@@ -145,14 +156,28 @@
     return { node, render, close };
   }
 
-  function sameOriginPhotoUrl(src) {
+  function trustedPhotoUrl(src) {
     try {
       const url = new URL(src, location.href);
-      if (url.origin === location.origin && (url.protocol === "https:" || url.protocol === "http:"))
-        return url.href;
+      if ((url.protocol === "https:" || url.protocol === "http:") &&
+          (url.origin === location.origin || window.RSVP_PHOTO_SHARING?.safeAssetUrl?.(url.href))) return url.href;
     } catch {
       return undefined;
     }
+  }
+
+  function adminMediaIdentity(src) {
+    if (!src) return "";
+    const href = trustedPhotoUrl(src);
+    if (!href) return src;
+    const url = new URL(href);
+    if (!url.pathname.endsWith("/functions/v1/photo-sharing")) return href;
+    const token = /^([0-9a-f-]{36})\.\d{10}\.(admin(?:-thumb|-delete-thumb)?)\.[A-Za-z0-9+/]{43}=$/
+      .exec(url.searchParams.get("media") || "");
+    if (!token) return href;
+    // The signed URL changes on refresh, while the photo and its access scope stay the same.
+    url.searchParams.set("media", `${token[1]}.${token[2]}`);
+    return url.href;
   }
 
   function glyph(path) {
@@ -166,25 +191,61 @@
     return icon;
   }
 
-  function openPhoto({ R, T, photoId, getPhotos, trigger, key, getCaption, allowDownload = false, reviewAction }) {
+  function openPhoto({ R, T, photoId, getPhotos, trigger, key, allowDownload = false,
+    getReviewDetails, getReviewActions, preserveAdminImage = false }) {
     const popups = window.RSVP_POPUPS;
     const available = () => getPhotos().filter(photo => photo.src);
     if (!popups || popups.get(key) || !available().some(photo => photo.id === photoId)) return;
     const dialog = popups.create(key, { class: "photo-sharing-photo-view" }, trigger);
-    const title = R.dom("h2", { id: key + "-title" });
-    const caption = R.dom("p", { class: "micro photo-viewer-caption" });
+    const title = R.dom("h2", { id: key + "-title" }, T("Preview"));
     const frame = R.dom("div", { class: "photo-viewer-frame" });
     const picture = R.dom("div", { class: "photo-viewer-picture" });
     const footer = R.dom("div", { class: "photo-viewer-footer" });
     const position = R.dom("span", { class: "micro" });
     position.setAttribute("role", "status");
     const actions = R.dom("div", { class: "form-actions photo-viewer-actions" });
+    const reviewPanel = R.dom("div", { class: "photo-viewer-review-panel" });
+    reviewPanel.classList.toggle("photo-viewer-metadata-only", !getReviewActions);
+    const reviewDetails = R.dom("dl", { class: "photo-viewer-review-details" });
+    const reviewControls = R.dom("div", { class: "photo-viewer-review-controls" });
     const reviewActions = R.dom("div", { class: "photo-viewer-review-actions" });
+    reviewPanel.append(reviewDetails);
+    if (getReviewActions) {
+      reviewControls.append(R.dom("span", { class: "photo-viewer-review-label" }, T("Action")), reviewActions);
+      reviewPanel.append(reviewControls);
+    }
+    const feedback = R.dom("p", { class: "micro" });
+    feedback.setAttribute("role", "status");
+    feedback.hidden = true;
     const close = R.dom("button", { type: "button", class: "btn secondary" }, T("Close"));
     close.addEventListener("click", () => dialog.close());
     const download = R.dom("a", { class: "btn secondary photo-viewer-download" });
     download.append(glyph("M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"), R.dom("span", {}, T("Download")));
+    download.addEventListener("click", async event => {
+      const href = download.getAttribute("href");
+      if (!href || new URL(href, location.href).origin === location.origin) return;
+      event.preventDefault();
+      if (!window.RSVP_PHOTO_SHARING?.safeAssetUrl?.(href)) return;
+      const filename = download.download;
+      try {
+        const response = await fetch(href, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+        if (!response.ok) throw new Error();
+        const blob = await response.blob();
+        if (dialog.open && download.getAttribute("href") === href) R.dl(filename, blob, blob.type);
+      } catch (_) {
+        if (dialog.open && download.getAttribute("href") === href) position.textContent = T("Photo sharing is unavailable.");
+      }
+    });
     let currentId = photoId, displayedId, displayedSource, displayedIndex = 0, actionKey;
+    const popup = {
+      dialog, refresh,
+      get photoId() { return currentId; },
+      announce(message, failed) {
+        feedback.textContent = message;
+        feedback.classList.toggle("photo-sharing-error", Boolean(failed));
+        feedback.hidden = !message;
+      },
+    };
 
     function navigation(label, keyName, className, path, step) {
       const button = R.dom("button", { type: "button", class: "photo-viewer-nav " + className, title: T(label) });
@@ -198,34 +259,59 @@
     const next = navigation("Next", "ArrowRight", "photo-viewer-next", "m9 5 7 7-7 7", 1);
 
     function displayPhoto(photo) {
-      title.textContent = photo.name;
-      caption.textContent = getCaption?.(photo) || "";
-      if (displayedId === photo.id && displayedSource === photo.src) return;
-      displayedId = photo.id;
-      displayedSource = photo.src;
-      const href = sameOriginPhotoUrl(photo.src);
+      const source = preserveAdminImage ? adminMediaIdentity(photo.src) : photo.src;
+      const href = trustedPhotoUrl(photo.src);
       download.hidden = !href;
       if (href) {
-        download.href = href;
+        if (download.getAttribute("href") !== href) download.href = href;
         download.download = photo.name;
       } else {
         download.removeAttribute("href");
         download.removeAttribute("download");
       }
+      if (displayedId === photo.id && displayedSource === source &&
+          (!preserveAdminImage || picture.firstElementChild?.matches("img"))) return;
+      displayedId = photo.id;
+      displayedSource = source;
       const image = R.dom("img");
-      image.alt = photo.name;
+      image.alt = title.textContent;
       image.addEventListener("error", () => {
-        if (!href || !picture.contains(image)) return;
-        const fallback = R.dom("a", { class: "btn secondary" }, T("Download") + " · " + photo.name);
-        fallback.href = href;
+        if (!picture.contains(image)) return;
+        const latestUrl = download.getAttribute("href");
+        if (preserveAdminImage && latestUrl && image.src !== latestUrl) {
+          image.src = latestUrl;
+          return;
+        }
+        if (!latestUrl) return;
+        const fallback = R.dom("a", { class: "btn secondary" }, T("Download"));
+        fallback.href = latestUrl;
         fallback.download = photo.name;
         image.replaceWith(fallback);
-      }, { once: true });
+      });
       picture.replaceChildren(image);
       image.src = photo.src;
     }
 
-    function refresh({ advanceOnRemoval = false } = {}) {
+    function updateReviewActions(photo, focusAction) {
+      const buttons = getReviewActions(photo, popup);
+      reviewControls.hidden = !buttons.length;
+      const focused = reviewActions.contains(document.activeElement) ? document.activeElement : null;
+      const identity = [photo.id, ...buttons.map(button => button.dataset.photoReviewAction)].join(":");
+      if (identity !== actionKey) {
+        actionKey = identity;
+        reviewActions.replaceChildren(...buttons);
+      } else {
+        buttons.forEach((button, index) => { reviewActions.children[index].disabled = button.disabled; });
+      }
+      if (focusAction || focused && (!focused.isConnected || focused.disabled)) {
+        const preferred = focusAction || focused.dataset.photoReviewAction;
+        const enabled = [...reviewActions.children].filter(button => !button.disabled);
+        const button = enabled.find(item => item.dataset.photoReviewAction === preferred);
+        (button || enabled[0] || close).focus({ preventScroll: true });
+      }
+    }
+
+    function refresh({ advanceOnRemoval = false, focusAction } = {}) {
       const photos = available();
       let index = photos.findIndex(photo => photo.id === currentId);
       if (index < 0 && advanceOnRemoval && photos.length) {
@@ -239,16 +325,17 @@
       displayedIndex = index;
       const photo = photos[index];
       displayPhoto(photo);
-      if (reviewAction) {
-        const action = reviewAction(photo);
-        const identity = action ? photo.id + ":" + photo.status : "";
-        if (identity !== actionKey) {
-          const focused = reviewActions.contains(document.activeElement);
-          actionKey = identity;
-          reviewActions.replaceChildren(...(action ? [action] : []));
-          if (focused) (action || close).focus({ preventScroll: true });
-        }
+      if (getReviewDetails) {
+        reviewDetails.replaceChildren(...getReviewDetails(photo).map(([label, value]) => {
+          const field = R.dom("div");
+          const term = R.dom("dt", { class: "photo-viewer-review-label" }, T(label));
+          const detail = R.dom("dd");
+          detail.append(value);
+          field.append(term, detail);
+          return field;
+        }));
       }
+      if (getReviewActions) updateReviewActions(photo, focusAction);
       const count = `${index + 1} / ${photos.length}`;
       if (position.textContent !== count) position.textContent = count;
       const focus = document.activeElement;
@@ -259,6 +346,7 @@
     }
 
     function move(step) {
+      if (dialog.querySelector(".inline-confirmation[open]")) return;
       const photos = available();
       const index = photos.findIndex(photo => photo.id === currentId);
       const target = index < 0 ? null : photos[index + step];
@@ -268,24 +356,36 @@
 
     dialog.addEventListener("keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key === "Escape") {
+        const confirmation = dialog.querySelector(".inline-confirmation[open]");
+        if (!confirmation) return;
+        event.preventDefault();
+        event.stopPropagation();
+        confirmation.close();
+        return;
+      }
       const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
       event.stopPropagation();
       move(step);
-    });
-    if (reviewAction) actions.append(reviewActions);
+    }, true);
+    if (getReviewActions && !getReviewDetails) actions.append(reviewActions);
     if (allowDownload) actions.append(download);
     actions.append(close);
     frame.append(picture, previous, next);
     footer.append(position, actions);
     dialog.setAttribute("aria-labelledby", title.id);
-    dialog.append(title, caption, frame, footer);
+    dialog.append(title, frame);
+    if (getReviewDetails) dialog.append(reviewPanel);
+    dialog.append(footer);
+    if (getReviewActions) dialog.append(feedback);
     refresh();
     dialog.openInline();
     close.focus();
-    return { dialog, refresh };
+    return popup;
   }
 
-  window.RSVP_PHOTO_ALBUM = Object.freeze({ groups, groupsByDate, orderedPhotos, photoGroupLabel, eventCategoryId, createGroupMenu, openPhoto });
+  window.RSVP_PHOTO_ALBUM = Object.freeze({ groups, groupsByDate, orderedPhotos, photoGroupLabel, createGroupMenu,
+    captureDate, captureDateLabel, openPhoto, adminMediaIdentity });
 })();

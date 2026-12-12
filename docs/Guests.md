@@ -44,6 +44,10 @@ Return to your invitation link to see the confirmed items and quantities under *
 
 Choosing No cannot remove existing commitments. If your attendance or food choices are locked, contact the organizer for help changing them.
 
+## Your responses
+
+When the organizer enables **Collapse completed responses**, open **Your responses** to review confirmed RSVP and Food answers. Each answer opens separately. Questions that still need an answer stay in the main invitation flow. **Photo Sharing**, when enabled, appears in its own section below.
+
 ## Appearance and access
 
 If the organizer enables it, use the light/dark toggle. Otherwise their chosen appearance applies. A configured invitation photo appears only after authorized access, not on the code-entry page.
@@ -55,11 +59,15 @@ If your link fails, check that it is complete. The event may be unpublished or y
 
 ## Photo Sharing
 
-If your invitation includes **Photo Sharing**, use **Choose photos** to pick photos from your device, then use **Share selected photos** to send them to the organizer. The app saves new uploads to the destination the organizer selected.
+If your invitation includes **Photo Sharing**, use **Choose photos** to pick photos from your device, then use **Share selected photos** to send them for review. You can reopen the picker to add more to the selection. Your organizer decides whether you can upload before or after your household submits its RSVP. The household’s upload limit applies across both stages.
 
-The album shows photos the organizer has approved. Open a photo and use **Previous** or **Next** to browse the album, or choose **Download** to save the original.
+The organizer can also enable the **Guest album** before or after RSVP submission. Open an approved photo to see its household, guest and capture date when available. Use **Previous** or **Next** to browse the album, or **Download** to save the original.
+
+![Mobile invitation with independent confirmed responses, the photo upload picker and the guest album](images/phone-guest-responses-photos.png)
 
 ## Invitation appearance for organizers
+
+Use **Settings → Invitations → Response display** to change **Collapse completed responses** for the event. The setting is enabled by default. Turn it off to show confirmed answers in their regular sections.
 
 Under **Settings → Invitations → Landing page**, organizers can replace a private background JPEG, adjust its crop/position, colors, darkening and box opacity, and open one collapsible Preview for the selected Wide or Phone mode before saving. A new JPEG must be at most 1.4 MB. It is prepared in the browser, reduced to at most 2400 px on its longest edge and re-encoded to remove metadata; the displayed dimensions/file size describe the stored image. Uploaded photos stay in private event settings and application backups, not the public website files. Authorized recipients can view/save the photo they receive; private access does not prevent an invited person from sharing it.
 

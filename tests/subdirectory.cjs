@@ -17,6 +17,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
  assert.equal(secureLink.hidden,false);
  assert.equal(browser('http://site.example.invalid/marriage/','admin/',manager,insecureLink).pagesManagementOrigin(),'');
  assert.equal(insecureLink.hidden,true);
+ assert.equal(browser('https://owner.github.io/event/').installType(),'github-pages');
+ assert.equal(browser('https://custom.example.invalid/','admin/',manager).installType(),'github-pages');
+ assert.equal(browser('https://custom.example.invalid/','admin/',{connectionSource:'github-actions'}).installType(),'github-pages');
+ assert.equal(browser('https://event.example.invalid/','admin/',{backendDeploymentAvailable:true}).installType(),'local-vm');
+ assert.equal(browser('https://custom.example.invalid/','admin/',{installType:'cloud'}).installType(),'cloud');
+ assert.equal(browser('https://custom.example.invalid/','admin/',{installType:'static'}).installType(),'static');
+ assert.equal(browser('https://custom.example.invalid/','admin/',{supabaseUrl:'https://event.supabase.co',installType:'invalid'}).installType(),'unknown');
  marriage.getClient();admin.getClient();root.getClient();assert.equal(created[0][2].auth.storageKey,created[1][2].auth.storageKey);assert.notEqual(created[0][2].auth.storageKey,created[2][2].auth.storageKey);
  assert.equal(marriage.invitationURL('ABCDEFGH'),'https://site.example.invalid/marriage/?=ABCDEFGH');assert.equal(admin.guestPreviewURL('sample',true),'https://site.example.invalid/marriage/admin/#guest-preview=sample');assert.equal(admin.guestPreviewURL(),'https://site.example.invalid/marriage/#guest-preview=landing');
  const {siteOrigin,siteURL}=await import('../supabase/functions/_shared/site-origin.mjs');const origin=siteOrigin('https://site.example.invalid');

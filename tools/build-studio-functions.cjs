@@ -18,6 +18,14 @@ const files = {
     "invitation-shortcuts/handler.mjs",
     "invitation-shortcuts/index.ts",
   ],
+  "photo-sharing": [
+    ...shared,
+    "_shared/photo-drive.mjs",
+    "photo-sharing/disk.mjs",
+    "photo-sharing/thumbnail.mjs",
+    "photo-sharing/handler.mjs",
+    "photo-sharing/index.ts",
+  ],
 };
 function generatedFiles(sourceRoot = root) {
   const version = fs

@@ -1,10 +1,10 @@
 // Application controls and field-scoped placeholders, with synthetic data only.
-const assert = require("node:assert/strict"), { chromium } = require("playwright");
+const assert = require("node:assert/strict"), { chromium, webkit } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("application-placeholders");
 (async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const browser = await chromium.launch();
+  const browser = await (process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium).launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1160, height: 1000 } }), errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -42,8 +42,8 @@ client.from=function(name){
     const application = page.locator('[data-settings-panel="application"]');
     assert.equal(await application.isVisible(), true);
     assert.equal(await application.locator("#publicationBadge").textContent(), "Unpublished");
-    assert.deepEqual(await application.locator("#publicationSummary dt").allTextContents(), ["Guest access", "Website", "Invitation delivery"]);
-    assert.deepEqual(await application.locator("#publicationSummary dd").allTextContents(), ["Private preview only", "Online", "Available after publication"]);
+    assert.deepEqual(await application.locator("#publicationSummary dt").allTextContents(), ["Guest access", "Install type", "Invitation delivery"]);
+    assert.deepEqual(await application.locator("#publicationSummary dd").allTextContents(), ["Private preview only", "Unknown", "Available after publication"]);
     assert.equal(await application.locator(".application-guidance").evaluate(node => node.open), false);
     assert.equal(await application.locator(".application-completed-checks").evaluate(node => node.open), false);
     const pending = await application.locator("#launchChecklist li").count(), completed = await application.locator("#completedLaunchChecks li").count();
@@ -81,20 +81,44 @@ client.from=function(name){
     const publicationAlignment = await application.locator(".publication-actions").evaluate(actions => {
       const bounds = selector => actions.querySelector(selector).getBoundingClientRect();
       const publish = bounds("#publishEventButton"), check = bounds("#publishAck"), wording = bounds(".publish-ack span");
-      return { order: publish.right <= check.left && check.right <= wording.left,
+      return { order: check.right <= wording.left && wording.right <= publish.left,
         aligned: Math.abs(check.top + check.bottom - wording.top - wording.bottom) < 2 };
     });
     assert.deepEqual(publicationAlignment, { order: true, aligned: true });
-    await application.locator("#publishAck").check();
+    await application.locator("#publishAck").focus();
+    await page.keyboard.press("Space");
     assert.equal(await application.locator("#publishEventButton").isEnabled(), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "publishEventButton");
     await application.locator("#publishAck").uncheck();
     assert.equal(await application.locator("#publishEventButton").isDisabled(), true);
     await application.locator("#publishAck").check();
     await application.locator("#publishEventButton").click();
-    await application.locator(".inline-confirmation").getByRole("button", { name: "Cancel", exact: true }).click();
-    assert.equal(await page.evaluate(() => window.__publicationWrites.length), 0, "cancel does not publish");
+    const decision = application.locator("dialog.inline-confirmation");
+    const cancel = decision.getByRole("button", { name: "Cancel", exact: true });
+    assert.deepEqual(await decision.evaluate(dialog => {
+      const box = dialog.getBoundingClientRect();
+      return {
+        modal: dialog.matches(":modal"),
+        centered: Math.abs(box.x + box.width / 2 - innerWidth / 2) < 2 &&
+          Math.abs(box.y + box.height / 2 - innerHeight / 2) < 2,
+      };
+    }), { modal: true, centered: true });
+    assert.equal(await cancel.evaluate(button => button === document.activeElement), true, "initial focus is on Cancel");
+    await page.keyboard.press("Escape");
+    await decision.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement.id === "publishEventButton");
+    assert.equal(await page.evaluate(() => window.__publicationWrites.length), 0, "Escape does not publish");
     await application.locator("#publishEventButton").click();
-    await application.locator("#publishAck").uncheck();
+    const staleDialogKey = await decision.getAttribute("data-popup-key");
+    await decision.evaluate(dialog => dialog.remove());
+    await page.waitForFunction(key => !window.RSVP_POPUPS.get(key), staleDialogKey);
+    assert.equal(await page.evaluate(() => window.__publicationWrites.length), 0, "removing a stale dialog does not publish");
+    await application.locator("#publishEventButton").click();
+    await application.locator("#publishAck").evaluate(checkbox => {
+      checkbox.checked = false;
+      checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await application.locator(".inline-confirmation [data-inline-confirm]").click();
     assert.equal(await page.evaluate(() => window.__publicationWrites.length), 0, "withdrawing acknowledgement while confirmation is open prevents publication");
     await application.locator("#publishAck").check();
@@ -114,14 +138,22 @@ client.from=function(name){
     await page.waitForFunction(() => document.getElementById("publicationBadge").textContent === "Published");
     assert.equal(await application.locator("#publishEventButton").isVisible(), false);
     assert.equal(await application.locator("#unpublishEventButton").isEnabled(), true);
+    await page.setViewportSize({ width: 390, height: 852 });
     await application.locator("#unpublishEventButton").click();
-    await application.locator(".inline-confirmation").getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.deepEqual(await decision.evaluate(dialog => {
+      const box = dialog.getBoundingClientRect();
+      return { modal: dialog.matches(":modal"), footer: Math.abs(box.bottom - innerHeight) < 2 && Math.abs(box.width - innerWidth) < 2 };
+    }), { modal: true, footer: true });
+    await cancel.click();
+    await decision.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement.id === "unpublishEventButton");
     assert.equal(await page.evaluate(() => window.__publicationWrites.length), 2);
     await application.locator("#unpublishEventButton").click();
     await application.locator(".inline-confirmation [data-inline-confirm]").click();
     await page.waitForFunction(() => document.getElementById("publicationBadge").textContent === "Unpublished");
     assert.equal(await application.locator("#publishAck").isChecked(), false);
     assert.equal(await application.locator("#publishEventButton").isDisabled(), true);
+    await page.setViewportSize({ width: 1160, height: 1000 });
     await page.evaluate(() => window.__accessPermissions.sections.settings = "view");
     await page.locator("#refreshButton").click();
     await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
@@ -141,6 +173,11 @@ client.from=function(name){
       const cards = [...node.querySelectorAll(":scope > section")].map(card => card.getBoundingClientRect());
       return Math.abs(cards[0].left - cards[1].left) < 2 && cards[1].top >= cards[0].bottom;
     }), true, "application cards stack on phones");
+    assert.equal(await application.locator(".publication-actions").evaluate(actions => {
+      const ack = actions.querySelector(".publish-ack").getBoundingClientRect();
+      const publish = actions.querySelector("#publishEventButton").getBoundingClientRect();
+      return ack.bottom <= publish.top || ack.right <= publish.left;
+    }), true, "acknowledgement appears before Publish on phones");
     await page.locator('[data-settings-tab="placeholders"]').click();
     const reference = page.locator("#placeholderReference");
     assert.equal(await reference.locator("select").count(), 0);

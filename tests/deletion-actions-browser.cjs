@@ -74,7 +74,11 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
     await page.waitForFunction(readsBefore => window.__fetchCount > readsBefore && !document.getElementById("refreshButton").disabled, reads);
     assert.equal(await subject.inputValue(), "Retained independent draft", "refresh preserves the open invitation draft");
     await popup.getByRole("button", { name: "Close", exact: true }).click();
-    await popup.locator(".inline-confirmation").getByRole("button", { name: "Cancel", exact: true }).click();
+    const discard = popup.locator("dialog.inline-confirmation");
+    assert.equal(await discard.evaluate(dialog => dialog.matches(":modal")), true);
+    await page.keyboard.press("Escape");
+    await discard.waitFor({ state: "detached" });
+    assert.equal(await popup.isVisible(), true, "Escape closes only the nested decision");
     assert.equal(await subject.inputValue(), "Retained independent draft", "canceling Close retains the invitation draft");
     await edit.locator(":scope > summary").click();
     await directDelete.click();

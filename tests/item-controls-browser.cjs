@@ -89,7 +89,7 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
           !!window.__fixtures.food_items.find((i) => i.name_en === "Chips")
             .archived_at,
       );
-      assert.equal(await chips.count(), 0);
+      await chips.waitFor({ state: "detached" });
       await page.locator("#foodShowArchived").check();
       await chips.waitFor();
       assert.match(await chips.innerText(), /Archived/);
@@ -118,7 +118,7 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
         () =>
           !window.__fixtures.other_items.some((i) => i.item === "Unused task"),
       );
-      assert.equal(await free.count(), 0);
+      await free.waitFor({ state: "detached" });
       const assigned = page
         .locator(".other-line")
         .filter({ hasText: "Assigned task" });
@@ -130,7 +130,7 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       await page.waitForFunction(
         () => !!window.__fixtures.other_items[0].archived_at,
       );
-      assert.equal(await assigned.count(), 0);
+      await assigned.waitFor({ state: "detached" });
       await page.locator("#otherShowArchived").check();
       await assigned.waitFor();
       assert.match(await assigned.innerText(), /Example helper/);

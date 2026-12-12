@@ -7,6 +7,9 @@
     coreScript ? coreScript.src : window.location.href,
   );
   const CLIENT_STORAGE_KEY = "rsvp-manager-setup:" + siteRoot.href;
+  const CONNECTION_HTTP_KEY = CLIENT_STORAGE_KEY + ":http-options";
+  const DEFAULT_CONNECTION_KEY = CLIENT_STORAGE_KEY + ":default-connection";
+  let firstConnection = null;
   const codePattern = /^[A-HJ-NP-Z2-9]{8}$/;
   let client = null;
   let clientConnection = null;
@@ -36,20 +39,46 @@
       return "";
     }
   }
+  function installType() {
+    const deployment = window.RSVP_CONFIG || {};
+    if (["local-vm", "cloud", "github-pages", "static"].includes(deployment.installType))
+      return deployment.installType;
+    if (deployment.connectionSource === "github-actions" || pagesManagementOrigin() ||
+        siteRoot.hostname.endsWith(".github.io")) return "github-pages";
+    if (deployment.backendDeploymentAvailable === true || deployment.backendProfilesAvailable === true)
+      return "local-vm";
+    return "unknown";
+  }
   function connectionGuide(target) {
     return target === "local"
       ? { path: "docs/LocalSetup.html", title: "Local Supabase setup guide" }
       : { path: "docs/StudioSetup.html", title: "Manual setup" };
   }
-  function normalizeUrl(url) {
+  function localHttpOption(url) {
+    let parsed;
+    try { parsed = new URL(url); } catch { return ""; }
+    if (parsed.protocol !== "http:") return "";
+    const host = parsed.hostname;
+    if (["localhost", "127.0.0.1", "[::1]"].includes(host)) return "allowLocalhost";
+    const mdns = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+local$/.test(host);
+    const privateIpv4 = /^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(host);
+    const privateIpv6 = /^\[f[cd][0-9a-f]{2}:/.test(host);
+    return mdns || privateIpv4 || privateIpv6 ? "allowInsecureLanHttp" : "";
+  }
+  function normalizeUrl(url, { allowLocalhost, allowInsecureLanHttp } = {}) {
     const parsed = new URL(String(url || "").trim());
     const page = new URL(window.location.href);
+    const option = localHttpOption(parsed);
+    const legacyHttp = allowLocalhost === undefined && allowInsecureLanHttp === undefined;
     const localHttp =
       parsed.protocol === "http:" &&
-      (["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) ||
-        (page.protocol === "http:" && parsed.hostname === page.hostname));
+      ((option === "allowLocalhost" && (legacyHttp || allowLocalhost === true)) ||
+        (option === "allowInsecureLanHttp" && allowInsecureLanHttp === true) ||
+        (legacyHttp && page.protocol === "http:" && parsed.hostname === page.hostname));
     if (parsed.protocol !== "https:" && !localHttp) {
-      throw new Error(T("Supabase URL must use HTTPS (except localhost)."));
+      throw new Error(T(legacyHttp
+        ? "Supabase URL must use HTTPS (except localhost)."
+        : "Use HTTPS or enable the matching local HTTP option."));
     }
     if (parsed.username || parsed.password || parsed.search || parsed.hash)
       throw new Error(
@@ -83,6 +112,43 @@
       throw new Error(T("Expected a publishable key or legacy anon JWT."));
     return clean;
   }
+  function connectionHttpOptions() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(CONNECTION_HTTP_KEY));
+      if (typeof stored?.allowLocalhost === "boolean" && typeof stored.allowInsecureLanHttp === "boolean")
+        return stored;
+    } catch (_) {}
+    const current = config();
+    const currentHttp = localHttpOption(current.supabaseUrl);
+    return {
+      allowLocalhost: typeof current.allowLocalhost === "boolean"
+        ? current.allowLocalhost : currentHttp === "allowLocalhost",
+      allowInsecureLanHttp: typeof current.allowInsecureLanHttp === "boolean"
+        ? current.allowInsecureLanHttp : currentHttp === "allowInsecureLanHttp",
+    };
+  }
+  function saveConnectionHttpOptions(allowLocalhost, allowInsecureLanHttp) {
+    localStorage.setItem(CONNECTION_HTTP_KEY, JSON.stringify({ allowLocalhost, allowInsecureLanHttp }));
+  }
+  function defaultConnection() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DEFAULT_CONNECTION_KEY));
+      if (saved?.url && saved?.key) {
+        const option = localHttpOption(saved.url);
+        return {
+          url: normalizeUrl(saved.url, option ? { [option]: true } : undefined),
+          key: validateKey(saved.key),
+        };
+      }
+    } catch (_) {}
+    return firstConnection;
+  }
+  function rememberDefaultConnection(current) {
+    if (defaultConnection() || !current?.supabaseUrl || !current.supabaseKey) return;
+    firstConnection = { url: current.supabaseUrl, key: current.supabaseKey };
+    try { localStorage.setItem(DEFAULT_CONNECTION_KEY, JSON.stringify(firstConnection)); }
+    catch (_) {}
+  }
   function savePreview(url, key) {
     const validated = {
       supabaseUrl: normalizeUrl(url),
@@ -106,7 +172,7 @@
           "Supabase JavaScript library did not load. Check the network connection.",
         ),
       );
-    const supabaseUrl = normalizeUrl(cfg.supabaseUrl), supabaseKey = validateKey(cfg.supabaseKey);
+    const supabaseUrl = normalizeUrl(cfg.supabaseUrl, cfg), supabaseKey = validateKey(cfg.supabaseKey);
     client = window.supabase.createClient(
       supabaseUrl,
       supabaseKey,
@@ -174,7 +240,7 @@
     const cfg = config();
     async function send(token) {
       const response = await fetch(
-        normalizeUrl(cfg.supabaseUrl) + "/rest/v1/rpc/" + name,
+        normalizeUrl(cfg.supabaseUrl, cfg) + "/rest/v1/rpc/" + name,
         {
           method: "POST",
           headers: {
@@ -472,11 +538,16 @@
     setTimeout(() => URL.revokeObjectURL(url), 500);
   }
   function configSource(cfg = config()) {
+    const option = localHttpOption(cfg.supabaseUrl);
     return (
       "// Event Invitation public browser configuration. NEVER add a secret/service_role key.\n" +
       "window.RSVP_CONFIG = Object.freeze(" +
       JSON.stringify(
-        { supabaseUrl: cfg.supabaseUrl, supabaseKey: cfg.supabaseKey },
+        {
+          supabaseUrl: cfg.supabaseUrl,
+          supabaseKey: cfg.supabaseKey,
+          ...(option && cfg[option] === true ? { [option]: true } : {}),
+        },
         null,
         2,
       ) +
@@ -781,6 +852,7 @@
     orderedGuests,
     config,
     pagesManagementOrigin,
+    installType,
     getClient,
     activeConnection: () => clientConnection,
     adminRpc,
@@ -789,6 +861,11 @@
     guestPreviewURL,
     connectionGuide,
     normalizeUrl,
+    localHttpOption,
+    connectionHttpOptions,
+    saveConnectionHttpOptions,
+    defaultConnection,
+    rememberDefaultConnection,
     validateKey,
     savePreview,
     randomId,

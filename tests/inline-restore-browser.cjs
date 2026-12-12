@@ -1,5 +1,5 @@
 // Actual UI with synthetic APIs, backups and decisions only.
-const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const {chromium,webkit}=require("playwright"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const {createFoodHarness}=require("./helpers/food-browser-harness.cjs");
 const {reopenDatabaseAfterRecovery,selectDatabaseTab}=require("./helpers/admin-toolbar.cjs");
 const {server,mock,extra}=createFoodHarness("inline-restore");
@@ -20,6 +20,11 @@ const planningFile={...recoveryFile,checksum:'synthetic-planning',payload:{...re
  installation_id:'33c9efb8-18d7-4c22-819b-d8144cb5090f',selection:{mode:'template',sections:['households','language_text','drafts'],include_logs:false},
  tables:{'public.event_settings':[{event_name:'Sample planning'}]}}};
 window.__planningFile=planningFile;
+const comparisonReport={
+  counts:{'public.rsvp_submissions':2,'public.households':3,'public.food_items':5,'public.food_categories':0},
+  current_counts:{'public.rsvp_submissions':1,'public.households':4,'public.food_items':5,'public.food_categories':0},
+  event_name:'Sample recovery',destination_state:'checked-state',
+};
 const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
  if(name==='admin_backup_restore_options'){
   window.__restoreOptionsRequests.push(args);
@@ -40,7 +45,10 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
    await new Promise(resolve=>window.__releaseWipePreview=resolve);
  if(name==='admin_prepare_wipe'&&window.__holdWipeSafety)
    await new Promise(resolve=>window.__releaseWipeSafety=resolve);
- if(['admin_preview_event_replacement','admin_preview_wipe'].includes(name))return {data:{can_restore:!(name==='admin_preview_wipe'&&window.__denyWipe),reason:window.__denyWipe?'Synthetic wipe validation refused':'',counts:{'public.households':3},current_counts:{'public.households':4},event_name:'Sample recovery',destination_state:'checked-state'}};
+ if(['admin_preview_event_replacement','admin_preview_wipe'].includes(name))return {data:{
+  ...comparisonReport,current_counts:window.__matchingRehearsal?comparisonReport.counts:comparisonReport.current_counts,
+  can_restore:!(name==='admin_preview_wipe'&&window.__denyWipe),reason:window.__denyWipe?'Synthetic wipe validation refused':'',
+ }};
  if(name==='admin_prepare_wipe'&&window.__staleWipeSafety)return {error:{message:'Destination changed; validate the backup again'}};
  if(name==='admin_prepare_wipe'&&window.__failSafety)return {error:{message:'Synthetic safety download failed'}};
  if(['admin_prepare_event_replacement','admin_prepare_wipe'].includes(name))return {data:{token:'safety-token',safety_backup:recoveryFile}};
@@ -62,7 +70,8 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
 (async()=>{
  await new Promise(r=>server.listen(0,"127.0.0.1",r));const base=process.env.RSVP_TEST_BASE_URL||"http://127.0.0.1:"+server.address().port;
  const output=process.env.RSVP_INLINE_ARTIFACTS||path.join(process.cwd(),"artifacts","inline-restore");fs.mkdirSync(output,{recursive:true});
- const browser=await chromium.launch();try{
+ const reportOnly=process.env.RSVP_RESTORE_REPORT_ONLY==="1";
+ const browser=await (process.env.RSVP_TEST_BROWSER==="webkit"?webkit:chromium).launch();try{
   for(const width of [320,390,1160]){
    const p=await browser.newPage({viewport:{width,height:1000}}),errors=[],native=[];
    p.on("pageerror",e=>errors.push(e.message));p.on("dialog",d=>{native.push(d.message());d.dismiss()});
@@ -100,6 +109,14 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
      restartLabel='Restart planning', optionsChanged='Restore options changed. Review them before continuing.';
    const stage=(name)=>action.and(p.getByRole('button',{name,exact:true}));
    const optionsMessage=(message)=>eligibilityStatus.and(p.getByText(message,{exact:true}));
+   const reportTable=summary.locator('.backup-restore-differences'),
+     details=summary.locator('.backup-restore-table-details'),
+     technicalTable=details.getByRole('table',{includeHidden:true});
+   const rowCells=async(table,name)=>{
+    const cells=await table.getByRole('row').filter({has:p.getByRole('rowheader',{name,exact:true})}).locator('th, td').allTextContents();
+    return cells.map(text=>text.replace('−','-'));
+   };
+   const waitForComparison=()=>reportTable.getByRole('rowheader',{name:'Households',exact:true}).waitFor();
    const upload=async(name,fixture)=>file.setInputFiles({
     name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(await p.evaluate(key=>window[key],fixture))),
    });
@@ -133,7 +150,47 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
     p_source_installation_id:await p.evaluate(()=>window.__recoveryFile.payload.installation_id),
    });
    await stage('Validate backup').click();
-   await summary.getByText('4 → 3',{exact:false}).waitFor();
+   await waitForComparison();
+   await summary.getByText('Restore rehearsal passed',{exact:true}).waitFor();
+   assert.equal(await summary.getByText('The rehearsal made no changes.',{exact:true}).isVisible(),true);
+   assert.equal(await summary.getByText('2 with different counts · 2 with matching counts',{exact:true}).isVisible(),true);
+   const comparisonColumns=reportTable.getByRole('columnheader');
+   assert.equal(await comparisonColumns.count(),4);
+   for(const [index,name] of ['Table','Current','In backup','Difference'].entries()){
+    assert.equal(await comparisonColumns.nth(index).and(reportTable.getByRole('columnheader',{name,exact:true})).count(),1);
+   }
+   const differenceColumn=comparisonColumns.last();
+   assert.equal(await differenceColumn.getByText('±',{exact:true}).isVisible(),width<=400);
+   assert.equal(await differenceColumn.getByText('Difference',{exact:true}).evaluate(label=>label.getBoundingClientRect().width<=1),width<=400);
+   for(const cell of [
+    comparisonColumns.nth(1),reportTable.getByRole('rowheader',{name:'Households',exact:true}),
+    ...await reportTable.locator('tbody tr td:last-child').all(),
+   ]){
+    const lines=await cell.evaluate(heading=>{
+     const text=document.createRange();
+     text.selectNodeContents(heading);
+     return text.getClientRects().length;
+    });
+    assert.equal(lines,1,(await cell.textContent())+' stays on one line');
+   }
+   assert.deepEqual(await reportTable.locator('tbody th').allTextContents(),['Households','RSVP submissions'],'decreases appear first and matching counts are folded');
+   assert.deepEqual(await rowCells(reportTable,'Households'),['Households','4','3','-1']);
+   assert.deepEqual(await rowCells(reportTable,'RSVP submissions'),['RSVP submissions','1','2','+1']);
+   assert.equal(await details.locator('summary').textContent(),'All table counts (4)');
+   assert.equal(await technicalTable.isVisible(),false,'technical table is folded after rehearsal');
+   await details.locator('summary').press('Enter');
+   assert.equal(await technicalTable.isVisible(),true);
+   assert.deepEqual(await rowCells(technicalTable,'public.food_items'),['public.food_items','5','5','0']);
+   assert.deepEqual(await rowCells(technicalTable,'public.food_categories'),['public.food_categories','0','0','0']);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'all table counts fit the viewport');
+   await details.locator('summary').click();
+   assert.equal(await technicalTable.isVisible(),false);
+   if(reportOnly){
+    assert.deepEqual(errors,[]);assert.deepEqual(native,[]);
+    await summary.screenshot({path:path.join(output,`${width}-restore-rehearsal.png`)});
+    await p.close();
+    continue;
+   }
    assert.equal(await stage(replaceLabel).count(),0,'final action is hidden until a safety download');
    assert.equal(await p.locator('#restoreBackupConfirmation').count(),0,'restore requires no typed confirmation');
    await downloadSafety();
@@ -188,6 +245,7 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
 
    await stage('Validate backup').click();
    await summary.getByText('Synthetic wipe validation refused',{exact:false}).waitFor();
+   assert.equal(await reportTable.isVisible(),false,'a refused rehearsal does not compare projected changes');
    assert.equal(await stage('Validate backup').isEnabled(),true);
    assert.equal(await p.evaluate(()=>window.__replacementCalls.filter(x=>x.name==='admin_prepare_wipe').length),0);
    await p.evaluate(()=>{window.__denyWipe=false;window.__staleWipeSafety=true;});
@@ -214,7 +272,7 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(receivedDownloads,downloadsBeforeSwitch,'obsolete safety responses do not download a file');
    await stage('Validate backup').click();
    await downloadSafety();
-   await summary.getByText('4 → 3',{exact:false}).waitFor();
+   await waitForComparison();
    const preparation=await p.evaluate(()=>window.__replacementCalls.slice(-2));
    assert.deepEqual(preparation.map(x=>x.name),['admin_preview_wipe','admin_prepare_wipe']);
    assert.equal(preparation.at(-1).args.p_expected_state,'checked-state');
@@ -254,6 +312,11 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
     await upload('clean-transfer.json','__transferFile');
     await route('clean').waitFor();
     await stage('Validate backup').click();
+    await summary.getByText('Row counts in this backup',{exact:true}).waitFor();
+    const cleanCounts=summary.getByRole('table');
+    assert.deepEqual(await cleanCounts.locator('thead th').allTextContents(),['Table','In backup']);
+    assert.deepEqual(await rowCells(cleanCounts,'Households'),['Households','3']);
+    assert.equal(await reportTable.isVisible(),false,'empty destination has only the backup counts');
     const wipeRequestsBefore=await p.evaluate(()=>window.__replacementCalls.filter(x=>x.name==='admin_wipe_restore').length);
     await stage('Restore backup').click();
     await choose('Yes');
@@ -275,8 +338,11 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
     assert.equal(await alternatives.isVisible(),false,'a Partial file cannot select the Full import');
     await stage('Validate backup').click();
     await p.locator('#backupRestoreContents').getByText('Cleared planning sections: Venues & sessions, Food, Other, Invitation templates, Picture album',{exact:true}).waitFor();
-    await summary.getByText('public.invitation_send_queue: 1 → 0',{exact:true}).waitFor();
-    await summary.getByText('app_private.invitation_code_registry: 2 · Preserved',{exact:true}).waitFor();
+    await summary.getByText('Kept on this installation (1)',{exact:true}).waitFor();
+    assert.deepEqual(await rowCells(reportTable,'Invitation send queue'),['Invitation send queue','1','0','-1']);
+    assert.equal(await reportTable.locator('tbody tr').count(),2,'the preserved registry does not count as a decrease');
+    await details.locator('summary').click();
+    assert.deepEqual(await rowCells(technicalTable,'app_private.invitation_code_registry'),['app_private.invitation_code_registry','2','0','Preserved']);
     assert.equal(await stage(restartLabel).count(),0,'restart requires a protected Full safety download');
     const saved=fs.readFileSync(await (await downloadSafety()).path());
     const envelope=JSON.parse(saved);
@@ -298,7 +364,7 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
     await file.setInputFiles({name:'full-safety.json',mimeType:'application/json',buffer:saved});
     await route('replace').waitFor();
     await stage('Validate backup').click();
-    await summary.getByText('4 → 3',{exact:false}).waitFor();
+    await waitForComparison();
     await downloadSafety();
     await stage(replaceLabel).click();
     await choose('Yes');
@@ -320,10 +386,22 @@ const inlineRpc=client.rpc;client.rpc=async(name,args)=>{
     assert.equal(await alternatives.isVisible(),false,'delegated restore never offers to suspend administrators');
     assert.equal(await stage('Validate backup').isEnabled(),true);
    }
+   if(width===1160){
+    await p.evaluate(()=>window.__matchingRehearsal=true);
+    await upload('matching.json','__recoveryFile');
+    await route('replace').waitFor();
+    await stage('Validate backup').click();
+    await summary.getByText('0 with different counts · 4 with matching counts',{exact:true}).waitFor();
+    assert.equal(await reportTable.isVisible(),false,'equal counts need no difference table');
+    assert.equal(await details.locator('summary').isVisible(),true,'matching counts still have technical details');
+    assert.equal(await stage('Download safety backup').isEnabled(),true,'matching counts retain the safety step');
+   }
    assert.equal(await p.locator('dialog').count(),0,'no modal dialog elements');
    for(const theme of ['light','dark']){await p.evaluate(t=>document.documentElement.dataset.theme=t,theme);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);await p.screenshot({path:path.join(output,`${width}-${theme}-backups.png`),fullPage:true})}
    assert.deepEqual(errors,[]);assert.deepEqual(native,[]);await p.close();
   }
-  console.log('PASS file-first restore routes, delayed and failed eligibility, delegated restore and publication gates, guarded rollback and import, planning restart and Full safety recovery, default navigation, and phone/theme fit without native popups.');
+  console.log(reportOnly
+   ? 'PASS restore rehearsal comparisons, keyboard disclosure, exact counts, and phone/desktop fit.'
+   : 'PASS file-first restore routes, rehearsal comparisons and technical details, delayed and failed eligibility, delegated restore and publication gates, guarded rollback and import, planning restart and Full safety recovery, default navigation, and phone/theme fit without native popups.');
  }finally{await browser.close();await new Promise(r=>server.close(r))}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});

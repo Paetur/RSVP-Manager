@@ -160,7 +160,8 @@ const { server, mock, extra, stageExtra, out } =
     await page.waitForFunction(
       () => !document.getElementById("refreshButton").disabled,
     );
-    assert.equal(await page.locator("#settingsTabEventMessages").isVisible(), false);
+    assert.equal(await page.locator("#settingsTabEventMessages").isVisible(), true);
+    assert.equal(await page.locator("#settingsTabEventMessages").isDisabled(), true);
     assert.equal(await page.locator("#settingsEventMessages").isVisible(), false);
     assert.equal(await personal.isVisible(), true, "losing settings access returns to personal Interface");
     assert.deepEqual(errors, []);

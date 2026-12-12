@@ -8,11 +8,15 @@ Open **Settings → Database**. **Backup** contains the export options, **Restor
 
 Open **Settings → Database → Connection** to see the configuration source and the active Supabase project URL. Click the URL or masked public browser key to copy it.
 
-The tab starts hidden. An administrator who can edit Settings can enable **Show Database Connection tab** under **Settings → Interface → Experimental**. This controls visibility for the site and keeps the existing administrator permissions in effect.
+The tab starts disabled. An administrator who can edit Settings can select **Enable Database Connection tab** under **Settings → Interface → Experimental**. The site setting keeps the existing administrator permissions in effect.
 
-Open **Manage Backend Profiles** to test the connection or download its public `config.js`. On VM installations with backend profile management enabled, Full administrators can edit the deployed profile or add more profiles. **Test connection** checks the URL and key entered in the editor, and **Download config.js** exports those values. **Save profile** stores the profile for future use. The website connects using its deployed configuration.
+Open **Manage Backend Profiles** to test a connection or download its public `config.js`. Full administrators can select the read-only **Default profile** to view the first connection saved in the browser. On VM installations with profile management enabled, they can edit the deployed profile or manage other saved profiles. Installations without the VM manager store additional profiles in the current browser. **Test connection** checks the edited URL and key, and **Download config.js** exports them. Profile edits stay in the current Admin page when you switch profiles or close the editor. Choose **Save profile** to store them or **Cancel** to discard them. The website connects using its deployed configuration.
 
-On GitHub Pages with hosted backend management enabled, **Manage Backend Profiles** opens the deployment controls. You can also reach them from the administrator sign-in page and the setup wizard, including while the event database is offline. Sign in with GitHub, choose a saved profile, and test the connection. The test checks the RSVP schema, Auth and both RSVP Edge Functions from the hosted site. Choose **Deploy to GitHub Pages** and confirm. Follow the deployment link to see when it finishes. Open Admin in a new tab and verify sign-in on the target. **Restore previous connection** starts another deployment with the previous configuration.
+**Local HTTP** remembers separate browser preferences for localhost and private LAN HTTP. Enable the matching option when testing or exporting a profile with a local HTTP URL.
+
+![Database Connection showing the masked public key, read-only Default profile, and Local HTTP preferences](images/ipad-database-connection.png)
+
+On GitHub Pages with hosted backend management enabled, **Hosted backend management** opens the deployment controls. You can also reach them from the administrator sign-in page and the setup wizard, including while the event database is offline. Sign in with GitHub, choose a saved profile, and test the connection. The test checks the RSVP schema, Auth and both RSVP Edge Functions from the hosted site. Choose **Deploy to GitHub Pages** and confirm. Follow the deployment link to see when it finishes. Open Admin in a new tab and verify sign-in on the target. **Restore previous connection** starts another deployment with the previous configuration.
 
 For GitHub Pages without the management service, use the **Deploy RSVP** workflow or the existing two Actions variables. For direct static hosting, install the downloaded file as `js/config.js`. Use the setup wizard to prepare a new database and its first RSVP administrator. [Installation and GitHub Pages setup](../INSTALL.md#configure-jsconfigjs-with-github-actions)
 
@@ -29,6 +33,10 @@ Choose **Full** or **Partial** when you export a backup. To restore, open the fi
 | Partial backup into an installation with existing data | **Restart planning** |
 
 Review the suggested action and select **Validate backup**. Restoring to an empty installation goes directly from validation to **Restore backup**. The other actions require a Full administrator and a fresh safety download before the final confirmation. For a Full backup, **Other restore option** gives Full administrators access to the import that suspends other administrators when the app suggests a different action.
+
+The rehearsal rolls back its work. When the destination has existing data, the report shows the tables with different row counts under **Current** and **In backup**. Open **All table counts** to see the exact table names, matching counts, and any tables marked **Preserved**. Matching counts can still contain different records. An empty destination shows the counts from the backup file.
+
+![Restore rehearsal result showing row-count differences and the All table counts control](images/ipad-restore-rehearsal.png)
 
 | Operation | Activity logs |
 |---|---|
@@ -92,7 +100,7 @@ Store protected copies away from the planning device and agree retention and rec
 Use **Restore this installation** to return an existing unpublished event to an earlier state. It requires a Full administrator and a complete current-schema Full backup downloaded from the same installation.
 
 1. Install matching code/schema, then take a fresh Full backup before testing. Protect it and its encryption password.
-2. Open that backup, check that **Restore this installation** appears, and select **Validate backup**. Review the current and restored record counts.
+2. Open that backup, check that **Restore this installation** appears, and select **Validate backup**. Review the row count comparison and which tables the installation keeps.
 3. Download the fresh safety backup offered by the page. It captures the state being replaced and uses your selected compression/encryption options.
 4. Select **Restore this installation** and choose **Yes** to proceed or **No** to return to the review. If data changes or the 30-minute confirmation expires, validate again and download a new safety backup.
 5. After replacement, **Home → Main** opens. Review representative invitations, replies, food, wording and pictures. The event remains unpublished.
@@ -103,7 +111,7 @@ Event settings, private pictures, household invitation codes, replies, food comm
 
 Use **Restart planning** to refill an existing unpublished installation from a **Partial** backup. A Full administrator must run the restart.
 
-1. Open the Partial backup, review the suggested **Restart planning** action, and select **Validate backup**. Review the sections carried over, the sections that will be cleared and the before-and-after counts.
+1. Open the Partial backup, review the suggested **Restart planning** action, and select **Validate backup**. Review the sections carried over, the sections that will be cleared and the row count comparison.
 2. Select **Download safety backup** to save a fresh Full backup of this installation. Store it privately. If the destination changes or 30 minutes pass, validate and download a fresh copy.
 3. Select **Restart planning** and confirm. The event remains unpublished and food starts at Collect interest. Drafts, including drafts selected in the Partial file, delivery history, active invitation codes, replies and food commitments are cleared.
 4. If you need to undo the restart, open the downloaded Full safety backup on the same unpublished installation and use **Restore this installation**.
@@ -115,6 +123,8 @@ The current installation keeps its administrator access, website address, runtim
 Current exports use application backup **format 3**, schema **20261114034908**, with a 44-table manifest. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need. Restore checks the exact column manifest, so use a matching installation to recover older backups. Beta.3 exports use format 2 and need a matching beta.3 recovery installation. Download a fresh Full backup after updating. Language CSV exports are separate.
 
 Passwords, Auth sessions, personal administrator Interface preferences, secret keys, email-service settings, rate-limit counters and hosting configuration require separate infrastructure recovery. App sign-in references, if included, are historical information rather than active sessions. Raw Auth-service audit records are not application-backup data. Keep the repository/deployment configuration with the installation owner and rehearse restoration.
+
+Back up Photo Sharing separately from the invitation background and template pictures in the application backup. Photo Sharing recovery needs the private photo records and the files in each configured provider. [Photo Sharing recovery](PhotoSharing.md#recover-existing-photos)
 
 [All user guides](README.md)
 

@@ -216,7 +216,7 @@
       // A recovery session must never share mutable storage, auth events or an
       // SDK lock with the normal account: another tab may sign in while saving.
       db = intent && config.supabaseUrl && config.supabaseKey ?
-        window.supabase.createClient(R.normalizeUrl(config.supabaseUrl), R.validateKey(config.supabaseKey), {
+        window.supabase.createClient(R.normalizeUrl(config.supabaseUrl, config), R.validateKey(config.supabaseKey), {
           auth: {
             persistSession: false,
             autoRefreshToken: false,

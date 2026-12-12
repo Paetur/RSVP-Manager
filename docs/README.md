@@ -10,7 +10,7 @@ Choose the page that matches what you want to do.
 - [Languages](Languages.md) — your interface language and translated event content.
 - [Administrators](Administrators.md) — invitations, access and sessions.
 - [Database and backups](Backups.md) — keeping/restoring backups and guarded application-data wiping.
-- [Photo Sharing](PhotoSharing.md) — optional installation, guest collection, album approval and Google Drive.
+- [Photo Sharing](PhotoSharing.md) — optional setup, RSVP-stage guest collection and albums, Photo Review, and storage providers.
 - [Frequently asked questions](FAQ.md).
 
 [Back to the project overview](../README.md)

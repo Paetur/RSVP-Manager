@@ -27,6 +27,20 @@ files = [pathlib.Path(name) for name in [
     'index.html', 'setup.html', 'setup-automatic.html', 'admin/index.html', 'INSTALL.md',
     'supabase/install.sql', 'supabase/install-manifest.json',
 ]]
+for screenshot in (
+    'ipad-database-connection.png',
+    'ipad-photo-direct-disk.png',
+    'ipad-photo-google-drive.png',
+    'ipad-photo-guest-access.png',
+    'ipad-photo-review.png',
+    'ipad-photo-storage.png',
+    'ipad-photo-supabase.png',
+    'ipad-restore-rehearsal.png',
+    'phone-guest-responses-photos.png',
+):
+    guide_image = pathlib.Path('docs/images') / screenshot
+    if (source / guide_image).is_file():
+        files.append(guide_image)
 for page in map(pathlib.Path, ('admin/backend-deployment.html', 'admin/hosted-backends.html')):
     if (source / page).is_file():
         files.append(page)

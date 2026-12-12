@@ -20,6 +20,10 @@ A fictional event in Dark mode, shown at iPad landscape width.
 
 ![An expanded invitation template with service, language tags, message placeholders and a sample picture](docs/images/ipad-templates.png)
 
+### Photo Review
+
+![Photo Review list with thumbnails, storage locations, and review actions](docs/images/ipad-photo-review.png)
+
 ## What you can do
 
 - Organize households and individual guests in a nested list.
@@ -30,15 +34,16 @@ A fictional event in Dark mode, shown at iPad landscape width.
 - Track practical jobs and things to bring in Other.
 - Filter households that need a draft and generate selected drafts from service/language-matched templates. Review drafts and move selected invitations between Draft and Ready. Copy recipients and invitations for manual sending, then mark the selected households Sent in the background.
 - Follow guest visits, replies and food activity in the Overview while you work. Receive a refresh notice when another administrator changes event data.
+- Collect photos from guests, review them, and share an approved album before or after RSVP submission. Store originals in private Supabase Storage, Google Drive, or Direct Disk on a configured host.
 - Manage event wording in multiple languages.
 - Give administrators Full, View only or Custom access.
 - Download Full or selected Partial backups, optionally protect them with password-based encryption, and restart planning on an unpublished installation with a Full safety backup.
 
 ## Downloads and installation
 
-Download **[0.13.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.13.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
+Download **[0.14.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.14.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
 
-Use the current installer for a fresh database. Version 0.13.0 recommends a Restore action after you open a backup and offers an optional service for invitation photo uploads and albums. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
+Use the current installer for a fresh database. Version 0.14.0 provides invitation photo uploads and albums through the configured Supabase project. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
 
 For a new cloud project, the [trusted automatic setup companion](docs/AutomaticSetup.md) can perform first-time setup from your own computer. The manual wizard and Studio guides remain available. Encryption usage and requirements are in [Backup encryption](docs/BackupEncryption.md).
 
@@ -63,6 +68,7 @@ Use the [GitHub Pages deployment template](deployment/README.md) to publish a se
 | Translate event content and change my interface language | [Languages](docs/Languages.md) |
 | Add administrators or adjust their access | [Administrators](docs/Administrators.md) |
 | Keep a backup and understand restoration | [Backups](docs/Backups.md) |
+| Collect and review event photos | [Photo Sharing](docs/PhotoSharing.md) |
 | Find a quick answer | [Frequently asked questions](docs/FAQ.md) |
 
 These guides are organized as individual pages so they can later form a wiki.

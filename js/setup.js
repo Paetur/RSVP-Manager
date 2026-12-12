@@ -3,8 +3,7 @@
   const T = (text, params) => window.RSVP_I18N?.t(text, params) || text;
   const R = window.RSVP,
     $ = R.byId;
-  const localPhotoSetup = location.protocol === "https:" &&
-    document.currentScript?.hasAttribute("data-installed-photo-store");
+  const photoSetup = location.protocol === "https:";
   const connectionAtEntry = { ...R.config() },
     companionHandoff = location.hash.startsWith("#connection=")
       ? location.hash.slice("#connection=".length) : null;
@@ -113,7 +112,7 @@
   }
   const stateMessage = (m, t = "info") => R.showStatus("setupStatus", m, t);
   function showPhotoSetup(available) {
-    $("setupLocalPhotoStorage").hidden = !(localPhotoSetup && available);
+    $("setupPhotoSharing").hidden = !(photoSetup && available);
   }
   function displayStep(next) {
     if (setupLocked) return;
@@ -190,6 +189,7 @@
       await checkLocalOrganizer(cfg, db, version);
       if (version !== connectionVersion) return;
       connected = true;
+      R.rememberDefaultConnection(cfg);
       stateMessage(
         T(
           "interface.messages.connected_to_host_the_protected_guest_gateway_responded",
@@ -380,7 +380,7 @@ COMMIT;`;
           throw Error();
         const url = R.normalizeUrl(config.supabaseUrl), key = R.validateKey(config.supabaseKey);
         if (configured) {
-          if (url !== R.normalizeUrl(existing.supabaseUrl) || key !== R.validateKey(existing.supabaseKey))
+          if (url !== R.normalizeUrl(existing.supabaseUrl, existing) || key !== R.validateKey(existing.supabaseKey))
             throw Error();
           // A completed companion may reopen sign-in, never replace this installation.
         } else {

@@ -1,1642 +1,1537 @@
 (function () {
   "use strict";
 
-  function create({ R, T, can, iconAction, actionGlyph, photoSharing, settingsHost, reviewHost, guestPreviewHref, getEventName, getEventTimezone }) {
+  function create({ R, T, can, iconAction, photoSharing, settingsHost, guestOptionsHost, reviewHost, getHouseholdName, getActor,
+    onQueueChange = () => {} }) {
     const tr = (key, params) => T(`interface.messages.photo_sharing_${key}`, params);
-    const text = (key, params) => T(`interface.messages.${key}`, params);
     const editable = () => can("settings", "edit");
-    const realLocal = photoSharing.isRealLocal?.() === true;
-    const album = window.RSVP_PHOTO_ALBUM;
-    const albumLabels = () => ({ eventName: getEventName(), fallbackName: T("Guest photos") });
-    const categoryView = window.RSVP_ADMIN_PHOTO_CATEGORIES?.create({
-      R, T, editable, photoSharing, host: reviewHost, getEventName,
-      onDeleted: () => { if (reviewStatus) announce(reviewStatus, T("Category deleted")); },
-    });
-    const uploadDialog = "photo-sharing-organizer-upload";
-    const drivePicker = "photo-sharing-google-folder-picker";
-    const driveSetupDialog = "photo-sharing-google-drive-setup";
-    const movesDialog = "photo-sharing-reorder";
-    const previewDialog = "photo-sharing-review-preview";
-    const deleteDialog = "photo-sharing-delete";
-    const bulkRequestLimit = 50;
-    const selectedPhotoIds = new Set();
-    const closedGroups = new Set();
-    let reviewGrouping = "category", reviewFilter = "all", showHidden = false;
-    let reviewGroupMenu, reviewFilterMenu, categoryAdder, reviewSearch, searchHost;
-    let moving = false, dragging = null, categoryMoving = false, viewerModerating = false;
-    let visibleReviewPhotos = [], reviewViewer;
-    let selecting = false, bulkBusy = false, bulkGeneration = 0;
-    let settingsLayout, storageCard, collectionCard, collectionEdit, settingsStatus;
-    let reviewCard, reviewStatus;
+    const currentActor = getActor || (() => true);
+    const providerLabels = { disk: "Direct Disk", supabase: "Supabase Storage", drive: "Google Drive" };
+    const providerOrder = Object.keys(providerLabels);
+    const approachLabels = {
+      keep: "plan_keep", "copy-approval": "plan_copy_approval", "copy-upload": "plan_copy_upload",
+      "move-approval": "plan_move_approval",
+    };
+    const isCopy = approach => approach === "copy-approval" || approach === "copy-upload";
+    const scanKinds = ["linked", "recoverable", "unmatched", "missing"];
+    let settingsTabs, settingsCard, activeSettingsTab, storageEditor, providerActor;
+    let guestOptionsMounted = false, guestEditor;
+    let driveCard, driveQuotaCard, driveScanCard, driveManagement, driveScan, driveContext, driveStatus,
+      folderSelect, pollTimer, driveGeneration = 0;
+    let reviewView;
 
-    function button(label, click, primary = false, type = "button") {
-      const node = R.dom("button", { class: primary ? "btn" : "btn secondary", type }, label);
-      if (click) node.addEventListener("click", click);
+    function button(label, handler, type = "button") {
+      const control = R.dom("button", { type, class: "btn secondary" }, T(label));
+      if (handler) control.addEventListener("click", handler);
+      return control;
+    }
+
+    function heading(title) {
+      const node = R.dom("div", { class: "settings-card-heading" });
+      node.append(R.dom("h2", {}, title));
       return node;
     }
 
-    function heading(label) {
-      const header = R.dom("div", { class: "settings-card-heading" });
-      header.append(R.dom("h2", {}, label));
-      return header;
-    }
-
-    function card(id) {
-      const node = R.dom("section", { class: "panel settings-card" });
-      node.dataset.settingsCard = id;
+    function field(label, input) {
+      const node = R.dom("label");
+      node.append(R.dom("span", {}, label), input);
       return node;
     }
 
-    function summary(rows) {
-      const list = R.dom("dl", { class: "record-read-grid compact-read-grid" });
-      for (const [label, value] of rows) {
-        const detail = R.dom("dd");
-        detail.append(value);
-        list.append(R.dom("dt", {}, label), detail);
-      }
-      return list;
+    function checkbox(label, value) {
+      const input = R.dom("input", { type: "checkbox" });
+      input.checked = Boolean(value);
+      const node = R.dom("label", { class: "checkbox-label" });
+      node.append(input, R.dom("span", {}, label));
+      return [node, input];
     }
 
-    function liveStatus() {
-      const node = R.dom("p", { class: "micro photo-sharing-status" });
-      node.setAttribute("role", "status");
-      return node;
+    function announce(target, value, failed = false) {
+      if (!target) return;
+      target.textContent = value;
+      target.classList.toggle("photo-sharing-error", failed);
     }
 
-    function announce(status, message, failed = false) {
-      status.textContent = message;
-      status.classList.toggle("photo-sharing-error", failed);
-    }
-
-    function driveReady() {
-      const drive = photoSharing.getSettings().googleDrive;
-      return drive?.connected && Boolean(drive.folder);
-    }
-
-    function saveSettings(patch) {
-      if (!editable()) return false;
-      const result = photoSharing.saveSettings(patch);
-      if (result.ok) return true;
-      announce(settingsStatus, tr("settings_failed"), true);
-      return false;
-    }
-
-    async function saveLocalSettings(patch) {
-      if (!realLocal) return saveSettings(patch);
-      if (!editable()) return false;
-      const result = await photoSharing.saveRealSettings(patch);
-      if (result.ok) return true;
-      if (settingsStatus) announce(settingsStatus, tr("settings_failed"), true);
-      return false;
-    }
-
-    function pickFolder(trigger) {
-      const popups = window.RSVP_POPUPS;
-      const key = "photo-sharing-folder-picker";
-      if (!editable() || popups.get(key)) return;
-      const selected = photoSharing.getSettings().folderId;
-      const dialog = popups.create(key, { class: "photo-sharing-folder-picker" }, trigger);
-      const title = R.dom("h2", { id: key + "-title" }, tr("pick_folder"));
-      const help = R.dom("p", { class: "muted", id: key + "-help" }, tr("picker_help"));
-      dialog.setAttribute("aria-labelledby", title.id);
-      dialog.setAttribute("aria-describedby", help.id);
-
-      const form = R.dom("form");
-      const folders = R.dom("div", { class: "photo-sharing-folder-options" });
-      const actions = R.dom("div", { class: "form-actions" });
-      const choose = button(tr("pick_folder"), null, true, "submit");
-      choose.disabled = !selected;
-      for (const folder of photoSharing.folders) {
-        const option = R.dom("label", { class: "photo-sharing-folder-option" });
-        const radio = R.dom("input", { type: "radio", name: "folder", value: folder.id });
-        radio.checked = folder.id === selected;
-        radio.addEventListener("change", () => { choose.disabled = false; });
-        option.append(radio, R.dom("span", {}, folder.label));
-        folders.append(option);
-      }
-      actions.append(choose, button(text("cancel"), () => dialog.close()));
-      const pickerStatus = R.dom("p", { class: "micro photo-sharing-error" });
-      pickerStatus.setAttribute("role", "status");
-      form.append(folders, actions, pickerStatus);
-      form.addEventListener("submit", event => {
-        event.preventDefault();
-        const folderId = new FormData(form).get("folder");
-        if (!folderId || !saveSettings({ folderId })) {
-          pickerStatus.textContent = tr("settings_failed");
-          return;
-        }
-        dialog.close();
-        renderStorage();
-        storageCard.querySelector(".photo-sharing-drive-action")?.focus({ preventScroll: true });
-        announce(settingsStatus, tr("folder_selected"));
-      });
-      dialog.append(title, help, form);
-      dialog.openInline();
-      (folders.querySelector("input:checked") || folders.querySelector("input"))?.focus();
-    }
-
-    async function connectDrive(trigger) {
-      if (!editable() || trigger.disabled) return;
-      trigger.disabled = true;
-      const result = await photoSharing.connectGoogleDrive();
-      if (!editable() || !settingsStatus) return;
-      if (result.ok) {
-        try {
-          const target = new URL(result.url);
-          if (target.origin === "https://accounts.google.com" && target.pathname === "/o/oauth2/v2/auth") {
-            location.assign(target.href);
-            return;
-          }
-        } catch (_) {}
-      }
-      trigger.disabled = false;
-      announce(settingsStatus, tr("drive_connection_failed"), true);
-    }
-
-    function openDriveSetup(trigger) {
-      const popups = window.RSVP_POPUPS;
-      if (!editable() || popups.get(driveSetupDialog)) return;
-      const dialog = popups.create(driveSetupDialog, { class: "photo-sharing-drive-setup" }, trigger);
-      const title = R.dom("h2", { id: driveSetupDialog + "-title" }, tr("drive_device_setup"));
-      dialog.setAttribute("aria-labelledby", title.id);
-
-      const form = R.dom("form", { class: "photo-sharing-storage-form" });
-      form.autocomplete = "off";
-      const help = R.dom("p", { class: "micro" }, tr("drive_device_help"));
-      const input = (label, type, maxLength) => {
-        const field = R.dom("input", { type });
-        field.required = true;
-        field.maxLength = maxLength;
-        field.autocomplete = "off";
-        field.spellcheck = false;
-        field.setAttribute("autocapitalize", "off");
-        const wrapper = R.dom("label");
-        wrapper.append(R.dom("span", {}, tr(label)), field);
-        return { field, wrapper };
+    function orderedPlan({ providers, primary, approach, targets }) {
+      return {
+        providers: providerOrder.filter(id => providers.includes(id)),
+        primary,
+        approach,
+        targets: providerOrder.filter(id => targets.includes(id)),
       };
-      const clientId = input("drive_device_client_id", "text", 200);
-      const clientSecret = input("drive_device_client_secret", "password", 256);
-      const connect = button(tr("connect_drive"), null, true, "submit");
-      const cancel = () => button(text("cancel"), () => dialog.close());
-      const googleLink = (label, url = "") => {
-        const link = R.dom("a", {}, tr(label));
-        link.href = url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        return link;
-      };
-      const consoleLink = googleLink("drive_device_console", "https://console.cloud.google.com/auth/clients");
-      const formActions = R.dom("div", { class: "form-actions" });
-      formActions.append(connect, cancel());
-      form.append(help, consoleLink, clientId.wrapper, clientSecret.wrapper, formActions);
-
-      const approval = R.dom("div");
-      approval.hidden = true;
-      const code = R.dom("code", { class: "photo-sharing-drive-code" });
-      code.dir = "ltr";
-      const google = googleLink("drive_device_open_google");
-      google.classList.add("btn");
-      const copyCode = button(tr("drive_device_copy_code"), async () => {
-        try {
-          await navigator.clipboard.writeText(code.textContent);
-          copyCode.textContent = T("Copied");
-        } catch (_) {
-          const selection = window.getSelection();
-          const range = document.createRange();
-          range.selectNodeContents(code);
-          selection?.removeAllRanges();
-          selection?.addRange(range);
-        }
-      });
-      const approvalActions = R.dom("div", { class: "form-actions" });
-      approvalActions.append(google, copyCode, cancel());
-      approval.append(R.dom("p", {}, tr("drive_device_approval_help")), code, approvalActions);
-      const status = liveStatus();
-      let attemptId, timer, polling = false;
-
-      function setStarting(starting) {
-        form.setAttribute("aria-busy", String(starting));
-        clientId.field.disabled = clientSecret.field.disabled = connect.disabled = starting;
-      }
-
-      function cancelAttempt() {
-        window.clearTimeout(timer);
-        if (attemptId) void photoSharing.cancelGoogleDriveSetup(attemptId);
-        attemptId = undefined;
-      }
-
-      function showFailure(reason) {
-        const message = {
-          "drive-device-client-invalid": "drive_device_client_invalid",
-          "drive-device-busy": "drive_device_busy",
-          "drive-unavailable": "drive_device_unreachable",
-          denied: "drive_device_denied",
-          expired: "drive_device_expired",
-        }[reason] || "drive_connection_failed";
-        cancelAttempt();
-        approval.hidden = true;
-        form.hidden = false;
-        announce(status, tr(message), true);
-        clientSecret.field.focus({ preventScroll: true });
-      }
-
-      function schedule(delay) {
-        if (!Number.isSafeInteger(delay) || delay < 1 || delay > 2 ** 31 - 1) return showFailure();
-        timer = window.setTimeout(poll, delay);
-      }
-
-      async function poll() {
-        if (!dialog.open || !attemptId || polling) return;
-        if (!editable()) return dialog.close();
-        window.clearTimeout(timer);
-        const currentAttempt = attemptId;
-        polling = true;
-        try {
-          const result = await photoSharing.pollGoogleDriveSetup(currentAttempt);
-          if (!dialog.open || attemptId !== currentAttempt) return;
-          if (!editable()) return dialog.close();
-          if (!result.ok) return showFailure(result.reason);
-          if (result.status === "pending") return schedule(result.pollAfter);
-          if (result.status !== "connected") return showFailure(result.status);
-          attemptId = undefined;
-          dialog.close();
-          if (!settingsStatus) return;
-          renderStorage();
-          storageCard.querySelector("#photo-storage-drive .photo-sharing-drive-action")?.focus({ preventScroll: true });
-          announce(settingsStatus, tr("drive_device_connected"));
-        } finally {
-          polling = false;
-        }
-      }
-
-      function resumePoll() {
-        if (!document.hidden) void poll();
-      }
-
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (!editable() || connect.disabled || !form.reportValidity()) return;
-        setStarting(true);
-        announce(status, tr("drive_device_progress"));
-        const pending = photoSharing.startGoogleDriveSetup(clientId.field.value.trim(), clientSecret.field.value.trim());
-        clientSecret.field.value = "";
-        const result = await pending;
-        if (!dialog.open || !editable()) {
-          if (result.ok) void photoSharing.cancelGoogleDriveSetup(result.attemptId);
-          if (dialog.open) dialog.close();
-          return;
-        }
-        setStarting(false);
-        if (!result.ok) return showFailure(result.reason);
-        attemptId = result.attemptId;
-        form.hidden = true;
-        approval.hidden = false;
-        code.textContent = result.userCode;
-        copyCode.textContent = tr("drive_device_copy_code");
-        google.href = result.verificationUrl;
-        google.focus({ preventScroll: true });
-        announce(status, tr("drive_device_waiting"));
-        schedule(result.pollAfter);
-      });
-      document.addEventListener("visibilitychange", resumePoll);
-      window.addEventListener("focus", resumePoll);
-      dialog.addEventListener("close", () => {
-        document.removeEventListener("visibilitychange", resumePoll);
-        window.removeEventListener("focus", resumePoll);
-        cancelAttempt();
-        clientId.field.value = clientSecret.field.value = "";
-      }, { once: true });
-      dialog.append(title, form, approval, status);
-      dialog.openInline();
-      clientId.field.focus({ preventScroll: true });
     }
 
-    function pickGoogleDriveFolder(trigger) {
-      const popups = window.RSVP_POPUPS;
-      if (!editable() || popups.get(drivePicker)) return;
-      const dialog = popups.create(drivePicker, { class: "photo-sharing-folder-picker photo-sharing-server-folders" }, trigger);
-      const title = R.dom("h2", { id: drivePicker + "-title" }, tr("pick_folder"));
-      const help = R.dom("p", { class: "micro" }, tr("drive_folder_help"));
-      const folders = R.dom("div", { class: "photo-sharing-folder-options" });
-      const createForm = R.dom("form");
-      const nameLabel = R.dom("label");
-      const input = R.dom("input", { type: "text" });
-      input.required = true;
-      input.maxLength = 120;
-      nameLabel.append(R.dom("span", {}, tr("folder_name")), input);
-      const create = button(tr("new_folder"), null, false, "submit");
-      const status = liveStatus();
-      const actions = R.dom("div", { class: "form-actions" });
-      let selected = photoSharing.getSettings().googleDrive?.folder?.id || "", busy = false;
-      const choose = button(tr("pick_folder"), async () => {
-        if (busy || !editable() || !selected) return;
-        setBusy(true);
-        const result = await photoSharing.selectGoogleDriveFolder(selected);
-        if (!dialog.isConnected) return;
-        setBusy(false);
-        if (!result.ok) return announce(status, tr("drive_folder_failed"), true);
-        dialog.close();
-        renderStorage();
-        storageCard.querySelector("#photo-storage-drive .photo-sharing-drive-action")?.focus({ preventScroll: true });
-        announce(settingsStatus, tr("folder_selected"));
-      }, true);
-      function setBusy(value) {
-        busy = value;
-        createForm.setAttribute("aria-busy", String(value));
-        choose.disabled = busy || !selected;
-        create.disabled = input.disabled = busy;
-        for (const radio of folders.querySelectorAll("input")) radio.disabled = busy;
-      }
-      function showFolders(list) {
-        if (!list.some(folder => folder.id === selected)) selected = "";
-        folders.replaceChildren(...list.map(folder => {
-          const option = R.dom("label", { class: "photo-sharing-folder-option" });
-          const radio = R.dom("input", { type: "radio", name: "driveFolder", value: folder.id });
-          radio.checked = folder.id === selected;
-          radio.addEventListener("change", () => { selected = folder.id; choose.disabled = false; });
-          option.append(radio, R.dom("span", {}, folder.name));
-          return option;
-        }));
-      }
-      async function loadFolders(created) {
-        setBusy(true);
-        const result = await photoSharing.listGoogleDriveFolders();
-        if (!dialog.isConnected) return;
-        const list = result.ok ? result.folders : [];
-        if (created && !list.some(folder => folder.id === created.id)) list.unshift(created);
-        showFolders(list);
-        setBusy(false);
-        if (!result.ok && !created) announce(status, tr("drive_folder_failed"), true);
-        (folders.querySelector("input:checked") || folders.querySelector("input") || input).focus();
-      }
-      createForm.addEventListener("submit", async event => {
-        event.preventDefault();
-        const name = input.value.trim();
-        if (!editable() || busy || !name || !createForm.reportValidity()) return;
-        setBusy(true);
-        const result = await photoSharing.createGoogleDriveFolder(name);
-        if (!dialog.isConnected) return;
-        if (!result.ok) {
-          setBusy(false);
-          announce(status, tr("drive_folder_failed"), true);
-          return;
-        }
-        selected = result.folder.id;
-        input.value = "";
-        announce(status, "");
-        await loadFolders(result.folder);
-      });
-      createForm.append(nameLabel, create);
-      actions.append(choose, button(text("cancel"), () => dialog.close()));
-      dialog.setAttribute("aria-labelledby", title.id);
-      dialog.append(title, help, folders, createForm, actions, status);
-      dialog.openInline();
-      void loadFolders();
+    const singleStorage = { providers: ["supabase"], primary: "supabase", approach: "keep", targets: [] };
+
+    const configuredPlan = settings => orderedPlan(settings.storagePlan || singleStorage);
+    const samePlan = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+    const providerName = id => providerLabels[id] ? T(providerLabels[id]) : "–";
+
+    function providerList(ids) {
+      return new Intl.ListFormat(document.documentElement.lang || "en").format(ids.map(providerName));
     }
 
-    const providers = [["local", "local_storage"], ["drive", "drive"]];
-    const storagePanels = new Map(), storageDrafts = new Map();
-    let storageTab = realLocal ? "local" : photoSharing.getSettings().storageProvider;
-    let storageTabs, storageHeading, defaultStorage, defaultStorageDraft, setupLocal = false;
-
-    function selectStorage(provider, focus = false) {
-      storageTab = provider;
-      renderStorage();
-      if (focus) storagePanels.get(provider).tab.focus();
+    function formatBytes(value, decimal = false) {
+      if (!Number.isFinite(value) || value < 0) return T("Unavailable");
+      const units = decimal ? ["B", "KB", "MB", "GB", "TB", "PB", "EB"] : ["B", "KiB", "MiB", "GiB", "TiB"];
+      const base = decimal ? 1000 : 1024;
+      let unit = 0;
+      while (value >= base && unit < units.length - 1) {
+        value /= base;
+        unit++;
+      }
+      const size = new Intl.NumberFormat(document.documentElement.lang || "en", { maximumFractionDigits: 1 }).format(value);
+      return size + " " + units[unit];
     }
 
-    function createStorageTabs() {
-      storageTabs = R.dom("div", { class: "translation-tabs photo-storage-tabs" });
-      storageTabs.setAttribute("role", "tablist");
-      storageTabs.setAttribute("aria-label", tr("storage_provider"));
-      for (const [provider, label] of providers) {
-        const id = "photo-storage-" + provider;
-        const tab = R.dom("button", { id: id + "-tab", type: "button" }, tr(label));
-        const panel = R.dom("section", { id });
-        tab.setAttribute("role", "tab");
-        panel.setAttribute("role", "tabpanel");
-        tab.setAttribute("aria-controls", id);
-        panel.setAttribute("aria-labelledby", tab.id);
-        tab.addEventListener("click", () => selectStorage(provider));
-        storageTabs.append(tab);
-        storagePanels.set(provider, { tab, panel });
-      }
-      storageTabs.addEventListener("keydown", event => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const provider = event.key === "Home" ? "local" : event.key === "End" ? "drive"
-          : storageTab === "local" ? "drive" : "local";
-        selectStorage(provider, true);
-      });
-      storageHeading = heading(tr("storage"));
-      storageCard.append(storageHeading);
-      if (photoSharing.installed) {
-        defaultStorage = R.dom("section", { id: "photo-default-storage", class: "photo-sharing-default-storage" });
-        defaultStorage.setAttribute("aria-labelledby", "photo-default-storage-title");
-        storageCard.append(defaultStorage);
-      }
-      storageCard.append(storageTabs, ...[...storagePanels.values()].map(({ panel }) => panel));
+    function formatCheckedAt(value) {
+      const time = new Date(value);
+      return value && Number.isFinite(time.getTime()) ? new Intl.DateTimeFormat(
+        document.documentElement.lang || "en", { dateStyle: "medium", timeStyle: "short" },
+      ).format(time) : "–";
     }
 
-    function renderDefaultStorage(settings, focus = false) {
-      if (!defaultStorage || defaultStorageDraft && editable()) return;
-      if (defaultStorageDraft) {
-        window.RSVP_I18N.markClean(defaultStorageDraft);
-        defaultStorageDraft = null;
-      }
-      const label = tr("default_storage");
-      const provider = providers.find(([key]) => key === settings.guestStorageProvider)?.[1] || "local_storage";
-      const row = R.dom("div", { class: "photo-sharing-default-read" });
-      const copy = R.dom("div");
-      copy.append(R.dom("h3", { id: "photo-default-storage-title", class: "photo-sharing-default-title" }, label),
-        R.dom("p", {}, tr(provider)), R.dom("p", { class: "micro" }, tr("default_storage_help")));
-      row.append(copy);
+    function providerMetric(label, value) {
+      const metric = R.dom("div");
+      const description = R.dom("dd");
+      description.append(value);
+      metric.append(R.dom("dt", {}, label), description);
+      return metric;
+    }
+
+    function usedFor(provider) {
+      const plan = configuredPlan(photoSharing.getSettings());
+      const usage = plan.primary === provider ? tr("provider_default_uploads") :
+        plan.targets.includes(provider) ? tr(approachLabels[plan.approach]) :
+          plan.providers.includes(provider) ? tr("provider_manual_moves") : T("Disabled");
+      const detail = R.dom("span", { class: "photo-provider-use" }, usage);
       if (editable()) {
-        const pencil = iconAction("edit", text("edit") + " · " + label, editDefaultStorage);
-        row.append(pencil);
-        defaultStorage.replaceChildren(row);
-        if (focus) pencil.focus({ preventScroll: true });
-      } else defaultStorage.replaceChildren(row);
+        const change = R.dom("button", { type: "button", class: "photo-provider-change" }, T("Change in Storage plan"));
+        change.addEventListener("click", () => selectSettingsTab("plan", true));
+        detail.append(change);
+      }
+      return providerMetric(tr("provider_used_for"), detail);
     }
 
-    function editDefaultStorage() {
-      if (!editable() || defaultStorageDraft) return;
-      const form = R.dom("form", { class: "photo-sharing-storage-form" });
-      const label = R.dom("label");
-      const select = R.dom("select");
-      select.setAttribute("aria-describedby", "photo-default-storage-help");
-      for (const [value, key] of providers) select.append(R.dom("option", { value }, tr(key)));
-      select.value = photoSharing.getSettings().guestStorageProvider ?? "local";
-      label.append(R.dom("span", { id: "photo-default-storage-title", class: "photo-sharing-default-title" }, tr("default_storage")), select);
-      const help = R.dom("p", { id: "photo-default-storage-help", class: "micro" }, tr("default_storage_help"));
-      const actions = R.dom("div", { class: "form-actions" });
-      const submit = button(text("save"), null, true, "submit");
-      const status = liveStatus();
-      const cancel = button(text("cancel"), finish);
-      actions.append(submit, cancel);
-      form.append(label, help, actions, status);
-
-      function finish() {
-        window.RSVP_I18N.markClean(form);
-        defaultStorageDraft = null;
-        renderDefaultStorage(photoSharing.getSettings(), true);
-      }
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (!editable() || submit.disabled || !form.reportValidity()) return;
-        submit.disabled = cancel.disabled = select.disabled = true;
-        announce(status, "");
-        const result = await photoSharing.saveDefaultStorage(select.value);
-        if (defaultStorageDraft !== form) return;
-        submit.disabled = cancel.disabled = select.disabled = false;
-        if (!result.ok) {
-          announce(status, tr(result.reason === "drive-unavailable" ? "choose_drive_destination" : "settings_failed"), true);
-          select.focus({ preventScroll: true });
-          return;
-        }
-        finish();
-        announce(settingsStatus, text("saved_status"));
-      });
-      defaultStorageDraft = form;
-      defaultStorage.replaceChildren(form);
-      select.focus({ preventScroll: true });
+    function providerDetails() {
+      return R.dom("dl", { class: "photo-provider-details" });
     }
 
-    function renderInstalledDriveActions(panel, drive) {
-      const previous = panel.querySelector(".photo-sharing-installed-drive-actions");
-      const actions = [];
-      const folderId = drive?.connected && drive.folder?.id;
-      const folderUrl = folderId && "https://drive.google.com/drive/folders/" + encodeURIComponent(folderId);
-      if (editable()) {
-        if (drive?.connected) actions.push(["pick_folder", pickGoogleDriveFolder, true]);
-        if (folderUrl) actions.push(["open_drive", null, false]);
-        if (drive?.canConnect) actions.push(["connect_drive", connectDrive, !drive.connected]);
-        else if (drive?.canSetUp && !drive.connected) actions.push(["drive_device_setup", openDriveSetup, true]);
+    function providerHeading(title, status, good) {
+      const node = heading(title);
+      node.classList.add("photo-provider-heading");
+      if (status) {
+        const badge = R.dom("span", { class: "photo-provider-badge" }, status);
+        if (!good) badge.classList.add("photo-provider-badge-warning");
+        node.append(badge);
       }
-      if (!actions.length) return previous?.remove();
-      // Keep the controls focused across state refreshes while a storage draft is open.
-      if (previous?.childElementCount === actions.length && actions.every(([key, , primary], index) => {
-        const control = previous.children[index];
-        return control.dataset.driveAction === key && control.textContent === tr(key) &&
-          control.classList.contains("secondary") === !primary &&
-          (key !== "open_drive" || control.getAttribute("href") === folderUrl);
-      })) return;
-      const group = previous || R.dom("div", { class: "form-actions photo-sharing-installed-drive-actions" });
-      group.replaceChildren(...actions.map(([key, onClick, primary]) => {
-        const control = onClick ? button(tr(key), event => onClick(event.currentTarget), primary)
-          : R.dom("a", { class: "btn secondary" }, tr(key));
-        if (!onClick) {
-          control.href = folderUrl;
-          control.target = "_blank";
-          control.rel = "noopener noreferrer";
-        }
-        control.dataset.driveAction = key;
-        if (key === "pick_folder") control.classList.add("photo-sharing-drive-action");
-        return control;
-      }));
-      if (!previous) panel.append(group);
+      return node;
     }
 
-    function renderStorage(focus = false) {
-      if (!storageTabs) createStorageTabs();
-      storageHeading.firstElementChild.textContent = tr("storage");
-      storageTabs.setAttribute("aria-label", tr("storage_provider"));
-      const pencil = storageHeading.querySelector(".settings-card-pencil");
-      pencil?.remove();
-      if (editable() && !storageDrafts.has(storageTab)) {
-        const edit = iconAction("edit", text("edit") + " · " + tr("storage"), () => editStorage(storageTab), false, "settings-card-pencil");
-        storageHeading.append(edit);
-        if (focus) edit.focus({ preventScroll: true });
-      }
-      storageCard.classList.toggle("settings-card-editing", storageDrafts.has(storageTab));
+    function primaryButton(text, callback) {
+      const control = button(text, callback);
+      control.classList.remove("secondary");
+      return control;
+    }
+
+    function renderStoragePlan() {
+      if (!settingsCard) return;
+      const actor = currentActor();
       const settings = photoSharing.getSettings();
-      renderDefaultStorage(settings);
-      const drive = settings.googleDrive;
-      for (const [provider, label] of providers) {
-        const { tab, panel } = storagePanels.get(provider);
-        const active = provider === storageTab;
-        tab.textContent = tr(label);
+      const ready = photoSharing.isReady();
+      if (editable() && actor) {
+        if (storageEditor?.actor !== actor) storageEditor = null;
+        if (ready && !storageEditor) storageEditor = buildStorageEditor(actor, settings);
+        if (storageEditor) {
+          storageEditor.sync(settings, ready);
+          return;
+        }
+      }
+      storageEditor = null;
+      const panel = R.dom("section", { class: "panel settings-card" });
+      const summary = R.dom("dl", { class: "record-read-grid compact-read-grid" });
+      const storagePlan = configuredPlan(settings);
+      for (const [key, value] of [
+        [tr("plan_providers"), providerList(storagePlan.providers)],
+        [tr("default_storage"), providerName(storagePlan.primary)],
+        [tr("plan_approach"), tr(approachLabels[storagePlan.approach])],
+        ...(storagePlan.targets.length ? [[tr("destination"), providerList(storagePlan.targets)]] : []),
+      ]) summary.append(R.dom("dt", {}, key), R.dom("dd", {}, value));
+      panel.append(heading(tr("plan_title")), summary);
+      if (!ready) panel.append(R.dom("p", { class: "micro" }, T("Photo sharing is unavailable.")));
+      settingsCard.replaceChildren(panel);
+    }
+
+    function choiceFieldset(label, columns, help) {
+      const fieldset = R.dom("fieldset", { class: "photo-storage-fieldset" });
+      const cards = R.dom("div", { class: "photo-storage-choices " + columns });
+      fieldset.append(R.dom("legend", {}, label));
+      if (help) fieldset.append(help);
+      fieldset.append(cards);
+      return { fieldset, cards };
+    }
+
+    function addChoice({ cards }, name, value, label, type = "radio", description) {
+      const input = R.dom("input", { type, name, value });
+      const card = R.dom("label", { class: "photo-storage-choice" });
+      const copy = R.dom("span", { class: "photo-storage-choice-copy" });
+      const titleId = name + "-" + value + "-title";
+      copy.append(R.dom("strong", { id: titleId }, label));
+      input.setAttribute("aria-labelledby", titleId);
+      let note;
+      if (description !== undefined) {
+        note = R.dom("small", { id: name + "-" + value + "-description" }, description);
+        input.setAttribute("aria-describedby", note.id);
+        copy.append(note);
+      }
+      card.append(input, copy);
+      cards.append(card);
+      return { input, card, note };
+    }
+
+    function buildStorageEditor(actor, settings) {
+      const form = R.dom("form", { class: "panel settings-card stacked-form photo-plan-form" });
+      const providers = choiceFieldset(tr("plan_providers"), "photo-plan-three-choices");
+      const providerPanel = R.dom("section", { class: "photo-plan-providers" });
+      providerPanel.append(providers.fieldset);
+
+      const planPanel = R.dom("section", { class: "photo-plan-panel" });
+      const defaultStorage = choiceFieldset(tr("default_storage"), "photo-plan-three-choices",
+        R.dom("p", { class: "micro" }, tr("plan_upload_destination_help")));
+      const oneProvider = R.dom("p", { class: "micro" }, tr("plan_one_provider"));
+      const approach = choiceFieldset(tr("plan_approach"), "photo-plan-two-choices", oneProvider);
+      const copies = choiceFieldset(tr("plan_copy_destinations"), "photo-plan-two-choices");
+      const move = choiceFieldset(tr("plan_move_destination"), "photo-plan-two-choices");
+      const providerCards = {}, defaultCards = {}, copyCards = {}, moveCards = {}, approachCards = {};
+      for (const id of providerOrder) {
+        const label = providerName(id);
+        providerCards[id] = addChoice(providers, "photo-provider", id, label, "checkbox", "");
+        defaultCards[id] = addChoice(defaultStorage, "photo-default", id, label);
+        copyCards[id] = addChoice(copies, "photo-copy", id, label, "checkbox");
+        moveCards[id] = addChoice(move, "photo-move", id, label);
+      }
+      for (const [id, label] of Object.entries(approachLabels))
+        approachCards[id] = addChoice(approach, "photo-approach", id, tr(label), "radio", tr(label + "_help"));
+
+      const planProblem = R.dom("p", { class: "micro photo-sharing-error" });
+      planProblem.setAttribute("role", "status");
+      planPanel.append(heading(tr("plan_title")), defaultStorage.fieldset, approach.fieldset,
+        copies.fieldset, move.fieldset, planProblem);
+
+      const flowPanel = R.dom("section", { class: "photo-plan-side" });
+      const flow = R.dom("div", { class: "photo-plan-flow" });
+      flow.setAttribute("aria-live", "polite");
+      flow.setAttribute("aria-atomic", "true");
+      const steps = R.dom("dl");
+      const firstStep = R.dom("div");
+      const firstDestination = R.dom("dd");
+      firstStep.append(R.dom("dt", {}, tr("plan_on_upload")), firstDestination);
+      const nextStep = R.dom("div");
+      const nextTitle = R.dom("dt"), nextDestination = R.dom("dd");
+      nextStep.append(nextTitle, nextDestination);
+      steps.append(firstStep, nextStep);
+      const flowNote = R.dom("p", { class: "micro" });
+      flow.append(steps, flowNote);
+      flowPanel.append(heading(tr("plan_route")), flow);
+
+      const layout = R.dom("div", { class: "photo-plan-layout" });
+      layout.append(planPanel, flowPanel);
+      const feedback = R.dom("p", { class: "micro form-feedback" });
+      feedback.setAttribute("role", "status");
+      const actions = R.dom("div", { class: "form-actions interface-preference-actions" });
+      const cancel = button("Cancel", () => {
+        if (!current() || saving) return;
+        plan = baseline;
+        report(available ? "" : T("Photo sharing is unavailable."), !available);
+        updateControls();
+      });
+      const save = button("Save", null, "submit");
+      save.classList.remove("secondary");
+      actions.append(cancel, save, feedback);
+      form.append(providerPanel, layout, actions);
+
+      let baseline = configuredPlan(settings), plan = baseline, latest = settings;
+      let saving = false, available = true;
+      const editor = { actor, sync };
+      const current = () => storageEditor === editor && currentActor() === actor && editable();
+
+      function report(message = "", failed = false) {
+        announce(feedback, message, failed);
+        feedback.dataset.state = failed ? "error" : "";
+      }
+
+      function editPlan({ name, value, checked }) {
+        let { providers, primary, approach, targets } = plan;
+        if (name === "photo-provider") {
+          providers = checked ? [...providers, value] : providers.filter(id => id !== value);
+          if (!providers.includes(primary))
+            primary = ["supabase", "disk", "drive"].find(id => providers.includes(id)) || "";
+          const secondary = providerOrder.filter(id => id !== primary && providers.includes(id));
+          targets = targets.filter(id => secondary.includes(id));
+          if (providers.length < 2) {
+            approach = "keep";
+            targets = [];
+          } else if (plan.providers.length < 2) {
+            approach = "copy-approval";
+            targets = secondary;
+          } else if (isCopy(approach)) {
+            if (checked && secondary.includes(value)) targets.push(value);
+            if (!targets.length) targets = secondary;
+          } else if (approach === "move-approval" && !targets.length) {
+            targets = secondary.slice(0, 1);
+          }
+        } else if (name === "photo-default") {
+          targets = targets.map(id => id === value ? primary : id);
+          primary = value;
+        } else if (name === "photo-approach") {
+          const secondary = providerOrder.filter(id => id !== primary && providers.includes(id));
+          if (value === "keep") targets = [];
+          if (value === "move-approval") targets = secondary.slice(0, 1);
+          if (isCopy(value) && !isCopy(approach)) targets = secondary;
+          approach = value;
+        } else if (name === "photo-copy") {
+          targets = checked ? [...targets, value] : targets.filter(id => id !== value);
+        } else if (name === "photo-move") {
+          targets = [value];
+        }
+        plan = orderedPlan({ providers, primary, approach, targets });
+      }
+
+      function renderFlow() {
+        const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+        const destination = providerName(plan.primary);
+        const copies = isCopy(plan.approach);
+        const moves = plan.approach === "move-approval";
+        const hasTargets = plan.targets.length > 0;
+        const to = hasTargets ? providerList(plan.targets) : "";
+        write(firstDestination, plan.primary ? destination : tr("plan_choose_provider"));
+        nextStep.hidden = !(hasTargets && (copies || moves));
+        write(nextTitle, tr(plan.approach === "copy-upload" ? "plan_upload_verified" : "plan_on_approval"));
+        write(nextDestination, hasTargets ? tr(moves ? "plan_move_to" : "plan_copy_to", { to }) : "");
+        flowNote.hidden = !plan.primary;
+        write(flowNote, moves
+          ? tr("plan_verify_move", { provider: destination })
+          : tr("plan_keep_at", { provider: destination }));
+      }
+
+      function updateControls() {
+        const disabled = saving || !available;
+        const dirty = !samePlan(plan, baseline);
+        const eligible = plan.providers.filter(id => id !== plan.primary);
+        const diskReady = Boolean(latest.directDisk?.label);
+        const driveReady = latest.hasDrive === true && Boolean(latest.driveFolder);
+        const diskProblem = plan.providers.includes("disk") && !diskReady;
+        const driveProblem = plan.providers.includes("drive") && !driveReady;
+        for (const id of providerOrder) {
+          const provider = providerCards[id], defaultChoice = defaultCards[id];
+          const selected = plan.providers.includes(id), secondary = eligible.includes(id);
+          provider.input.checked = selected;
+          provider.input.disabled = disabled || id === "disk" && !diskReady && !selected;
+          if (id === "disk") provider.note.textContent = diskReady
+            ? tr("plan_writable_at", { folder: latest.directDisk.label }) : tr("plan_disk_unavailable");
+          if (id === "supabase") provider.note.textContent = tr("plan_private_bucket");
+          if (id === "drive") provider.note.textContent = driveReady
+            ? (latest.driveFolder.name || tr("drive_connected")) : tr("storage_drive_unavailable");
+          defaultChoice.input.checked = plan.primary === id;
+          defaultChoice.input.disabled = disabled || !selected;
+          for (const choice of [copyCards[id], moveCards[id]]) {
+            choice.card.hidden = !secondary;
+            choice.input.disabled = disabled || !secondary;
+            choice.input.checked = plan.targets.includes(id);
+          }
+        }
+        for (const [id, choice] of Object.entries(approachCards)) {
+          choice.input.checked = id === plan.approach;
+          choice.input.disabled = disabled || !plan.providers.length || id !== "keep" && !eligible.length;
+        }
+        copies.fieldset.hidden = !isCopy(plan.approach);
+        move.fieldset.hidden = plan.approach !== "move-approval";
+        oneProvider.hidden = plan.providers.length !== 1;
+        const problem = !plan.providers.length ? tr("plan_choose_provider")
+          : isCopy(plan.approach) && !plan.targets.length ? tr("plan_choose_target")
+          : diskProblem ? tr("plan_disk_unavailable") : driveProblem ? T("Choose a Drive folder first.") : "";
+        planProblem.hidden = !problem;
+        if (planProblem.textContent !== problem) planProblem.textContent = problem;
+
+        renderFlow();
+        cancel.disabled = saving;
+        save.disabled = disabled || !dirty || Boolean(problem);
+        form.dataset.dirty = String(dirty);
+        form.setAttribute("aria-busy", String(saving));
+        if (!dirty) window.RSVP_I18N?.markClean?.(form);
+      }
+
+      function sync(settings, ready) {
+        if (ready !== available && !saving)
+          report(ready ? "" : T("Photo sharing is unavailable."), !ready);
+        available = ready;
+        latest = settings;
+        if (ready && !saving) {
+          const draft = samePlan(plan, baseline) ? null : plan;
+          baseline = configuredPlan(settings);
+          plan = draft || baseline;
+        }
+        updateControls();
+      }
+
+      form.addEventListener("input", event => {
+        if (event.target.name.startsWith("photo-")) editPlan(event.target);
+        report();
+        queueMicrotask(updateControls);
+      });
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!current() || save.disabled || !form.reportValidity()) return;
+        const patch = { storagePlan: plan };
+        const focused = form.contains(document.activeElement) ? document.activeElement : null;
+        saving = true;
+        report(T("Saving…"));
+        updateControls();
+        try {
+          const result = await photoSharing.saveRealSettings(patch, { shouldContinue: current });
+          if (!current()) return;
+          const confirmed = photoSharing.isReady() ? configuredPlan(photoSharing.getSettings()) : null;
+          if (result.ok || (confirmed && samePlan(confirmed, patch.storagePlan))) {
+            baseline = confirmed || (result.settings ? configuredPlan(result.settings) : patch.storagePlan);
+            plan = baseline;
+            report(T("Saved"));
+          } else report(T("Photo sharing is unavailable."), true);
+        } catch (_) {
+          if (current()) report(T("Photo sharing is unavailable."), true);
+        } finally {
+          if (current()) {
+            saving = false;
+            sync(photoSharing.getSettings(), photoSharing.isReady());
+            if (available && focused && (document.activeElement === document.body || focused === document.activeElement)) {
+              const destination = focused.disabled ? defaultCards[plan.primary]?.input : focused;
+              destination?.focus({ preventScroll: true });
+            }
+          }
+        }
+      });
+      settingsCard.replaceChildren(form);
+      return editor;
+    }
+
+    function guestAccessValues(settings) {
+      const legacyUploads = settings.uploadsOpen === true;
+      const legacyAlbum = settings.guestAlbumVisible === true;
+      return {
+        uploadsBeforeRsvp: settings.uploadsBeforeRsvp ?? legacyUploads,
+        uploadsAfterRsvp: settings.uploadsAfterRsvp ?? legacyUploads,
+        maxPerHousehold: settings.maxPerHousehold || 20,
+        guestAlbumBeforeRsvp: settings.guestAlbumBeforeRsvp ?? legacyAlbum,
+        guestAlbumAfterRsvp: settings.guestAlbumAfterRsvp ?? legacyAlbum,
+      };
+    }
+
+    function renderGuestOptions() {
+      if (!guestOptionsMounted) return;
+      const actor = currentActor(), mayEdit = editable() && !!actor;
+      const ready = photoSharing.isReady();
+      if (guestEditor?.actor !== actor || guestEditor?.mayEdit !== mayEdit) guestEditor = null;
+      if (!guestEditor && !ready) {
+        const unavailable = R.dom("section", { class: "panel settings-card" });
+        unavailable.append(heading(T("Guest access")), R.dom("p", { class: "muted" }, T("Photo sharing is unavailable.")));
+        guestOptionsHost.replaceChildren(unavailable);
+        return;
+      }
+      if (!guestEditor) guestEditor = buildGuestOptions(actor, mayEdit);
+      guestEditor.sync(photoSharing.getSettings(), ready);
+    }
+
+    function buildGuestOptions(actor, mayEdit) {
+      const form = R.dom("form", { class: "panel settings-card stacked-form photo-guest-access-form" });
+      const uploads = choiceFieldset(T("Allow guest uploads"), "photo-guest-stage-choices");
+      const uploadBefore = addChoice(uploads, "photo-guest-upload", "before", T("Before RSVP is submitted"), "checkbox").input;
+      const uploadAfter = addChoice(uploads, "photo-guest-upload", "after", T("After RSVP is submitted"), "checkbox").input;
+      const uploadHelp = R.dom("p", { class: "micro muted", id: "photo-guest-upload-help" },
+        T("Guests can send photos for review from their invitation."));
+      uploads.fieldset.setAttribute("aria-describedby", uploadHelp.id);
+      uploads.fieldset.append(uploadHelp);
+      const limit = R.dom("input", { type: "number", min: 1, max: 100 });
+      limit.required = true;
+      const limitLabel = field(T("Maximum photos per household"), limit);
+      const uploadRow = R.dom("div", { class: "photo-guest-upload-row" });
+      uploadRow.append(uploads.fieldset, limitLabel);
+
+      const album = choiceFieldset(T("Show approved photos in the guest album"), "photo-guest-stage-choices");
+      const albumBefore = addChoice(album, "photo-guest-album", "before", T("Before RSVP is submitted"), "checkbox").input;
+      const albumAfter = addChoice(album, "photo-guest-album", "after", T("After RSVP is submitted"), "checkbox").input;
+      const albumHelp = R.dom("p", { class: "micro muted", id: "photo-guest-album-help" },
+        T("Based on each household’s RSVP submission."));
+      album.fieldset.setAttribute("aria-describedby", albumHelp.id);
+      album.fieldset.append(albumHelp);
+
+      const preview = R.dom("details", { class: "photo-guest-access-preview" });
+      const previewStages = R.dom("div", { class: "photo-guest-preview-stages" });
+      previewStages.setAttribute("aria-live", "polite");
+      const outcomes = ["Before submission", "After submission"].map(title => {
+        const stage = R.dom("section");
+        const description = R.dom("dl");
+        const uploadOutcome = providerMetric(T("Photo uploads"), "");
+        const albumOutcome = providerMetric(T("Approved album"), "");
+        description.append(uploadOutcome, albumOutcome);
+        stage.append(R.dom("h3", {}, T(title)), description);
+        previewStages.append(stage);
+        return { upload: uploadOutcome.lastElementChild, album: albumOutcome.lastElementChild };
+      });
+      preview.append(R.dom("summary", {}, T("Preview guest access")), previewStages);
+      form.append(heading(T("Guest access")), uploadRow, album.fieldset, preview);
+
+      const feedback = R.dom("p", { class: "micro form-feedback" });
+      feedback.setAttribute("role", "status");
+      const cancel = button("Cancel", () => {
+        if (!current() || saving) return;
+        display(baseline);
+        report(available ? "" : T("Photo sharing is unavailable."), !available);
+        updateControls();
+      });
+      const save = button("Save", null, "submit");
+      save.classList.remove("secondary");
+      if (mayEdit) {
+        const actions = R.dom("div", { class: "form-actions interface-preference-actions" });
+        actions.append(cancel, save, feedback);
+        form.append(actions);
+      } else form.append(feedback);
+
+      const inputs = [uploadBefore, uploadAfter, limit, albumBefore, albumAfter];
+      let baseline = guestAccessValues(photoSharing.getSettings()), available = true, saving = false;
+      const editor = { actor, mayEdit, sync };
+      const current = () => guestEditor === editor && currentActor() === actor && editable();
+      const read = () => ({
+        uploadsBeforeRsvp: uploadBefore.checked,
+        uploadsAfterRsvp: uploadAfter.checked,
+        maxPerHousehold: limit.valueAsNumber,
+        guestAlbumBeforeRsvp: albumBefore.checked,
+        guestAlbumAfterRsvp: albumAfter.checked,
+      });
+      const changes = () => Object.fromEntries(Object.entries(read()).filter(([key, value]) => value !== baseline[key]));
+
+      function report(message = "", failed = false) {
+        announce(feedback, message, failed);
+        feedback.dataset.state = failed ? "error" : "";
+      }
+
+      function display(values) {
+        uploadBefore.checked = values.uploadsBeforeRsvp;
+        uploadAfter.checked = values.uploadsAfterRsvp;
+        if (!Object.is(limit.valueAsNumber, values.maxPerHousehold))
+          limit.value = Number.isFinite(values.maxPerHousehold) ? String(values.maxPerHousehold) : "";
+        albumBefore.checked = values.guestAlbumBeforeRsvp;
+        albumAfter.checked = values.guestAlbumAfterRsvp;
+      }
+
+      function updateControls() {
+        const disabled = saving || !available || !mayEdit;
+        const dirty = mayEdit && Object.keys(changes()).length > 0;
+        for (const input of inputs) input.disabled = disabled;
+        cancel.disabled = saving || !dirty;
+        save.disabled = disabled || !limit.validity.valid || !dirty;
+        form.dataset.dirty = String(dirty);
+        form.setAttribute("aria-busy", String(saving));
+        if (!dirty) window.RSVP_I18N?.markClean?.(form);
+        for (const [index, outcome] of outcomes.entries()) {
+          const open = index === 0 ? uploadBefore.checked : uploadAfter.checked;
+          const visible = index === 0 ? albumBefore.checked : albumAfter.checked;
+          for (const [node, enabled, label] of [
+            [outcome.upload, open, open ? "Open" : "Closed"],
+            [outcome.album, visible, visible ? "Visible" : "Hidden"],
+          ]) {
+            const value = T(label);
+            if (node.textContent !== value) node.textContent = value;
+            node.dataset.enabled = String(enabled);
+          }
+        }
+      }
+
+      function sync(settings, ready) {
+        if (ready !== available && !saving)
+          report(ready ? "" : T("Photo sharing is unavailable."), !ready);
+        available = ready;
+        if (ready && !saving) {
+          const draft = mayEdit ? changes() : {};
+          baseline = guestAccessValues(settings);
+          display({ ...baseline, ...draft });
+        }
+        updateControls();
+      }
+
+      form.addEventListener("input", () => {
+        report();
+        queueMicrotask(updateControls);
+      });
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!current() || save.disabled || !form.reportValidity()) return;
+        const patch = changes();
+        const focused = form.contains(document.activeElement) ? document.activeElement : null;
+        saving = true;
+        report(T("Saving…"));
+        updateControls();
+        try {
+          const result = await photoSharing.saveRealSettings(patch, { shouldContinue: current });
+          if (!current()) return;
+          const confirmed = photoSharing.isReady() ? guestAccessValues(photoSharing.getSettings()) : null;
+          if (result.ok || (confirmed && Object.entries(patch).every(([key, value]) => confirmed[key] === value))) {
+            baseline = confirmed || (result.settings ? guestAccessValues(result.settings) : { ...baseline, ...patch });
+            display(baseline);
+            report(T("Saved"));
+          } else report(T("Photo sharing is unavailable."), true);
+        } catch (_) {
+          if (current()) report(T("Photo sharing is unavailable."), true);
+        } finally {
+          if (current()) {
+            saving = false;
+            sync(photoSharing.getSettings(), photoSharing.isReady());
+            if (available && focused && (document.activeElement === document.body || focused === document.activeElement))
+              (focused.disabled ? uploadBefore : focused).focus({ preventScroll: true });
+          }
+        }
+      });
+      display(baseline);
+      guestOptionsHost.replaceChildren(form);
+      return editor;
+    }
+
+    function safeGoogleUrl(value) {
+      try {
+        const url = new URL(value);
+        if (["https://www.google.com", "https://accounts.google.com"].includes(url.origin) &&
+            !url.password && !url.username && !url.hash && url.href === value) return value;
+      } catch (_) {}
+      return "";
+    }
+
+    function externalLink(label, url) {
+      const link = R.dom("a", { class: "btn secondary" }, label);
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      return link;
+    }
+
+    function stopPolling() {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+      driveGeneration++;
+    }
+
+    function driveFolderId() {
+      const folder = photoSharing.getSettings().driveFolder;
+      return typeof folder === "string" ? folder : folder?.id;
+    }
+
+    function driveConnection() {
+      if (!photoSharing.isReady()) return "unavailable";
+      const { hasDrive } = photoSharing.getSettings();
+      if (!hasDrive) return "disconnected";
+      return settingsTabs?.get("drive")?.providerStatus?.status || (driveFolderId() ? "connected" : "choose-folder");
+    }
+
+    function invalidateDriveStatus(clearQuota = true) {
+      const drive = settingsTabs?.get("drive");
+      if (!drive) return;
+      drive.providerStatus = drive.pending = null;
+      if (clearQuota) drive.quota = null;
+    }
+
+    function renderProvider(id) {
+      if (id === "drive") {
+        if (!driveCard?.querySelector("form")) renderDrive();
+        renderDriveQuota();
+        renderDriveScan();
+      } else if (id === "disk") renderDisk();
+      else if (id === "supabase") renderSupabase();
+    }
+
+    async function loadProviderStatus(id, check = false) {
+      const tab = settingsTabs?.get(id);
+      const actor = currentActor();
+      if (!tab || id === "plan" || tab.pending || !actor || !can("settings") || !photoSharing.isReady()) return;
+      const request = { check };
+      tab.pending = request;
+      const current = () => settingsTabs?.get(id) === tab && tab.pending === request &&
+        currentActor() === actor && can("settings") && photoSharing.isReady();
+      if (check || id === "supabase") renderProvider(id);
+      else if (id === "drive") renderDriveQuota();
+      let result;
+      try {
+        result = await photoSharing.getProviderStatus(id, { check, shouldContinue: current });
+      } catch (_) {
+        result = null;
+      }
+      if (tab.pending !== request) return;
+      const accept = current();
+      tab.pending = null;
+      if (!accept) return;
+      if (id === "drive") tab.quota = result?.ok ? result.quota : null;
+      if (result?.ok) tab.providerStatus = result;
+      else if (id === "disk" && tab.providerStatus?.configured && (!result || result.reason === "network"))
+        tab.providerStatus = { ...tab.providerStatus, writable: false, availableBytes: null };
+      else tab.providerStatus = { ok: false, status: "unavailable" };
+      tab.checkFailed = check ? !result?.ok || !result.writable : undefined;
+      renderProvider(id);
+      if (check && activeSettingsTab === id && document.activeElement === document.body)
+        tab.panel.querySelector("[data-photo-disk-check]")?.focus({ preventScroll: true });
+    }
+
+    function renderDrive() {
+      if (!driveCard) return;
+      const settings = photoSharing.getSettings();
+      const ready = photoSharing.isReady();
+      const currentFolder = settings.driveFolder;
+      const folderId = driveFolderId();
+      const connection = driveConnection();
+      const badges = {
+        connected: tr("drive_connected"), disconnected: tr("not_connected"), reconnect: tr("provider_drive_reconnect_needed"),
+        "choose-folder": tr("provider_drive_choose_folder"), "folder-unavailable": tr("provider_drive_folder_unavailable"),
+        unavailable: T("Unavailable"),
+      };
+      const details = providerDetails();
+      const liveFolder = settingsTabs.get("drive").providerStatus?.folder;
+      const folderName = (liveFolder?.id === folderId ? liveFolder?.name : null) ||
+        (typeof currentFolder === "object" ? currentFolder?.name : folderId) || folderId;
+      details.append(providerMetric(tr("destination"), folderName || tr("no_folder")), usedFor("drive"));
+      driveStatus = R.dom("p", { class: "micro photo-provider-feedback" });
+      driveStatus.setAttribute("role", "status");
+      if (!ready) announce(driveStatus, T("Photo sharing is unavailable."), true);
+      else if (connection === "reconnect") announce(driveStatus, tr("provider_drive_reconnect_help"));
+      else if (connection === "folder-unavailable") announce(driveStatus, tr("provider_drive_folder_help"));
+      else if (connection === "unavailable") announce(driveStatus, tr("drive_device_unreachable"), true);
+      driveCard.replaceChildren(providerHeading(T("Connection"), badges[connection], connection === "connected"), details);
+      const actions = R.dom("div", { class: "form-actions" });
+      if (connection === "connected" && folderId)
+        actions.append(externalLink(tr("provider_open_in_drive"), "https://drive.google.com/drive/folders/" + encodeURIComponent(folderId)));
+      if (ready && editable()) {
+        if (connection === "disconnected") actions.append(primaryButton("Connect Google Drive", () => startDrive()));
+        else if (connection === "reconnect") actions.append(primaryButton(tr("provider_reconnect_drive"), () => startDrive(true)));
+        else if (settings.hasDrive)
+          actions.append(button(tr(folderId ? "provider_change_folder" : "pick_folder"), chooseFolder));
+      }
+      if (actions.childElementCount) driveCard.append(actions);
+      driveCard.append(driveStatus);
+      driveManagement.hidden = !ready || !editable() || !settings.hasDrive;
+    }
+
+    function renderDriveQuota() {
+      if (!driveQuotaCard) return;
+      const tab = settingsTabs.get("drive");
+      const connection = driveConnection();
+      const quota = photoSharing.isReady() && connection !== "reconnect" && connection !== "disconnected" ? tab.quota : null;
+      const quotaBytes = value => typeof value === "string" && /^\d{1,19}$/.test(value) ? Number(value) : NaN;
+      const used = quotaBytes(quota?.usedBytes), limit = quotaBytes(quota?.limitBytes);
+      const available = quotaBytes(quota?.availableBytes), unlimited = quota?.limitBytes === null;
+      const title = providerHeading(tr("provider_drive_quota_title"));
+      title.firstElementChild.id = "photo-drive-quota-title";
+      driveQuotaCard.replaceChildren(title);
+      if (!Number.isFinite(used) || (!unlimited && (!Number.isFinite(limit) || !Number.isFinite(available)))) {
+        const messages = {
+          reconnect: "provider_drive_quota_reconnect", disconnected: "provider_drive_quota_connect",
+        };
+        const message = messages[connection] || (tab.pending ? "provider_loading_usage" : "provider_drive_quota_unavailable");
+        const feedback = R.dom("p", { class: "micro photo-provider-feedback" }, tr(message));
+        feedback.setAttribute("role", "status");
+        driveQuotaCard.append(feedback);
+        return;
+      }
+      const usedText = formatBytes(used, true);
+      const details = providerDetails();
+      details.append(providerMetric(tr("provider_drive_quota_used"), usedText),
+        providerMetric(T("Available"), unlimited ? tr("provider_drive_quota_unlimited") : formatBytes(available, true)));
+      driveQuotaCard.append(details);
+      if (!unlimited) {
+        const total = formatBytes(limit, true);
+        title.append(R.dom("span", { class: "micro muted" }, tr("provider_drive_quota_total", { size: total })));
+        if (limit > 0) {
+          const progress = R.dom("progress", { class: "photo-drive-quota-progress", max: "100" });
+          progress.value = Math.min(used * 100 / limit, 100);
+          progress.setAttribute("aria-label", tr("provider_drive_quota_progress"));
+          progress.setAttribute("aria-valuetext", tr("provider_drive_quota_progress_value", { used: usedText, total }));
+          driveQuotaCard.append(progress);
+        }
+      }
+      driveQuotaCard.append(R.dom("p", { class: "micro muted photo-drive-quota-caption" }, tr("provider_drive_quota_shared")));
+    }
+
+    function mountDriveManagement() {
+      const management = R.dom("details", { class: "panel settings-card photo-provider-manage" });
+      const disconnect = button("Disconnect Google Drive", async event => {
+        const actor = currentActor();
+        if (!actor || !editable() || !await window.RSVP_INLINE.confirm(T("Disconnect Google Drive?"), {
+          action: "Disconnect Google Drive", trigger: event.currentTarget, host: management,
+        })) return;
+        if (currentActor() !== actor || !management.isConnected || !editable()) return;
+        const result = await photoSharing.disconnectGoogleDrive();
+        if (currentActor() !== actor || !management.isConnected || !editable()) return;
+        if (result.ok) {
+          invalidateDriveStatus();
+          syncDrive();
+          management.open = false;
+        }
+        renderDrive();
+        if (!result.ok) {
+          const storagePlan = configuredPlan(photoSharing.getSettings());
+          const help = storagePlan.providers.includes("drive") ?
+            "provider_drive_disconnect_plan" : "provider_drive_disconnect_photos";
+          announce(driveStatus, result.reason === "drive_has_photos" ? tr(help) : T("Photo sharing is unavailable."), true);
+        }
+      });
+      disconnect.classList.add("danger");
+      const actions = R.dom("div", { class: "form-actions" });
+      actions.append(disconnect);
+      management.append(R.dom("summary", {}, tr("provider_manage_connection")), actions);
+      return management;
+    }
+
+    function syncDrive(refreshed = false) {
+      if (!driveCard) return;
+      const actor = currentActor(), mayEdit = editable(), ready = photoSharing.isReady();
+      const folder = ready ? driveFolderId() : driveContext?.folder;
+      const connected = ready ? photoSharing.getSettings().hasDrive : driveContext?.connected;
+      const changed = driveContext?.actor !== actor || driveContext?.mayEdit !== mayEdit;
+      const accountChanged = changed || driveContext?.connected !== connected;
+      const connectionChanged = accountChanged || driveContext?.folder !== folder;
+      if (connectionChanged) {
+        driveContext = { actor, mayEdit, folder, connected };
+        driveScan = { checkedAt: null, entries: null, selected: new Set(), busy: false,
+          review: false, message: "", failed: false };
+        invalidateDriveStatus(accountChanged);
+      }
+      if (changed) {
+        stopPolling();
+        folderSelect = null;
+      }
+      if (changed || ((refreshed || connectionChanged) && !pollTimer && !folderSelect?.isConnected && !driveCard.querySelector("form")))
+        renderDrive();
+      if (connectionChanged || refreshed) {
+        renderDriveQuota();
+        renderDriveScan();
+      }
+      if (connectionChanged && activeSettingsTab === "drive") void loadProviderStatus("drive");
+    }
+
+    function renderDisk() {
+      const tab = settingsTabs?.get("disk");
+      if (!tab) return;
+      const readiness = photoSharing.getSettings().directDisk;
+      const live = photoSharing.isReady(), result = live && tab.providerStatus?.ok ? tab.providerStatus : null;
+      const configured = result?.configured ?? !!readiness;
+      const writable = result?.writable ?? (live && !!readiness);
+      const display = !live ? T("Photo sharing is unavailable.") :
+        writable ? tr("provider_disk_writable") : configured ? T("Unavailable") : tr("plan_disk_unavailable");
+      const identity = R.dom("section", { class: "panel settings-card" });
+      const identityDetails = providerDetails();
+      const folder = R.dom("code", {}, result?.folder || result?.label || readiness?.label || "–");
+      if (result?.host) identityDetails.append(providerMetric(tr("provider_disk_host"), result.host));
+      identityDetails.append(providerMetric(tr("provider_disk_folder"), folder), usedFor("disk"));
+      identity.append(providerHeading(providerName("disk"), display, writable), identityDetails);
+
+      const health = R.dom("section", { class: "panel settings-card" });
+      const title = providerHeading(tr("provider_disk_check_title"));
+      const checking = !!tab.pending?.check;
+      if (live && configured) {
+        const check = primaryButton(tr(checking ? "provider_disk_checking" : "provider_disk_check"),
+          () => void loadProviderStatus("disk", true));
+        check.dataset.photoDiskCheck = "";
+        check.disabled = !!tab.pending;
+        title.append(check);
+      }
+      const details = providerDetails();
+      details.append(providerMetric(tr("provider_available_disk"), formatBytes(result?.availableBytes)),
+        providerMetric(tr("provider_last_checked"), formatCheckedAt(result?.checkedAt)));
+      const feedback = R.dom("p", { class: "micro photo-provider-feedback" });
+      feedback.setAttribute("role", "status");
+      if (live) {
+        if (checking) announce(feedback, tr("provider_disk_checking"));
+        else if (tab.checkFailed || (result?.configured && !result.writable))
+          announce(feedback, tr("provider_disk_check_failed"), true);
+        else if (tab.checkFailed === false) announce(feedback, tr("provider_disk_check_done"));
+      }
+      health.append(title, R.dom("p", { class: "micro" }, tr("provider_disk_check_help")), details, feedback);
+      tab.panel.replaceChildren(identity, health);
+    }
+
+    function renderSupabase() {
+      const tab = settingsTabs?.get("supabase");
+      if (!tab) return;
+      const live = photoSharing.isReady(), result = live && tab.providerStatus?.ok ? tab.providerStatus : null;
+      const identity = R.dom("section", { class: "panel settings-card" });
+      const environment = result?.deployment === "cloud" ? T("Supabase Cloud") :
+        result?.deployment === "self-hosted" ? (result.host || tr("provider_supabase_self_hosted")) : "";
+      const identityDetails = providerDetails();
+      identityDetails.append(providerMetric(tr("provider_photo_bucket"), R.dom("code", {}, result?.bucket || "rsvp-photos")),
+        usedFor("supabase"));
+      identity.append(providerHeading(providerName("supabase"), environment, true), identityDetails);
+
+      const capacity = R.dom("section", { class: "panel settings-card" });
+      const title = providerHeading(tr("provider_storage_usage"));
+      if (result?.deployment === "cloud")
+        title.append(externalLink(tr("provider_view_supabase_usage"), "https://supabase.com/dashboard/org/_/usage"));
+      const usage = result?.usage;
+      const count = Number.isSafeInteger(usage?.objects) && usage.objects >= 0 ?
+        new Intl.NumberFormat(document.documentElement.lang || "en").format(usage.objects) : null;
+      const used = Number.isFinite(usage?.bytes) && usage.bytes >= 0 && count !== null
+        ? tr(usage.objects === 1 ? "provider_bucket_size_single" : "provider_bucket_size",
+          { size: formatBytes(usage.bytes), count })
+        : tab.pending ? tr("provider_loading_usage") : T("Unavailable");
+      const details = providerDetails();
+      details.append(providerMetric(tr("provider_photo_bucket_usage"), used));
+      if (result?.deployment === "self-hosted") {
+        const space = providerMetric(tr("provider_available_disk"), formatBytes(result.availableBytes));
+        space.lastElementChild.append(R.dom("small", { class: "muted" }, tr("provider_disk_shared_space")));
+        details.append(space);
+      }
+      capacity.append(title, details);
+      tab.panel.replaceChildren(identity, capacity);
+    }
+
+    function selectSettingsTab(id, focus = false) {
+      if (!settingsTabs) return;
+      activeSettingsTab = id;
+      for (const [name, { tab, panel }] of settingsTabs) {
+        const active = name === id;
         tab.classList.toggle("active", active);
         tab.setAttribute("aria-selected", String(active));
         tab.tabIndex = active ? 0 : -1;
         panel.hidden = !active;
-        const local = provider === "local";
-        const draft = storageDrafts.get(provider);
-        if (draft && editable()) {
-          if (!local && photoSharing.installed) renderInstalledDriveActions(panel, drive);
-          continue;
-        }
-        if (draft) {
-          window.RSVP_I18N.markClean(draft);
-          storageDrafts.delete(provider);
-        }
-        const directory = local && settings.localDirectory
-          ? R.dom("code", { class: "photo-sharing-directory" }, settings.localDirectory)
-          : tr("no_folder");
-        const folder = photoSharing.installed ? drive?.folder?.name
-          : photoSharing.folders.find(item => item.id === settings.folderId)?.label;
-        const rows = local ? [[tr("local_directory"), directory]] : [
-          [text("status"), tr(photoSharing.installed
-            ? (drive?.connected ? "drive_connected" : "not_connected")
-            : (settings.connected ? "demo_connected" : "not_connected"))],
-          [tr("destination"), folder || tr("no_folder")],
-        ];
-        rows.push([tr("storage_limit"), photoSharing.getStorageLimitGb(settings, provider)]);
-        panel.replaceChildren(summary(rows));
-        if (!local && photoSharing.installed) {
-          if (!drive?.canSetUp && (!drive?.configured || !drive.connected && !drive.canConnect))
-            panel.append(R.dom("p", { class: "micro" }, tr(drive?.configured ? "drive_host_authorize" : "drive_setup_required")));
-          renderInstalledDriveActions(panel, drive);
-        } else if (!local) {
-          panel.append(R.dom("p", { class: "micro" }, T("Google Drive preview. Folder choices are simulated.")));
-          if (editable()) {
-            const actions = R.dom("div", { class: "form-actions" });
-            const driveAction = button(tr(settings.connected ? "pick_folder" : "connect_drive"), event => {
-              if (!settings.connected) {
-                if (!saveSettings({ connected: true })) return;
-                renderStorage();
-                pickFolder(panel.querySelector(".photo-sharing-drive-action"));
-              } else pickFolder(event.currentTarget);
-            }, !settings.connected);
-            driveAction.classList.add("photo-sharing-drive-action");
-            actions.append(driveAction);
-            panel.append(actions);
-          }
-        } else if (editable() && realLocal && !settings.localDirectory) {
-          const actions = R.dom("div", { class: "form-actions" });
-          actions.append(button(T("Set up local photo storage"), openLocalSetup, true));
-          panel.append(actions);
-        }
-        panel.append(R.dom("p", { class: "micro photo-sharing-storage-used" }));
+        if (active && focus) tab.focus();
       }
-      renderUsage();
+      if (id !== "plan") {
+        renderProvider(id);
+        void loadProviderStatus(id);
+      }
     }
 
-    function browseLocalFolders(trigger, current, selected) {
-      const key = "photo-sharing-server-folders";
-      const popups = window.RSVP_POPUPS;
-      if (!editable() || popups.get(key)) return;
-      const dialog = popups.create(key, { class: "photo-sharing-folder-picker photo-sharing-server-folders" }, trigger);
-      const title = R.dom("h2", { id: key + "-title" }, T("Browse server folders"));
-      const address = R.dom("code", { class: "photo-sharing-directory" });
-      const list = R.dom("ul", { class: "photo-sharing-server-folder-list" });
-      const up = button(T("Up one level"), () => load(() => photoSharing.listLocalFolders(location.parent)));
-      const choose = button(T("Use this folder"), () => {
-        selected(location.directory);
-        dialog.close();
-      }, true);
-      const createForm = R.dom("form");
-      const input = R.dom("input", { type: "text" });
-      input.required = true;
-      input.maxLength = 120;
-      input.autocomplete = "off";
-      input.spellcheck = false;
-      const name = R.dom("label");
-      name.append(R.dom("span", {}, T("Folder name")), input);
-      const create = button(T("New folder"), null, false, "submit");
-      const feedback = R.dom("p", { class: "micro photo-sharing-error" });
-      feedback.setAttribute("role", "status");
+    function mountSettings() {
+      const nav = R.dom("nav", { class: "translation-tabs settings-interface-tabs" });
+      nav.setAttribute("role", "tablist");
+      nav.setAttribute("aria-label", T("Storage"));
+      settingsTabs = new Map();
+      for (const [id, label] of [
+        ["plan", tr("plan_title")], ["drive", tr("drive")], ["disk", providerName("disk")],
+        ["supabase", providerName("supabase")],
+      ]) {
+        const prefix = "photo-settings-" + id;
+        const tab = R.dom("button", { type: "button", id: prefix + "-tab" }, label);
+        const panel = R.dom("section", { id: prefix + "-panel", class: "settings-interface-panel" });
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-controls", panel.id);
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", tab.id);
+        panel.tabIndex = 0;
+        tab.addEventListener("click", () => selectSettingsTab(id));
+        nav.append(tab);
+        settingsTabs.set(id, { tab, panel, providerStatus: null, pending: null });
+      }
+      settingsCard = settingsTabs.get("plan").panel;
+      driveCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive" });
+      driveQuotaCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive-quota" });
+      driveQuotaCard.setAttribute("aria-labelledby", "photo-drive-quota-title");
+      driveScanCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive-scan" });
+      driveManagement = mountDriveManagement();
+      settingsTabs.get("drive").panel.append(driveCard, driveQuotaCard, driveScanCard, driveManagement);
+      selectSettingsTab("plan");
+      settingsHost.replaceChildren(nav, ...Array.from(settingsTabs.values(), ({ panel }) => panel));
+    }
+
+    function canScanDrive(scan = driveScan) {
+      return scan === driveScan && !!driveFolderId() && editable() && driveConnection() === "connected";
+    }
+
+    function renderDriveScan() {
+      const scan = driveScan;
+      if (!driveScanCard || !scan) return;
+      const title = providerHeading(tr("provider_drive_scan_title"));
+      const scanFolder = primaryButton(tr("provider_drive_scan_folder"), () => void scanDrive(scan));
+      scanFolder.dataset.photoDriveScan = "";
+      scanFolder.disabled = !canScanDrive(scan) || scan.busy;
+      if (editable()) title.append(scanFolder);
+      const checked = scan.checkedAt ? tr("provider_drive_last_scan", { at: formatCheckedAt(scan.checkedAt) }) :
+        tr(driveFolderId() ? "provider_drive_no_scan" : "storage_drive_unavailable");
+      const status = R.dom("p", { class: "micro photo-provider-feedback" });
+      status.setAttribute("role", "status");
+      announce(status, scan.message, scan.failed);
+      driveScanCard.replaceChildren(title, R.dom("p", { class: "micro" }, checked), status);
+      if (!scan.entries) return;
+
+      const groups = new Map(scanKinds.map(kind => [kind, scan.entries.filter(entry => entry.status === kind)]));
+      const counts = R.dom("dl", { class: "photo-provider-scan-counts" });
+      for (const [kind, entries] of groups) counts.append(providerMetric(tr("provider_scan_" + kind), entries.length));
+      driveScanCard.append(counts);
+      if (!scan.entries.length) {
+        driveScanCard.append(R.dom("p", { class: "micro" }, tr("drive_scan_empty")));
+        return;
+      }
+
+      const recoverable = groups.get("recoverable");
+      const review = button(tr(scan.review ? "provider_hide_scan_results" :
+        recoverable.length ? "provider_drive_review" : "provider_scan_results"), () => {
+        scan.review = !scan.review;
+        renderDriveScan();
+        driveScanCard.querySelector("[data-photo-drive-review]")?.focus({ preventScroll: true });
+      });
+      review.dataset.photoDriveReview = "";
+      review.setAttribute("aria-expanded", String(scan.review));
+      review.setAttribute("aria-controls", "photo-drive-scan-results");
+      review.disabled = scan.busy;
       const actions = R.dom("div", { class: "form-actions" });
-      let location, busy = false;
-      function update() {
-        list.setAttribute("aria-busy", String(busy));
-        const disabled = !location || busy || !editable();
-        choose.disabled = input.disabled = create.disabled = disabled;
-        up.disabled = disabled || location.parent === null;
-        for (const item of list.querySelectorAll("button")) item.disabled = disabled;
-      }
-      async function load(request, focus = false) {
-        if (busy || !editable()) return;
-        busy = true;
-        feedback.textContent = "";
-        update();
-        const result = await request();
-        if (!dialog.isConnected) return;
-        busy = false;
-        if (result.ok) {
-          location = result;
-          address.textContent = result.directory;
-          list.replaceChildren(...result.folders.map(folder => {
-            const row = R.dom("li");
-            row.append(button(folder.name, () => load(() => photoSharing.listLocalFolders(folder.directory), true)));
-            return row;
-          }));
-          input.value = "";
-        } else {
-          feedback.textContent = T(result.reason === "folder-exists" ? "That folder already exists." : "Could not open or create that folder.");
+      actions.append(review);
+      const report = R.dom("div", { class: "photo-sharing-drive-report", id: "photo-drive-scan-results" });
+      report.hidden = !scan.review;
+      driveScanCard.append(actions, report);
+      if (!scan.review) return;
+
+      const sync = primaryButton(tr("drive_sync_selected"), () => void recoverDrivePhotos(scan));
+      const updateSelection = () => { sync.disabled = !canScanDrive(scan) || scan.busy || !scan.selected.size; };
+      const shown = new Set();
+      if (recoverable.length) {
+        const list = R.dom("ul");
+        for (const { id, fileId, name } of recoverable) {
+          if (typeof id !== "string" || !id || typeof fileId !== "string" || !fileId || shown.has(id)) continue;
+          shown.add(id);
+          const [label, input] = checkbox(name || fileId, scan.selected.has(id));
+          input.disabled = !canScanDrive(scan) || scan.busy;
+          input.addEventListener("change", () => {
+            if (input.checked) scan.selected.add(id);
+            else scan.selected.delete(id);
+            updateSelection();
+          });
+          const item = R.dom("li");
+          item.append(label);
+          list.append(item);
         }
-        update();
-        if (focus && result.ok) (list.querySelector("button") || choose).focus();
+        const syncActions = R.dom("div", { class: "form-actions" });
+        if (editable()) syncActions.append(sync);
+        report.append(R.dom("h3", {}, tr("provider_drive_recovery_title")), list, syncActions);
       }
-      createForm.addEventListener("submit", event => {
-        event.preventDefault();
-        if (!create.disabled && input.reportValidity())
-          void load(() => photoSharing.createLocalFolder(location.directory, input.value), true);
-      });
-      dialog.setAttribute("aria-labelledby", title.id);
-      createForm.append(name, create);
-      actions.append(choose, button(text("cancel"), () => dialog.close()));
-      dialog.append(title, address, up, list, createForm, actions, feedback);
-      update();
-      dialog.openInline();
-      void load(async () => {
-        if (current) {
-          const result = await photoSharing.listLocalFolders(current);
-          if (result.ok) return result;
-        }
-        return photoSharing.listLocalFolders("");
-      }, true);
-    }
-
-    function editStorage(provider) {
-      if (!editable() || storageDrafts.has(provider)) return;
-      const local = provider === "local";
-      const { panel } = storagePanels.get(provider);
-      const settings = photoSharing.getSettings();
-      const suggestedDirectory = photoSharing.suggestedLocalDirectory || "/var/lib/rsvp-manager/photos";
-      const form = R.dom("form", { class: "photo-sharing-storage-form" });
-      const caps = R.dom("label");
-      const quota = R.dom("input", {
-        type: "number", min: 1, max: local ? 10000 : 14,
-        value: photoSharing.getStorageLimitGb(settings, provider),
-      });
-      quota.required = true;
-      caps.append(R.dom("span", {}, tr("storage_limit")), quota);
-      let directory, report;
-      if (local) {
-        const localFields = R.dom("div", { class: "photo-sharing-local-fields" });
-        const directoryLabel = R.dom("label");
-        directory = R.dom("input", { type: "text", value: settings.localDirectory || suggestedDirectory });
-        directory.spellcheck = false;
-        directory.autocomplete = "off";
-        const help = R.dom("p", { id: "photo-sharing-directory-help", class: "micro" }, tr("local_directory_help"));
-        const result = R.dom("p", { class: "micro" });
-        result.setAttribute("role", "status");
-        directory.setAttribute("aria-describedby", help.id);
-        directoryLabel.append(R.dom("span", {}, tr("local_directory")), directory);
-        report = check => {
-          if (check.ok) directory.removeAttribute("aria-invalid");
-          else directory.setAttribute("aria-invalid", "true");
-          result.classList.toggle("photo-sharing-error", !check.ok);
-          const resultKey = check.ok ? (realLocal ? "local_directory_writable" : "local_directory_valid")
-            : realLocal && check.reason !== "invalid-directory" ? "local_directory_unavailable" : "local_directory_invalid";
-          result.textContent = tr(resultKey);
-        };
-        const reset = value => {
-          if (typeof value === "string") directory.value = value;
-          directory.removeAttribute("aria-invalid");
-          result.textContent = "";
-        };
-        const tools = R.dom("div", { class: "photo-sharing-directory-actions" });
-        if (realLocal && photoSharing.listLocalFolders)
-          tools.append(button(T("Browse server folders"), event => browseLocalFolders(event.currentTarget, directory.value, reset), setupLocal));
-        tools.append(button(tr("suggested_directory"), () => reset(suggestedDirectory)),
-          button(tr("test_destination"), async () => {
-            const value = directory.value;
-            let check = photoSharing.testLocalDirectory(value);
-            if (check.ok && realLocal) check = await photoSharing.testRealDirectory(check.directory);
-            if (directory.value === value) report(check);
-          }));
-        directory.addEventListener("input", reset);
-        localFields.append(directoryLabel, help, tools, result);
-        form.append(localFields);
+      for (const [kind, entries] of groups) {
+        if (kind === "recoverable" || !entries.length) continue;
+        const group = R.dom("details");
+        const list = R.dom("ul");
+        for (const { name, fileId } of entries) list.append(R.dom("li", {}, name || fileId || "–"));
+        group.append(R.dom("summary", {}, tr("drive_scan_" + kind, { count: entries.length })), list);
+        report.append(group);
       }
-      const actions = R.dom("div", { class: "form-actions" });
-      const submit = button(local && setupLocal ? T("Install and verify") : text("save"), null, true, "submit");
-      function finish() {
-        if (local) setupLocal = false;
-        storageDrafts.delete(provider);
-        window.RSVP_I18N.markClean(form);
-        renderStorage(true);
+      updateSelection();
+    }
+
+    function reportDriveScan(scan, message, failed = false) {
+      if (scan !== driveScan) return;
+      scan.message = message;
+      scan.failed = failed;
+      renderDriveScan();
+    }
+
+    async function scanDrive(scan, previousMessage = "", failed = false) {
+      if (scan.busy || !canScanDrive(scan)) return;
+      scan.busy = true;
+      reportDriveScan(scan, tr("drive_scanning"));
+      let result;
+      try { result = await photoSharing.scanGoogleDrive(); } catch (_) { result = null; }
+      scan.busy = false;
+      if (!canScanDrive(scan)) return;
+      if (result?.ok && Array.isArray(result.entries)) {
+        scan.entries = result.entries.filter(entry => scanKinds.includes(entry?.status));
+        scan.checkedAt = new Date().toISOString();
+        const recoverable = new Set(scan.entries.filter(entry => entry.status === "recoverable").map(entry => entry.id));
+        scan.selected = new Set([...scan.selected].filter(id => recoverable.has(id)));
+        reportDriveScan(scan, previousMessage || tr("drive_scan_complete"), failed);
+      } else {
+        reportDriveScan(scan, [previousMessage, tr("drive_scan_failed")].filter(Boolean).join(" "), true);
       }
-      actions.append(submit, button(text("cancel"), finish));
-      form.append(caps, actions);
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (!editable() || submit.disabled || !form.reportValidity()) return;
-        const patch = local ? { localStorageLimitGb: quota.valueAsNumber } : { storageLimitGb: quota.valueAsNumber };
-        if (local) {
-          const check = photoSharing.testLocalDirectory(directory.value);
-          if (!check.ok) {
-            report(check);
-            directory.focus();
-            return;
-          }
-          patch.localDirectory = check.directory;
-          if (!realLocal) patch.storageProvider = "local";
-        }
-        submit.disabled = true;
-        const saved = local || photoSharing.installed ? await saveLocalSettings(patch) : saveSettings(patch);
-        submit.disabled = false;
-        if (!saved || storageDrafts.get(provider) !== form) return;
-        const installed = local && setupLocal;
-        finish();
-        if (!collectionEdit) renderCollection();
-        announce(settingsStatus, installed ? T("Local photo storage is ready.") : text("saved_status"));
-      });
-      storageDrafts.set(provider, form);
-      panel.replaceChildren(form);
-      renderStorage();
-      (form.querySelector("button") || quota).focus({ preventScroll: true });
+      if (activeSettingsTab === "drive" && document.activeElement === document.body)
+        driveScanCard.querySelector("[data-photo-drive-scan]")?.focus({ preventScroll: true });
     }
 
-    async function openLocalSetup() {
-      if (!editable() || !realLocal) return;
-      await photoSharing.refresh();
-      if (!editable()) return;
-      if (!settingsLayout) render({ settings: true });
-      selectStorage("local");
-      if (storageDrafts.has("local")) return;
-      setupLocal = true;
-      editStorage("local");
-    }
-
-    function openDrive() {
-      if (!can("settings") || !photoSharing.installed) return;
-      if (!settingsLayout) render({ settings: true });
-      selectStorage("drive");
-      photoSharing.refresh();
-    }
-
-    function renderUsage() {
-      const settings = photoSharing.getSettings();
-      const format = new Intl.NumberFormat(window.RSVP_I18N.locale(), { maximumFractionDigits: 2 });
-      for (const [provider, { panel }] of storagePanels) {
-        const usage = panel.querySelector(".photo-sharing-storage-used");
-        if (!usage) continue;
-        const gb = photoSharing.getUsedBytes(provider) / 1e9;
-        usage.textContent = tr("storage_used", { used: format.format(gb), limit: photoSharing.getStorageLimitGb(settings, provider) });
-      }
-    }
-
-    function checkbox(label, checked) {
-      const wrap = R.dom("label", { class: "checkbox-label" });
-      const input = R.dom("input", { type: "checkbox" });
-      input.checked = checked;
-      wrap.append(input, R.dom("span", {}, label));
-      return [wrap, input];
-    }
-
-    function renderCollection(focus = false) {
-      const settings = photoSharing.getSettings();
-      const header = heading(tr("collection"));
-      collectionCard.classList.remove("settings-card-editing");
-      collectionCard.replaceChildren(header, summary([
-        [tr("uploads_open"), text(settings.uploadsOpen ? "enabled" : "disabled")],
-        [tr("limit"), settings.perGuestLimit],
-        [tr("album"), text(settings.albumEnabled ? "enabled" : "disabled")],
-      ]), example(settings.perGuestLimit));
-      if (collectionEdit) window.RSVP_I18N.markClean(collectionEdit);
-      collectionEdit = null;
-      if (!editable()) return;
-      const pencil = iconAction("edit", text("edit") + " · " + tr("collection"), editCollection, false, "settings-card-pencil");
-      header.append(pencil);
-      if (focus) pencil.focus({ preventScroll: true });
-    }
-
-    function exampleText(limit) {
-      return tr("limit_example", { guests: 4, photos: limit * 4 });
-    }
-
-    function example(limit) {
-      return R.dom("p", { class: "micro photo-sharing-limit-example" }, exampleText(limit));
-    }
-
-    function editCollection() {
-      if (!editable()) return;
-      const settings = photoSharing.getSettings();
-      const form = R.dom("form", { class: "photo-sharing-collection-form" });
-      const [openLabel, openInput] = checkbox(tr("uploads_open"), settings.uploadsOpen);
-      const [albumLabel, albumInput] = checkbox(tr("album_enable"), settings.albumEnabled);
-      const limitLabel = R.dom("label", { class: "photo-sharing-limit-field" });
-      const limit = R.dom("input", { type: "number", value: settings.perGuestLimit, min: 1, max: 1000 });
-      limit.required = true;
-      limitLabel.append(R.dom("span", {}, tr("limit")), limit);
-      const limitExample = example(settings.perGuestLimit);
-      limit.addEventListener("input", () => {
-        limitExample.hidden = !limit.validity.valid;
-        if (!limitExample.hidden) limitExample.textContent = exampleText(limit.valueAsNumber);
-      });
-      const actions = R.dom("div", { class: "form-actions" });
-      const submit = button(text("save"), null, true, "submit");
-      actions.append(submit, button(text("cancel"), () => finish()));
-      const limits = R.dom("div", { class: "photo-sharing-limit-grid" });
-      limits.append(limitLabel, limitExample);
-      form.append(openLabel, limits, albumLabel, R.dom("p", { class: "micro" }, tr("album_help")), actions);
-      function finish() {
-        window.RSVP_I18N.markClean(form);
-        renderCollection(true);
-      }
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (submit.disabled || !form.reportValidity()) return;
-        submit.disabled = true;
-        const saved = await saveLocalSettings({
-          uploadsOpen: openInput.checked, perGuestLimit: limit.valueAsNumber, albumEnabled: albumInput.checked,
+    async function recoverDrivePhotos(scan) {
+      if (scan.busy || !canScanDrive(scan)) return;
+      const seen = new Set();
+      const entries = scan.entries.filter(entry => {
+        if (entry.status !== "recoverable" || !scan.selected.has(entry.id) || seen.has(entry.id)) return false;
+        seen.add(entry.id);
+        return true;
+      }).map(({ id, fileId }) => ({ id, fileId }));
+      if (!entries.length) return;
+      scan.busy = true;
+      reportDriveScan(scan, tr("drive_sync_progress", { current: 1, total: entries.length }));
+      let receipts = [];
+      try {
+        receipts = await photoSharing.syncGoogleDrive(entries, {
+          onProgress: (current, total) => reportDriveScan(scan, tr("drive_sync_progress", { current, total })),
+          shouldContinue: () => canScanDrive(scan),
         });
-        submit.disabled = false;
-        if (!saved || collectionEdit !== form) return;
-        finish();
-        announce(settingsStatus, text("saved_status"));
-      });
-      const header = collectionCard.firstElementChild;
-      collectionEdit = form;
-      collectionCard.replaceChildren(header, form);
-      collectionCard.classList.add("settings-card-editing");
-      limit.focus({ preventScroll: true });
+      } catch (_) {
+        // Leave unresolved entries selected for the next attempt.
+      } finally {
+        scan.busy = false;
+      }
+      if (!canScanDrive(scan)) return;
+      const synced = new Set(receipts.filter(receipt => receipt.ok).map(receipt => receipt.id));
+      scan.selected = new Set(entries.map(entry => entry.id).filter(id => !synced.has(id)));
+      scan.entries = scan.entries.map(entry => synced.has(entry.id) ? { ...entry, status: "linked" } : entry);
+      const messages = [];
+      if (synced.size) messages.push(tr("drive_sync_done", { count: synced.size }));
+      if (scan.selected.size) messages.push(tr("drive_sync_failed", { count: scan.selected.size }));
+      await scanDrive(scan, messages.join(" "), !!scan.selected.size);
     }
 
-    function selectOrganizerPhotos(trigger) {
-      const popups = window.RSVP_POPUPS;
-      const local = photoSharing.getSettings().localDestinationReady ?? photoSharing.isDestinationReady();
-      const drive = photoSharing.installed && driveReady();
-      if (!editable() || (!local && !drive) || popups.get(uploadDialog)) return;
-      const dialog = popups.create(uploadDialog, { class: "photo-sharing-organizer-upload" }, trigger);
-      const title = R.dom("h2", { id: uploadDialog + "-title" }, T("Upload photos"));
-      const form = R.dom("form");
-      const photos = R.dom("input", { type: "file", class: "hidden" });
-      photos.accept = "image/*,.heic,.heif";
-      photos.multiple = true;
+    function startDrive(reconnect = false) {
+      if (!editable() || driveCard.querySelector("form")) return;
+      stopPolling();
+      const generation = driveGeneration;
+      const form = R.dom("form", { class: "stacked-form" });
+      const clientId = R.dom("input", { type: "text" });
+      const clientSecret = R.dom("input", { type: "password" });
+      for (const input of [clientId, clientSecret]) {
+        input.required = true;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.setAttribute("autocapitalize", "off");
+      }
+      clientId.maxLength = 200;
+      clientSecret.maxLength = 256;
+      const start = button(reconnect ? tr("provider_reconnect_drive") : "Connect Google Drive", null, "submit");
+      const cancel = () => button("Cancel", () => {
+        stopPolling();
+        form.remove();
+        renderDrive();
+        driveCard.querySelector("button")?.focus({ preventScroll: true });
+      });
       const feedback = R.dom("p", { class: "micro" });
       feedback.setAttribute("role", "status");
-      const choose = button(tr("choose"), () => photos.click());
-      const submit = button(T("Upload photos"), null, true, "submit");
-      const cancel = button(text("cancel"), () => dialog.close());
-      const actions = R.dom("div", { class: "form-actions" });
-      const provider = R.dom("select");
-      const category = R.dom("select");
-      const household = R.dom("input", { type: "text", value: T("Admin") });
-      household.readOnly = true;
-      const categories = photoSharing.getCategories();
-      for (const item of categories)
-        category.append(R.dom("option", { value: item.id }, categoryView?.categoryName(item) || item.name));
-      if (!categories.some(item => item.id === album.eventCategoryId))
-        category.prepend(R.dom("option", { value: album.eventCategoryId }, getEventName() || T("Guest photos")));
-      category.value = album.eventCategoryId;
-      const field = (name, input) => {
-        const label = R.dom("label");
-        label.append(R.dom("span", {}, name), input);
-        return label;
-      };
-      form.append(field(T("Household"), household), field(T("Category"), category));
-      let uploadId, busy = false, submitted = false;
-      if (local) provider.append(R.dom("option", { value: "local" }, tr("local_storage")));
-      if (drive) {
-        provider.append(R.dom("option", { value: "drive" }, tr("drive")));
-        const label = R.dom("label");
-        label.append(R.dom("span", {}, tr("storage_provider")), provider);
-        form.append(label);
-      }
-
-      function update(message = "", failed = false) {
-        feedback.textContent = message;
-        feedback.classList.toggle("photo-sharing-error", failed);
-        form.setAttribute("aria-busy", String(busy));
-        choose.disabled = cancel.disabled = busy;
-        provider.disabled = category.disabled = busy || submitted;
-        submit.disabled = busy || !photos.files.length || !editable();
-      }
-      photos.addEventListener("change", () => {
-        uploadId = R.randomId();
-        submitted = false;
-        update(tr("selected", { count: photos.files.length }));
-      });
+      const clientsLink = externalLink(tr("drive_device_console"), "https://console.cloud.google.com/auth/clients");
+      const credentialActions = R.dom("div", { class: "form-actions" });
+      credentialActions.append(start, cancel());
+      form.append(R.dom("p", { class: "micro" }, tr(reconnect ? "provider_drive_existing_client" : "drive_device_help")), clientsLink,
+        field(tr("drive_device_client_id"), clientId), field(tr("drive_device_client_secret"), clientSecret),
+        credentialActions, feedback);
+      driveCard.append(form);
+      clientId.focus();
       form.addEventListener("submit", async event => {
         event.preventDefault();
-        if (submit.disabled || !editable()) return;
-        const files = Array.from(photos.files, file => ({ file, name: file.name, size: file.size }));
-        const destination = drive ? provider.value : photoSharing.getSettings().storageProvider;
-        submitted = true;
-        busy = true;
-        update(tr("guest_uploading"));
-        const result = await photoSharing.uploadOrganizerFiles({ files, uploadId, provider: destination, categoryId: category.value });
-        if (!dialog.isConnected) return;
-        busy = false;
-        if (!result.ok) {
-          const error = { size: "guest_upload_too_large", invalid: "guest_invalid", storage: "guest_storage" };
-          update(tr(error[result.reason] || "guest_upload_failed"), true);
+        if (start.disabled || !editable() || !form.reportValidity()) return;
+        start.disabled = true;
+        const pending = photoSharing.startGoogleDriveSetup(clientId.value.trim(), clientSecret.value.trim(), { reconnect });
+        clientSecret.value = "";
+        const result = await pending;
+        if (generation !== driveGeneration || !editable() || !form.isConnected) return;
+        const url = safeGoogleUrl(result.verificationUrl);
+        if (!result.ok || !url || typeof result.userCode !== "string" || !/^[A-Z0-9 -]{1,32}$/i.test(result.userCode)) {
+          start.disabled = false;
+          announce(feedback, result.reason === "drive_reconnect_client_required" ?
+            tr("provider_drive_existing_client") : T("Photo sharing is unavailable."), true);
           return;
         }
-        dialog.close();
-        const messages = [T("Organizer photos added for review.")];
-        const move = result.bulk;
-        if (destination === "drive" && move?.completedIds?.length)
-          messages.push(tr("bulk_moved", { count: move.completedIds.length }));
-        if (move?.failed?.length) messages.push(tr("drive_upload_retained", { count: move.failed.length }));
-        if (move?.cleanupPendingIds?.length) messages.push(tr("bulk_cleanup_pending", { count: move.cleanupPendingIds.length }));
-        announce(reviewStatus, messages.join(" "), Boolean(move?.failed?.length || move?.cleanupPendingIds?.length));
-        renderReview();
-        reviewCard.querySelector("[data-organizer-upload]")?.focus({ preventScroll: true });
+        const code = R.dom("code", { class: "photo-sharing-drive-code" }, result.userCode);
+        code.dir = "ltr";
+        const address = R.dom("p", { class: "micro" }, url);
+        address.dir = "ltr";
+        const link = externalLink(tr("drive_device_open_google"), url);
+        const copyStatus = R.dom("p", { class: "micro" });
+        copyStatus.setAttribute("role", "status");
+        async function copy(value, source) {
+          if (generation !== driveGeneration || !editable()) return;
+          copyStatus.textContent = "";
+          try {
+            await navigator.clipboard.writeText(value);
+            copyStatus.textContent = T("Copied");
+          } catch (_) {
+            if (!source.isConnected) return;
+            const selection = window.getSelection();
+            const range = document.createRange();
+            range.selectNodeContents(source);
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+          }
+        }
+        const approvalActions = R.dom("div", { class: "form-actions" });
+        approvalActions.append(link, button(tr("drive_device_copy_code"), () => copy(result.userCode, code)),
+          button("Copy link", () => copy(url, address)), cancel());
+        form.replaceChildren(R.dom("p", {}, tr("drive_device_approval_help")), code, address,
+          approvalActions, copyStatus, feedback);
+        link.focus({ preventScroll: true });
+        announce(feedback, tr("drive_device_waiting"));
+        function schedule(delayMs) {
+          pollTimer = setTimeout(poll, Math.max(1000, Number(delayMs) || 5000));
+        }
+        async function poll() {
+          if (generation !== driveGeneration || !editable() || !form.isConnected) return;
+          const status = await photoSharing.pollGoogleDriveSetup();
+          if (generation !== driveGeneration || !editable() || !form.isConnected) return;
+          if (status.ok && status.status === "connected") {
+            stopPolling();
+            await photoSharing.refresh();
+            if (!editable() || !form.isConnected) return;
+            form.remove();
+            invalidateDriveStatus();
+            renderDrive();
+            void loadProviderStatus("drive");
+          } else if (status.ok && ["pending", "authorization_pending", "slow_down"].includes(status.status)) {
+            schedule(status.pollAfter);
+          } else {
+            announce(feedback, status.reason === "drive_reconnect_folder_unavailable" ?
+              tr("provider_drive_reconnect_folder_failed") : T("Photo sharing is unavailable."), true);
+          }
+        }
+        schedule(result.pollAfter);
       });
-      dialog.setAttribute("aria-labelledby", title.id);
-      actions.append(choose, submit, cancel);
-      form.append(photos, actions, feedback);
-      dialog.append(title, form);
-      update();
-      dialog.openInline();
-      category.focus();
     }
 
-    async function movePhoto(upload, target, after) {
-      if (moving || !editable() || reviewGrouping === "date") return;
-      moving = true;
-      const result = await photoSharing.movePhoto({ id: upload.id, targetId: target.id, after });
-      moving = false;
-      if (!reviewCard || !can("settings")) return;
-      announce(reviewStatus, result.ok ? "" : T("Photo order could not be saved."), !result.ok);
-      renderReview(upload.id, true);
-    }
-
-    function photoOrderGrip(upload, siblings, entry) {
-      const index = siblings.indexOf(upload);
-      const moves = [
-        ["ArrowUp", "Move up", siblings[index - 1], false],
-        ["ArrowDown", "Move down", siblings[index + 1], true],
-      ].filter(([, , target]) => target);
-      const title = T("Drag to reorder") + " · " + upload.name;
-      const grip = button("⠿", () => {
-        const popups = window.RSVP_POPUPS;
-        if (moving || !editable() || popups.get(movesDialog)) return;
-        const dialog = popups.create(movesDialog, { class: "overview-appearance-popup" }, grip);
-        const heading = R.dom("h2", { id: movesDialog + "-title" }, upload.name);
-        const actions = R.dom("div", { class: "form-actions" });
-        dialog.setAttribute("aria-labelledby", heading.id);
-        for (const [, label, target, after] of moves)
-          actions.append(button(T(label), () => { dialog.close(); void movePhoto(upload, target, after); }));
-        actions.append(button(text("cancel"), () => dialog.close()));
-        dialog.append(heading, actions);
-        dialog.openInline();
+    async function chooseFolder() {
+      if (!editable() || folderSelect?.isConnected) return;
+      const panel = R.dom("form", { class: "stacked-form" });
+      const options = R.dom("select", { required: true });
+      folderSelect = panel;
+      const name = R.dom("input", { type: "text", maxlength: 100 });
+      const create = button("Create folder", async () => {
+        if (!editable() || create.disabled || !name.value.trim()) return;
+        create.disabled = true;
+        const result = await photoSharing.createGoogleDriveFolder(name.value.trim());
+        create.disabled = false;
+        if (!panel.isConnected) return;
+        if (!result.ok) return announce(driveStatus, T("Photo sharing is unavailable."), true);
+        name.value = "";
+        await loadFolders(result.folder?.id || result.id);
       });
-      grip.className = "overview-card-grip";
-      grip.dataset.photoOrderGrip = "";
-      grip.title = title;
-      grip.draggable = true;
-      grip.setAttribute("aria-label", title);
-      grip.setAttribute("aria-haspopup", "dialog");
-      grip.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
-      grip.addEventListener("keydown", event => {
-        const move = moves.find(([key]) => key === event.key);
-        if (move) {
-          event.preventDefault();
-          void movePhoto(upload, move[2], move[3]);
+      const choose = button("Save", null, "submit");
+      panel.append(field(tr("destination"), options), field(T("Folder name"), name), create, choose,
+        button("Cancel", () => panel.remove()));
+      driveCard.append(panel);
+      async function loadFolders(selected) {
+        choose.disabled = true;
+        const result = await photoSharing.listGoogleDriveFolders();
+        if (!panel.isConnected) return;
+        if (!result.ok || !Array.isArray(result.folders)) {
+          announce(driveStatus, T("Photo sharing is unavailable."), true);
+          return;
+        }
+        options.replaceChildren(...result.folders.filter(folder => typeof folder.id === "string" &&
+          typeof folder.name === "string").map(folder => R.dom("option", { value: folder.id }, folder.name)));
+        if (selected && Array.from(options.options).some(option => option.value === selected)) options.value = selected;
+        choose.disabled = !options.options.length;
+        options.focus();
+      }
+      panel.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!editable() || choose.disabled || !options.value) return;
+        choose.disabled = true;
+        const result = await photoSharing.selectGoogleDriveFolder(options.value);
+        if (!panel.isConnected) return;
+        if (result.ok) {
+          panel.remove();
+          syncDrive();
+          renderDrive();
+          void loadProviderStatus("drive");
+        } else {
+          choose.disabled = false;
+          announce(driveStatus, T("Photo sharing is unavailable."), true);
         }
       });
-      grip.addEventListener("dragstart", event => {
-        if (moving || !editable()) { event.preventDefault(); return; }
-        dragging = upload;
-        event.dataTransfer.setData("text/plain", upload.id);
-        event.dataTransfer.effectAllowed = "move";
-      });
-      grip.addEventListener("dragend", () => {
-        dragging = null;
-        reviewCard?.querySelector("[data-photo-drop]")?.removeAttribute("data-photo-drop");
-      });
-      const after = event => {
-        const bounds = entry.getBoundingClientRect();
-        return event.clientY >= bounds.top + bounds.height / 2;
-      };
-      const dropAllowed = () => dragging && dragging !== upload && siblings.includes(dragging) && !moving;
-      entry.addEventListener("dragover", event => {
-        if (!dropAllowed()) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-        entry.dataset.photoDrop = after(event) ? "after" : "before";
-      });
-      entry.addEventListener("dragleave", event => {
-        if (!(event.relatedTarget instanceof Node) || !entry.contains(event.relatedTarget))
-          entry.removeAttribute("data-photo-drop");
-      });
-      entry.addEventListener("drop", event => {
-        if (!dropAllowed()) return;
-        event.preventDefault();
-        const source = dragging;
-        dragging = null;
-        entry.removeAttribute("data-photo-drop");
-        void movePhoto(source, upload, after(event));
-      });
-      return grip;
+      await loadFolders(photoSharing.getSettings().driveFolder?.id);
     }
 
-    function selectPhoto(upload) {
-      const label = R.dom("label", { class: "photo-sharing-review-select" });
-      const input = R.dom("input", { type: "checkbox" });
-      input.setAttribute("aria-label", T("Select") + " · " + upload.name);
-      input.dataset.photoSelect = upload.id;
-      input.checked = selectedPhotoIds.has(upload.id);
-      input.disabled = bulkBusy;
-      input.addEventListener("change", () => {
-        if (input.checked) selectedPhotoIds.add(upload.id);
-        else selectedPhotoIds.delete(upload.id);
-        renderReview();
-        reviewCard.querySelector(`[data-photo-select="${CSS.escape(upload.id)}"]`)?.focus({ preventScroll: true });
-      });
-      label.append(input);
-      return label;
+    function canWork(view) {
+      return reviewView === view && editable() && Boolean(view.actor) && currentActor() === view.actor;
     }
 
-    async function applyBulk(action, photos, categoryId) {
-      if (bulkBusy || !editable() || !photos.length) return { ok: false };
-      bulkBusy = true;
-      const ticket = ++bulkGeneration;
-      const toDrive = action === "move-to-drive";
-      const deleting = action === "delete";
-      const photoIds = photos.map(photo => photo.id);
-      const complete = new Set(), cleanup = new Set();
-      announce(reviewStatus, tr(toDrive ? "bulk_moving" : "bulk_updating"));
-      renderReview();
-      // Keep each cloud request small so completed transfers can be reported
-      // between batches, even when a later upload or connection fails.
-      const batchSize = toDrive ? 4 : bulkRequestLimit;
-      for (let index = 0; index < photoIds.length; index += batchSize) {
-        const ids = photoIds.slice(index, index + batchSize);
-        const response = await photoSharing.bulkPhotos({
-          photoIds: ids, action, ...(categoryId ? { categoryId } : {}),
-        });
-        if (ticket !== bulkGeneration || !editable() || !reviewCard) return { ok: false };
-        if (!response.ok || !response.bulk) break;
-        response.bulk.completedIds.forEach(id => complete.add(id));
-        response.bulk.cleanupPendingIds?.forEach(id => cleanup.add(id));
-        if (toDrive && index + batchSize < photoIds.length)
-          announce(reviewStatus, tr("bulk_move_progress", { count: complete.size, total: photoIds.length }));
+    function releaseUpload(view, keepCompleted = false) {
+      const batch = view.upload;
+      view.upload = null;
+      for (const item of batch?.items || []) {
+        if (keepCompleted && item.phase === "uploaded") view.completedUploads.push(item);
+        else if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
       }
-      for (const id of complete) if (!cleanup.has(id)) selectedPhotoIds.delete(id);
-      const failed = photoIds.length - complete.size;
-      bulkBusy = false;
-      const messages = [];
-      if (complete.size) messages.push(tr(toDrive ? "bulk_moved" : deleting ? "bulk_deleted" : "bulk_updated", { count: complete.size }));
-      if (failed) messages.push(tr("bulk_failed", { count: failed }));
-      if (cleanup.size) messages.push(tr("bulk_cleanup_pending", { count: cleanup.size }));
-      announce(reviewStatus, messages.join(" "), Boolean(failed || cleanup.size));
-      renderReview();
-      reviewCard.querySelector("[data-photo-selection-toggle]")?.focus({ preventScroll: true });
-      return { ok: !failed };
     }
 
-    function renderBulkActions(selected) {
-      const bar = R.dom("div", { class: "photo-sharing-bulk-bar" });
-      const selection = R.dom("div", { class: "photo-sharing-bulk-selection bulk-invite-selection" });
-      const count = R.dom("output", { class: "bulk-invite-count" }, T("{count} selected", { count: selected.length }));
-      count.setAttribute("aria-live", "polite");
-      const clear = button(tr("clear_selection"), () => {
-        selectedPhotoIds.clear();
-        renderReview();
-        const target = reviewCard.querySelector("[data-photo-group-select]:not(:disabled)") ||
-          reviewCard.querySelector("[data-photo-selection-toggle]");
-        target?.focus({ preventScroll: true });
+    function pruneCompletedUploads(view, confirmed) {
+      view.completedUploads = view.completedUploads.filter(item => {
+        if (confirmed && !confirmed.has(item.serverId)) return true;
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        return false;
       });
-      clear.className = "bulk-invite-clear";
-      clear.disabled = bulkBusy;
-      selection.append(count, clear);
-      const actions = R.dom("div", { class: "photo-sharing-review-tools bulk-invite-actions" });
-      const available = selected.filter(photo => !photo.deletionPending);
-      const unapproved = available.filter(photo => photo.status !== "approved");
-      const approved = available.filter(photo => photo.status === "approved");
-      const approve = button(tr("approve"), () => applyBulk("approve", unapproved));
-      const hide = button(tr("hide"), () => applyBulk("hide", approved));
-      const categorize = button(T("Move to category"), event => {
-        categoryView.assignSelected(selected, event.currentTarget, categoryId => applyBulk("category", selected, categoryId));
+    }
+
+    function uploadItems(view) {
+      if (!canWork(view)) return [];
+      const confirmed = new Set(photoSharing.getUploads().map(photo => photo.id));
+      return [...view.completedUploads, ...(view.upload?.items || [])].filter(item => !confirmed.has(item.serverId));
+    }
+
+    function publishReview(view) {
+      const canEdit = canWork(view);
+      view.add.disabled = view.input.disabled = !canEdit || !photoSharing.isDestinationReady() ||
+        Boolean(view.upload) || view.storageWorking;
+      let pending = 0, failed = 0;
+      if (canEdit) {
+        ({ pending, failed } = view.moderation);
+        for (const item of view.upload?.items || []) {
+          if (item.phase === "failed" || item.phase === "paused") failed++;
+          else if (item.phase !== "uploaded") pending++;
+        }
+        for (const job of view.thumbnails.values()) {
+          if (job === "failed") failed++;
+          else if (job !== "done") pending++;
+        }
+      }
+      onQueueChange({ pending, failed });
+    }
+
+    function scheduleReview(view) {
+      if (reviewView !== view || view.scheduled) return;
+      view.scheduled = true;
+      queueMicrotask(() => {
+        view.scheduled = false;
+        if (reviewView === view) renderReview();
       });
-      categorize.dataset.photoBulkCategory = "";
-      categorize.setAttribute("aria-haspopup", "dialog");
-      const localPhotos = available.filter(photo => photo.storageProvider !== "drive" || photo.cleanupPending);
-      const move = button(tr("move_to_drive"), async event => {
-        const trigger = event.currentTarget;
-        if (!await window.RSVP_INLINE.confirm(tr("bulk_move_confirm", { count: localPhotos.length }), {
-          trigger, action: tr("move_to_drive"),
-        })) return;
-        await applyBulk("move-to-drive", localPhotos);
-      });
-      move.disabled = bulkBusy || !localPhotos.length || !driveReady();
-      if (!driveReady()) move.title = tr("choose_drive_destination");
-      approve.disabled = bulkBusy || !unapproved.length;
-      hide.disabled = bulkBusy || !approved.length;
-      categorize.disabled = bulkBusy || !categoryView || selected.some(photo => !photo.categoryId || photo.deletionPending);
-      const remove = button(T("Delete"), event => confirmDelete(selected, event.currentTarget));
-      remove.classList.add("photo-sharing-delete-action");
-      remove.disabled = bulkBusy;
-      remove.setAttribute("aria-haspopup", "dialog");
-      remove.prepend(actionGlyph("delete"));
-      actions.append(approve);
-      if (approved.length) actions.append(hide);
-      actions.append(categorize, move, remove);
-      bar.append(selection, actions);
-      if (localPhotos.length && !driveReady())
-        bar.append(R.dom("p", { class: "micro photo-sharing-bulk-note" }, tr("choose_drive_destination")));
-      return bar;
     }
 
-    function confirmDelete(selected, trigger) {
-      const popups = window.RSVP_POPUPS;
-      if (bulkBusy || !editable() || !selected.length || popups.get(deleteDialog)) return;
-      const dialog = popups.create(deleteDialog, { class: "photo-sharing-delete-dialog" }, trigger);
-      const title = R.dom("h2", { id: deleteDialog + "-title" }, tr("delete_photos"));
-      const message = R.dom("p", { class: "muted", id: deleteDialog + "-help" }, tr("delete_confirm", { count: selected.length }));
-      const names = R.dom("ul", { class: "photo-sharing-delete-list" });
-      for (const photo of selected) names.append(R.dom("li", {}, photo.name));
-      const actions = R.dom("div", { class: "form-actions" });
-      const cancel = button(T("Cancel"), () => dialog.close());
-      const remove = button(tr("delete_photos"), () => {
-        if (bulkBusy || !editable()) return;
-        dialog.close();
-        void applyBulk("delete", selected);
-      });
-      remove.className = "btn danger";
-      actions.append(cancel, remove);
-      dialog.setAttribute("aria-labelledby", title.id);
-      dialog.setAttribute("aria-describedby", message.id);
-      dialog.append(title, message, names, actions);
-      dialog.openInline();
-      cancel.focus();
+    function collectThumbnails(view) {
+      if (!photoSharing.isReady()) return;
+      const missing = new Set(photoSharing.getUploads()
+        .filter(photo => photo.src && !photo.deletePending && (!photo.thumbnailSrc || photo.captureChecked === false))
+        .map(photo => photo.id));
+      for (const id of view.thumbnails.keys()) {
+        if (!missing.has(id)) view.thumbnails.delete(id);
+      }
+      if (view.storageWorking) return;
+      for (const id of missing) {
+        if (!view.thumbnails.has(id) && !view.browser.hasQueuedReview(id)) view.thumbnails.set(id, "queued");
+      }
     }
 
-    function householdName(photo) {
-      return photo.source === "organizer" ? T("Admin") : photo.householdName || T("Guest photos");
-    }
-
-    function photoCaption(photo) {
-      const groupLabel = album.photoGroupLabel(photo, albumLabels());
-      const name = householdName(photo);
-      const household = name !== groupLabel ? name : "";
-      return [groupLabel, household, photo.storageProvider === "drive" ? tr("drive") : tr("local_storage"), tr("review_" + photo.status)]
-        .filter(Boolean).join(" · ");
-    }
-
-    async function moderatePhoto(photo, status, inViewer = false) {
-      if (!editable() || photo.deletionPending || viewerModerating || bulkBusy) return;
-      viewerModerating = inViewer;
+    async function buildThumbnails(view, ids) {
+      const run = {};
+      view.thumbnailRun = run;
+      const shouldContinue = () => canWork(view) && view.thumbnailRun === run;
       try {
-        const response = realLocal ? await photoSharing.setRealUploadStatus(photo.id, status) : photoSharing.setUploadStatus(photo.id, status);
-        if (!reviewCard || !can("settings")) return;
-        if (!response.ok) {
-          announce(reviewStatus, tr("review_failed"), true);
-          return;
-        }
-        renderReview(inViewer ? undefined : photo.id);
+        await photoSharing.buildThumbnails(ids, {
+          shouldContinue,
+          onProgress(current) {
+            view.thumbnails.set(ids[current - 1], "building");
+            renderReview();
+          },
+          onResult(result) {
+            if (view.thumbnails.has(result.id)) view.thumbnails.set(result.id, result.ok ? "done" : "failed");
+            renderReview();
+          },
+        });
+      } catch (_) {
+        // The remaining jobs are marked for retry below.
       } finally {
-        viewerModerating = false;
-      }
-    }
-
-    function viewerAction(photo) {
-      if (!editable() || photo.deletionPending) return;
-      const approved = photo.status === "approved";
-      const action = button(tr(approved ? "hide" : "approve"), async () => {
-        action.disabled = true;
-        await moderatePhoto(photo, approved ? "hidden" : "approved", true);
-        action.disabled = false;
-      }, !approved);
-      action.prepend(actionGlyph(approved ? "hide" : "save"));
-      return action;
-    }
-
-    function reviewEntry(upload, siblings) {
-      const entry = R.dom("li", { class: "photo-sharing-review-entry" });
-      entry.dataset.photoUpload = upload.id;
-      const details = R.dom("div", { class: "photo-sharing-review-details" });
-      const description = R.dom("div", { class: "photo-sharing-review-name" });
-      const groupLabel = album.photoGroupLabel(upload, albumLabels());
-      const name = householdName(upload);
-      description.append(R.dom("strong", {}, upload.name));
-      if (reviewGrouping !== "household" && upload.source !== "organizer")
-        description.append(R.dom("span", { class: "sr-only" }, groupLabel));
-      description.append(R.dom("span", { class: "micro photo-review-source" },
-        name + " · " + tr(upload.storageProvider === "drive" ? "drive" : "local_storage")));
-      description.title = [upload.name, photoCaption(upload)].filter(Boolean).join(" · ");
-      if (!selecting && editable() && !upload.deletionPending && ["category", "household", "admin"].includes(reviewGrouping)) {
-        const ordered = siblings.filter(photo => photo.source === upload.source && !photo.deletionPending);
-        if (ordered.length > 1) details.append(photoOrderGrip(upload, ordered, entry));
-      }
-      if (upload.src) {
-        const previewLabel = text("pdf_print_preview") + " · " + upload.name;
-        const preview = R.dom("button", { type: "button", class: "photo-sharing-review-preview", title: previewLabel });
-        preview.setAttribute("aria-label", previewLabel);
-        const thumbnail = R.dom("img", { class: "photo-sharing-review-thumbnail" });
-        thumbnail.src = upload.src;
-        thumbnail.alt = "";
-        thumbnail.loading = "lazy";
-        preview.append(thumbnail);
-        preview.addEventListener("click", () => {
-          if (!can("settings")) return;
-          const opened = album.openPhoto({
-            R, T, photoId: upload.id, getPhotos: () => visibleReviewPhotos, trigger: preview,
-            key: previewDialog, getCaption: photoCaption, reviewAction: viewerAction,
-          });
-          if (!opened) return;
-          reviewViewer = opened;
-          reviewViewer.dialog.addEventListener("close", () => {
-            if (reviewViewer === opened) reviewViewer = null;
-            if (!preview.isConnected) {
-              const trigger = reviewCard?.querySelector(`[data-photo-upload="${CSS.escape(upload.id)}"] .photo-sharing-review-preview`);
-              (trigger || searchHost?.querySelector(".admin-search-toggle"))?.focus({ preventScroll: true });
+        if (view.thumbnailRun === run) {
+          view.thumbnailRun = null;
+          if (canWork(view)) {
+            for (const id of ids) {
+              const job = view.thumbnails.get(id);
+              if (job === "building" || job === "queued") view.thumbnails.set(id, "failed");
             }
-          }, { once: true });
-        });
-        details.append(preview);
-      }
-      details.append(description);
-      const fullStatus = tr(upload.deletionPending ? "delete_pending" : "review_" + upload.status);
-      const shortStatus = !upload.deletionPending && {
-        approved: "photo_sharing_review_approved_short",
-        pending: "pending",
-        hidden: "hidden_status",
-      }[upload.status];
-      const state = R.dom("span", { class: "photo-sharing-review-state", title: fullStatus });
-      state.dataset.photoStatus = upload.status;
-      const badge = R.dom("span", {}, shortStatus ? text(shortStatus) : fullStatus);
-      badge.setAttribute("aria-hidden", "true");
-      state.append(badge, R.dom("span", { class: "sr-only" }, fullStatus));
-      const actions = R.dom("div", { class: "photo-sharing-review-actions" });
-      if (selecting) actions.append(selectPhoto(upload));
-      if (editable() && !selecting && !upload.deletionPending) {
-        if (categoryView && upload.categoryId) {
-          const assign = iconAction("move", T("Move to category"), () => categoryView.assign(upload, assign), false, "photo-sharing-review-icon");
-          assign.dataset.photoCategoryAction = "";
-          assign.setAttribute("aria-haspopup", "dialog");
-          actions.append(assign);
+          }
+          scheduleReview(view);
         }
-        const approved = upload.status === "approved";
-        const next = approved ? "hidden" : "approved";
-        actions.append(iconAction(approved ? "hide" : "save", tr(approved ? "hide" : "approve"),
-          () => moderatePhoto(upload, next), bulkBusy,
-          "photo-sharing-review-icon" + (approved ? "" : " photo-sharing-review-approve")));
       }
-      entry.append(details, state, actions);
-      return entry;
     }
 
-    function listGroups(uploads) {
-      const language = window.RSVP_I18N.language || "en";
-      const query = reviewSearch.value.trim().toLocaleLowerCase(language);
-      const active = reviewFilter !== "all" || query;
-      const labels = albumLabels();
-      const all = album.orderedPhotos(uploads, language);
-      const matching = all.filter(photo =>
-        (showHidden || photo.status !== "hidden" || photo.deletionPending) &&
-        (reviewFilter === "all" || reviewFilter === photo.status) &&
-        (!query || [photo.name, householdName(photo), album.photoGroupLabel(photo, labels)]
-          .some(value => value?.toLocaleLowerCase(language).includes(query))));
-      if (reviewGrouping === "date")
-        return album.groupsByDate(matching, { R, T, language, timeZone: getEventTimezone() })
-          .map(group => ({ ...group, key: "date:" + group.key }));
-      if (reviewGrouping === "review") {
-        const statusNames = { pending: text("pending"), approved: tr("review_approved_short"), hidden: text("hidden_status") };
-        return Object.entries(statusNames).map(([status, label]) => ({
-          key: "review:" + status, label, photos: matching.filter(photo => photo.status === status),
-        })).filter(group => group.photos.length);
-      }
-      if (reviewGrouping === "admin") return matching.length ? [{ key: "admin", label: T("A–Z"), photos: matching }] : [];
-      if (reviewGrouping === "household") {
-        const groups = new Map();
-        for (const photo of matching) {
-          const key = photo.source === "organizer"
-            ? "household:organizer" : "household:" + (photo.householdKey || photo.householdId || householdName(photo));
-          if (!groups.has(key)) groups.set(key, { key, label: householdName(photo), photos: [] });
-          groups.get(key).photos.push(photo);
-        }
-        return [...groups.values()];
-      }
-      const categories = photoSharing.getCategories();
-      const categoryIds = new Set(categories.map(category => category.id));
-      const displayCategory = photo => photo.categoryId || (photo.source === "organizer" ? album.eventCategoryId : "");
-      const groups = categories.map(category => ({
-        key: "category:" + category.id, category, label: categoryView?.categoryName(category) || category.name,
-        photos: matching.filter(photo => displayCategory(photo) === category.id),
-      })).filter(group => group.photos.length || (!active && !all.some(photo => displayCategory(photo) === group.category.id)));
-      // Earlier responses and mock records may not yet have a category projection.
-      const uncategorized = matching.filter(photo => !categoryIds.has(displayCategory(photo)));
-      for (const group of album.groups(uncategorized, { R, T, language, timeZone: getEventTimezone(), ...labels }))
-        groups.push({ ...group, key: "fallback:" + group.key });
-      return groups;
-    }
-
-    function focusReview(selector) {
-      reviewCard?.querySelector(selector)?.focus({ preventScroll: true });
-    }
-
-    function groupSelect(group) {
-      const label = R.dom("label", { class: "photo-review-group-select" });
-      const field = R.dom("input", { type: "checkbox" });
-      const message = tr("select_group", { group: group.label });
-      field.setAttribute("aria-label", message);
-      label.title = message;
-      field.dataset.photoGroupSelect = group.key;
-      const inside = group.photos.filter(photo => selectedPhotoIds.has(photo.id)).length;
-      field.checked = inside > 0 && inside === group.photos.length;
-      field.indeterminate = inside > 0 && !field.checked;
-      field.disabled = bulkBusy || !group.photos.length;
-      field.addEventListener("change", () => {
-        if (bulkBusy || !editable()) return;
-        for (const photo of group.photos) {
-          if (field.checked) selectedPhotoIds.add(photo.id);
-          else selectedPhotoIds.delete(photo.id);
-        }
-        renderReview();
-        focusReview(`[data-photo-group-select="${CSS.escape(group.key)}"]`);
-      });
-      label.append(field);
-      return label;
-    }
-
-    async function moveCategory(category, direction) {
-      if (!editable() || categoryMoving || bulkBusy) return;
-      categoryMoving = true;
-      try {
-        const result = await photoSharing.moveCategory({ id: category.id, direction });
-        if (!reviewCard || !can("settings")) return;
-        announce(reviewStatus, result.ok ? T("Category saved") : tr("settings_failed"), !result.ok);
-      } finally {
-        categoryMoving = false;
-      }
-      if (!reviewCard || !can("settings")) return;
+    function retryThumbnail(view, id) {
+      if (!canWork(view) || view.thumbnails.get(id) !== "failed" || view.storageWorking ||
+          view.browser.hasQueuedReview(id)) return;
+      view.thumbnails.set(id, "queued");
       renderReview();
-      focusReview(`[data-photo-category-edit="${CSS.escape(category.id)}"]`);
     }
 
-    function renderReviewGroup(group) {
-      const section = R.dom("section", { class: "photo-sharing-review-group" });
-      section.dataset.photoGroup = group.key;
-      const disclosure = R.dom("details");
-      const summary = R.dom("summary");
-      summary.append(R.dom("h3", {}, group.label), R.dom("span", { class: "micro photo-group-size" }, String(group.photos.length)));
-      disclosure.open = !closedGroups.has(group.key);
-      summary.addEventListener("click", () => {
-        if (disclosure.open) closedGroups.add(group.key);
-        else closedGroups.delete(group.key);
-      });
-      const list = R.dom("ul", { class: "photo-sharing-review-list" });
-      for (const upload of group.photos) list.append(reviewEntry(upload, group.photos));
-      if (!group.photos.length) list.append(R.dom("li", { class: "muted photo-review-empty" }, tr("empty_category")));
-      disclosure.append(summary, list);
-      section.append(disclosure);
-      if (editable() && (group.category || selecting)) {
-        const actions = R.dom("div", { class: "photo-review-group-actions" });
-        if (group.category) {
-          section.classList.add("has-category-tools");
-          const categories = photoSharing.getCategories();
-          const index = categories.findIndex(item => item.id === group.category.id);
-          const locked = bulkBusy || categoryMoving;
-          const edit = iconAction("edit", T("Edit category") + " · " + group.label, () => categoryView?.edit(group.category, edit), locked);
-          edit.dataset.photoCategoryEdit = group.category.id;
-          actions.append(
-            iconAction("up", T("Move category up") + " · " + group.label, () => moveCategory(group.category, -1), locked || index <= 0),
-            iconAction("down", T("Move category down") + " · " + group.label, () => moveCategory(group.category, 1), locked || index >= categories.length - 1),
-            edit,
-          );
-        }
-        if (selecting) {
-          section.classList.add("has-group-selection");
-          actions.append(groupSelect(group));
-        }
-        section.append(actions);
-      }
-      return section;
+    function selectReviewPhotos({ currentTarget: input }) {
+      const view = reviewView;
+      if (view?.input !== input || input.disabled || !canWork(view) ||
+          !photoSharing.isDestinationReady() || !input.files.length) return;
+      const remaining = photoSharing.maxFilesPerBatch;
+      const { files, reason } = photoSharing.prepareUploadFiles(input.files, remaining);
+      input.value = "";
+      const warnings = {
+        invalid: T("Choose JPEG, PNG, or WebP photos."),
+        size: tr("guest_upload_too_large"),
+        limit: tr("guest_over_limit", { remaining }),
+      };
+      announce(view.status, warnings[reason] || "", Boolean(reason));
+      if (!files.length) return;
+      const id = R.randomId();
+      view.upload = {
+        id, files, active: false,
+        items: files.map(({ file, name }, index) => ({
+          id: id + "-" + index, name, phase: "queued", current: index + 1, total: files.length,
+          previewUrl: URL.createObjectURL?.(file),
+        })),
+      };
+      void uploadReviewPhotos(view);
     }
 
-    function reviewControls(groups) {
-      const row = R.dom("div", { class: "photo-review-secondary" });
-      if (editable() && categoryAdder) {
-        categoryAdder.render();
-        row.append(categoryAdder.node);
+    function recoverUpload(view, id, { dismiss = false } = {}) {
+      const batch = view.upload;
+      if (!canWork(view) || batch?.active !== false || !batch.items.some(item => item.id === id && item.phase === "failed")) return;
+      if (dismiss) {
+        releaseUpload(view, true);
+        renderReview();
+      } else if (photoSharing.isDestinationReady() && !view.storageWorking) {
+        for (const item of batch.items) {
+          if (item.phase !== "uploaded") item.phase = "queued";
+        }
+        void uploadReviewPhotos(view);
       }
-      for (const [expand, label, glyph] of [[true, "expand_all", "⌄"], [false, "collapse_all", "›"]]) {
-        const type = expand ? "expand" : "collapse";
-        const control = button(tr(label), () => {
-          for (const group of groups) {
-            if (expand) closedGroups.delete(group.key);
-            else closedGroups.add(group.key);
+    }
+
+    async function uploadReviewPhotos(view) {
+      const batch = view.upload;
+      batch.active = true;
+      const shouldContinue = () => canWork(view) && view.upload === batch;
+      renderReview();
+      let result;
+      try {
+        result = await photoSharing.uploadOrganizerFiles({
+          files: batch.files, uploadId: batch.id, shouldContinue,
+          onProgress({ phase, current }) {
+            batch.items[current - 1].phase = phase;
+            renderReview();
+          },
+          onFileComplete({ index, id }) {
+            Object.assign(batch.items[index], { phase: "uploaded", serverId: id });
+            renderReview();
+          },
+        });
+      } catch (_) {
+        // The batch remains available to resume from the failed photo.
+      } finally {
+        if (reviewView === view && view.upload === batch) {
+          batch.active = false;
+          if (!canWork(view) || result?.ok) releaseUpload(view, canWork(view));
+          else {
+            const unfinished = batch.items.filter(item => item.phase !== "uploaded");
+            unfinished.forEach((item, index) => { item.phase = index === 0 ? "failed" : "paused"; });
           }
           renderReview();
-          focusReview(`[data-photo-review-disclosure="${type}"]`);
-        });
-        const marker = R.dom("span", { class: "photo-review-disclosure-glyph" }, glyph);
-        marker.setAttribute("aria-hidden", "true");
-        control.prepend(marker);
-        control.dataset.photoReviewDisclosure = type;
-        control.disabled = !groups.length;
-        row.append(control);
+        }
       }
-      const label = R.dom("label", { class: "checkbox-label photo-review-hidden" });
-      const hidden = R.dom("input", { type: "checkbox" });
-      hidden.dataset.photoShowHidden = "";
-      hidden.checked = showHidden;
-      hidden.addEventListener("change", () => {
-        showHidden = hidden.checked;
-        renderReview();
-        focusReview("[data-photo-show-hidden]");
+    }
+
+    function buildReview() {
+      const input = R.dom("input", { type: "file", class: "hidden" });
+      input.accept = photoSharing.acceptTypes;
+      input.multiple = true;
+      input.addEventListener("change", selectReviewPhotos);
+      const add = iconAction("upload", tr("upload_photos"), null, false, "photo-review-upload-button");
+      add.dataset.iconOnly = "";
+      add.addEventListener("click", () => input.click());
+      const status = R.dom("p", { class: "micro photo-review-notice", role: "status" });
+      const photosHost = R.dom("section", { class: "panel settings-card photo-review-browser-card" });
+      reviewHost.replaceChildren(photosHost, input);
+      const view = {
+        actor: currentActor(), input, add, status, upload: null, completedUploads: [],
+        thumbnails: new Map(), thumbnailRun: null, scheduled: false, storageWorking: false,
+        moderation: { pending: 0, failed: 0 },
+      };
+      view.browser = window.RSVP_ADMIN_PHOTO_REVIEW.create({
+        R, T, editable, iconAction, photoSharing, photosHost, getHouseholdName, getActor,
+        uploadButton: add, notice: status, canStartReview: () => canWork(view),
+        getUploadItems: () => uploadItems(view),
+        retryUploadItem: id => recoverUpload(view, id),
+        dismissUploadItem: id => recoverUpload(view, id, { dismiss: true }),
+        getThumbnailJob: id => {
+          const job = view.thumbnails.get(id);
+          return canWork(view) && job !== "done" ? job : null;
+        },
+        retryThumbnail: id => retryThumbnail(view, id),
+        announceReviewQueue(queue) {
+          if (reviewView !== view) return;
+          view.moderation = queue;
+          publishReview(view);
+          scheduleReview(view);
+        },
+        announceActivity(message, failed = false, active = false) {
+          if (reviewView !== view) return;
+          view.storageWorking = active;
+          announce(status, message, failed);
+          publishReview(view);
+          if (!active) scheduleReview(view);
+        },
       });
-      label.append(hidden, R.dom("span", {}, tr("show_hidden")));
-      row.append(label);
-      const previewLabel = tr("open_guest");
-      const link = R.dom("a", { class: "admin-row-icon photo-sharing-review-icon photo-review-open-guest", title: previewLabel });
-      link.href = guestPreviewHref;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.setAttribute("aria-label", previewLabel);
-      link.append(actionGlyph("show"));
-      row.append(link);
-      return row;
+      return view;
     }
 
-    function renderReview(focusId, focusGrip = false) {
-      const uploads = photoSharing.getUploads();
-      const active = document.activeElement;
-      const canEdit = editable();
-      if (!canEdit) {
-        if (bulkBusy) bulkGeneration++;
-        selecting = bulkBusy = false;
-        selectedPhotoIds.clear();
-        for (const key of [uploadDialog, movesDialog, deleteDialog]) window.RSVP_POPUPS.get(key)?.close();
-        categoryView?.close();
-      }
-      const groups = listGroups(uploads);
-      visibleReviewPhotos = groups.flatMap(group => group.photos);
-      const currentIds = new Set(visibleReviewPhotos.map(photo => photo.id));
-      for (const id of selectedPhotoIds) if (!currentIds.has(id)) selectedPhotoIds.delete(id);
-      reviewCard.dataset.selecting = String(selecting);
-      const header = heading(tr("organizer"));
-      const tools = R.dom("div", { class: "photo-sharing-review-tools photo-review-toolbar" });
-      if (canEdit) {
-        const add = button(T("Upload photos"), event => selectOrganizerPhotos(event.currentTarget), true);
-        add.dataset.organizerUpload = "";
-        add.classList.add("photo-review-upload");
-        add.setAttribute("aria-label", T("Upload photos"));
-        add.replaceChildren(R.dom("span", { class: "photo-review-upload-wide" }, T("Upload photos")),
-          R.dom("span", { class: "photo-review-upload-narrow" }, text("transport_upload")));
-        add.disabled = !photoSharing.isDestinationReady() && !(photoSharing.installed && driveReady());
-        tools.append(add);
-      }
-      reviewGroupMenu.render(reviewGrouping);
-      reviewFilterMenu.render(reviewFilter);
-      reviewFilterMenu.node.dataset.active = String(reviewFilter !== "all");
-      tools.append(reviewGroupMenu.node, reviewFilterMenu.node);
-      if (canEdit && uploads.length) {
-        const select = button(T(selecting ? "Done" : "Select"), () => {
-          selecting = !selecting;
-          if (!selecting) selectedPhotoIds.clear();
-          renderReview();
-          focusReview("[data-photo-selection-toggle]");
-        });
-        select.dataset.photoSelectionToggle = "";
-        select.setAttribute("aria-pressed", String(selecting));
-        select.disabled = bulkBusy;
-        tools.append(select);
-      }
-      reviewSearch.placeholder = tr("search_photos");
-      reviewSearch.setAttribute("aria-label", tr("search_photos"));
-      tools.append(searchHost);
-      header.append(tools);
-      const content = [header, reviewControls(groups)];
-      if (selecting && selectedPhotoIds.size)
-        content.push(renderBulkActions(visibleReviewPhotos.filter(photo => selectedPhotoIds.has(photo.id))));
-      if (groups.length) {
-        const list = R.dom("div", { class: "photo-review-groups" });
-        list.append(...groups.map(renderReviewGroup));
-        content.push(list);
+    function renderReview() {
+      const view = reviewView;
+      if (!view) return;
+      if (canWork(view)) {
+        if (view.completedUploads.length && photoSharing.isReady())
+          pruneCompletedUploads(view, new Set(photoSharing.getUploads().map(photo => photo.id)));
+        collectThumbnails(view);
       } else {
-        content.push(R.dom("p", { class: "muted" }, tr(uploads.length ? "no_matches" : "no_uploads")));
+        releaseUpload(view);
+        pruneCompletedUploads(view);
+        view.thumbnailRun = null;
+        view.thumbnails.clear();
       }
-      reviewCard.replaceChildren(...content);
-      if (active?.isConnected && reviewCard.contains(active)) active.focus({ preventScroll: true });
-      reviewViewer?.refresh({ advanceOnRemoval: viewerModerating });
-      if (focusId) {
-        const row = reviewCard.querySelector(`[data-photo-upload="${CSS.escape(focusId)}"]`);
-        (row?.querySelector(focusGrip ? "[data-photo-order-grip]" : "button") || searchHost.querySelector(".admin-search-toggle"))
-          ?.focus({ preventScroll: true });
-      }
-    }
-
-    function render({ settings = false, review = false } = {}) {
-      if (!can("settings")) return clear();
-      if (!editable()) window.RSVP_POPUPS.get(driveSetupDialog)?.close();
-      if (settings && !settingsLayout) {
-        settingsLayout = R.dom("div", { class: "photo-sharing-settings-layout" });
-        storageCard = card("photo-sharing-storage");
-        collectionCard = card("photo-sharing-collection");
-        settingsStatus = liveStatus();
-        settingsLayout.append(storageCard, collectionCard);
-        settingsHost.replaceChildren(settingsStatus, settingsLayout);
-        if (!realLocal) settingsHost.prepend(R.dom("p", { class: "photo-sharing-demo-note" }, tr("local_demo")));
-      }
-      if (review && !reviewCard) {
-        reviewCard = card("photo-sharing-review");
-        reviewGroupMenu = album.createGroupMenu({
-          R, T, name: "adminPhotoGrouping", className: "admin-photo-album-choice",
-          heading: () => T("Group"), closeOnChange: true,
-          options: [["category", "Category"], ["household", "Household"], ["date", "Date"], ["admin", "A–Z"], ["review", "Review"]],
-          onChange: value => { reviewGrouping = value; renderReview(); },
-        });
-        reviewFilterMenu = album.createGroupMenu({
-          R, T, name: "adminPhotoFilter", className: "admin-photo-filter-choice",
-          heading: () => tr("filter"), closeOnChange: true,
-          options: [["all", "All"], ["pending", "Pending"], ["approved", "Approved"]],
-          onChange: value => { reviewFilter = value; renderReview(); },
-        });
-        categoryAdder = categoryView?.addControl(() => {
-          announce(reviewStatus, T("Category saved"));
-          renderReview();
-        });
-        reviewSearch = R.dom("input", { id: "adminPhotoSearch", type: "search" });
-        reviewSearch.addEventListener("input", () => renderReview());
-        const label = R.dom("label");
-        label.append(reviewSearch);
-        searchHost = R.dom("div", { class: "photo-review-search" });
-        searchHost.append(label);
-        reviewCard.append(searchHost);
-        reviewStatus = liveStatus();
-        reviewHost.replaceChildren(reviewStatus, reviewCard);
-        window.RSVP_ADMIN_SEARCH.enhance({ R, T, iconAction, ids: ["adminPhotoSearch"] });
-      }
-      if (settingsLayout) {
-        renderStorage();
-        if (!collectionEdit || !editable()) renderCollection();
-      }
-      if (reviewCard) renderReview();
+      publishReview(view);
+      view.browser.render();
+      if (!canWork(view) || view.thumbnailRun || view.storageWorking) return;
+      const queued = [...view.thumbnails].filter(([, job]) => job === "queued").map(([id]) => id);
+      if (queued.length) void buildThumbnails(view, queued);
     }
 
     function clear() {
-      for (const draft of storageDrafts.values()) window.RSVP_I18N.markClean(draft);
-      storageDrafts.clear();
-      storagePanels.clear();
-      storageTabs = storageHeading = null;
-      if (defaultStorageDraft) window.RSVP_I18N.markClean(defaultStorageDraft);
-      defaultStorage = defaultStorageDraft = null;
-      setupLocal = false;
-      if (collectionEdit) window.RSVP_I18N.markClean(collectionEdit);
-      window.RSVP_POPUPS.get("photo-sharing-folder-picker")?.close();
-      for (const key of [previewDialog, uploadDialog, movesDialog, deleteDialog, drivePicker, driveSetupDialog, "photo-sharing-server-folders"]) window.RSVP_POPUPS.get(key)?.close();
-      categoryView?.close();
-      reviewGroupMenu?.close();
-      reviewFilterMenu?.close();
-      reviewGrouping = "category";
-      reviewFilter = "all";
-      showHidden = false;
-      closedGroups.clear();
-      visibleReviewPhotos = [];
-      reviewViewer = null;
-      viewerModerating = categoryMoving = false;
-      selecting = bulkBusy = false;
-      selectedPhotoIds.clear();
-      bulkGeneration++;
-      dragging = null;
+      stopPolling();
+      if (reviewView) {
+        releaseUpload(reviewView);
+        pruneCompletedUploads(reviewView);
+        reviewView.browser.clear();
+      }
       settingsHost.replaceChildren();
+      guestOptionsHost?.replaceChildren();
       reviewHost.replaceChildren();
-      settingsLayout = collectionEdit = settingsStatus = null;
-      reviewCard = reviewGroupMenu = reviewFilterMenu = reviewStatus = reviewSearch = searchHost = categoryAdder = null;
+      settingsTabs = settingsCard = activeSettingsTab = storageEditor = providerActor = guestEditor = null;
+      guestOptionsMounted = false;
+      driveCard = driveQuotaCard = driveScanCard = driveManagement = driveScan = driveContext = driveStatus = folderSelect = reviewView = null;
+      onQueueChange({ pending: 0, failed: 0 });
     }
 
-    photoSharing.subscribe(change => {
-      if (!can("settings")) return;
-      if (settingsLayout) {
-        if (realLocal && change?.settingsChanged) {
-          renderStorage();
-          if (!collectionEdit) renderCollection();
+    function syncProviders(refreshed = false) {
+      if (!settingsTabs) return;
+      const actor = currentActor();
+      if (providerActor !== actor) {
+        providerActor = actor;
+        for (const tab of settingsTabs.values()) {
+          tab.providerStatus = tab.pending = null;
+          delete tab.checkFailed;
         }
-        renderUsage();
       }
-      if (reviewCard) renderReview();
+      syncDrive(refreshed);
+      if (activeSettingsTab !== "drive") renderProvider(activeSettingsTab);
+      const tab = settingsTabs.get(activeSettingsTab);
+      if (tab && !tab.providerStatus && !tab.pending) void loadProviderStatus(activeSettingsTab);
+    }
+
+    function render({ settings = false, guestOptions = false, review = false } = {}) {
+      if (!can("settings")) return clear();
+      if (settings && !settingsTabs) mountSettings();
+      if (guestOptions && guestOptionsHost) guestOptionsMounted = true;
+      if (review && !reviewView) reviewView = buildReview();
+      renderStoragePlan();
+      renderGuestOptions();
+      syncProviders();
+      renderReview();
+    }
+    photoSharing.subscribe(() => {
+      if (!can("settings")) return clear();
+      renderStoragePlan();
+      renderGuestOptions();
+      syncProviders(true);
+      if (!reviewView && editable() && photoSharing.isReady()) reviewView = buildReview();
+      renderReview();
     });
     document.addEventListener("rsvp:admin-access-lost", clear);
-    return { render, openLocalSetup, openDrive };
+    return {
+      render,
+      openLocalSetup() { render({ settings: true }); selectSettingsTab("disk", true); photoSharing.refresh(); },
+      openDrive() { render({ settings: true }); selectSettingsTab("drive", true); photoSharing.refresh(); },
+    };
   }
 
   window.RSVP_ADMIN_PHOTO_SHARING = { create };

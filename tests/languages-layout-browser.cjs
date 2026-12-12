@@ -102,8 +102,10 @@ const layoutRpc=client.rpc;client.rpc=async(name,args)=>{
         "Unsaved first hall",
         "saving another record preserves this draft",
       );
-      page.once("dialog", (dialog) => dialog.dismiss());
       await tab("session").click();
+      const discard = page.getByRole("dialog", { name: "Discard and continue" });
+      await discard.getByRole("button", { name: "Stay here", exact: true }).click();
+      await discard.waitFor({ state: "hidden" });
       assert.equal(
         await first.getByLabel("Name · en", { exact: true }).inputValue(),
         "Unsaved first hall",

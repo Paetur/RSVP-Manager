@@ -17,6 +17,18 @@
   max-width: 36rem;
   overflow-wrap: anywhere;
 }
+.database-connection-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.database-connection-heading h3 {
+  margin: 0;
+}
+.database-connection-heading [hidden] {
+  display: none;
+}
 .database-connection-summary {
   display: grid;
   grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
@@ -72,7 +84,8 @@
 .database-connection-actions > .form-feedback {
   flex-basis: auto;
 }
-[data-local-backend-recovery][hidden] {
+[data-local-backend-recovery][hidden],
+[data-pages-backend-manager][hidden] {
   display: none;
 }
 .database-backend-profiles {
@@ -129,9 +142,47 @@
   color: var(--muted);
   font-weight: 400;
 }
+.database-profile-fields {
+  display: grid;
+  gap: 10px;
+}
+.database-default-profile,
+.database-http-settings {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.database-http-settings {
+  min-width: 0;
+  margin: 0;
+}
+.database-http-settings legend {
+  padding-inline: 4px;
+  font-size: 0.875rem;
+}
+.database-http-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.database-backend-profiles .database-http-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.database-backend-profiles .database-http-options input {
+  min-height: auto;
+  width: auto;
+  margin: 0;
+}
 .database-backend-profiles .stacked-form .form-actions,
 .database-backend-profiles .stacked-form p {
   margin: 0;
+}
+.database-backend-profiles .stacked-form #databaseProfileUrlError:not([hidden]) {
+  margin-top: 4px;
 }
 #databaseBackendStatus {
   margin: 0;
@@ -264,9 +315,97 @@
   font-weight: 700;
 }
 .backup-file-type:empty,
-.backup-restore-panel .backup-preview:empty,
 .backup-restore-actions #replacementSafetyStatus:empty {
   display: none;
+}
+.backup-restore-panel .backup-preview {
+  margin-block: 0;
+}
+.backup-restore-panel .backup-preview:has(#backupPreviewStatus:not(:empty)) {
+  margin-block: 14px 0;
+}
+.backup-restore-panel .backup-preview:has(#backupPreviewReport:not(:empty)) {
+  padding: clamp(10px, 2vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.backup-restore-result-name {
+  margin: 0 0 8px;
+}
+.backup-restore-result-success {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--success);
+}
+.backup-restore-result-check {
+  display: grid;
+  flex: 0 0 26px;
+  place-items: center;
+  height: 26px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--action-text);
+  font-weight: 700;
+}
+.backup-restore-result-success :is(h4, p) {
+  margin: 0;
+}
+#backupPreviewReport > h4 {
+  margin: 14px 0 3px;
+}
+#backupPreviewReport > p {
+  margin: 4px 0;
+}
+.backup-restore-counts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+}
+.backup-restore-counts :is(th, td) {
+  padding: 7px 0 7px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: end;
+  vertical-align: top;
+}
+.backup-restore-counts th:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+.backup-restore-counts thead th {
+  color: var(--muted);
+  font-size: .8rem;
+  overflow-wrap: normal;
+}
+.backup-restore-counts tbody th {
+  font-weight: 500;
+}
+.backup-restore-counts code {
+  font-size: .8rem;
+}
+.backup-restore-difference-symbol {
+  display: none;
+}
+.backup-restore-counts [data-restore-delta] {
+  white-space: nowrap;
+  font-weight: 700;
+}
+.backup-restore-counts [data-restore-delta="increase"] {
+  color: var(--action-text);
+}
+.backup-restore-counts [data-restore-delta="decrease"] {
+  color: var(--danger);
+}
+.backup-restore-table-details > summary {
+  width: fit-content;
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--action-text);
+  font-weight: 600;
+  cursor: pointer;
 }
 .backup-restore-options,
 .backup-restore-route,
@@ -365,11 +504,30 @@
   text-align: center;
 }
 @media (max-width: 480px) {
+  .backup-restore-counts :is(th, td) {
+    padding-inline-start: 5px;
+  }
+  .backup-restore-counts thead th {
+    font-size: .72rem;
+  }
   .backup-restore-panel .backup-template-sections,
   .backup-restore-readonly-sections {
     grid-template-columns: minmax(0, 1fr);
   }
   .backup-restore-actions .btn {
     width: 100%;
+  }
+}
+@media (max-width: 400px) {
+  .backup-restore-difference-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .backup-restore-difference-symbol {
+    display: inline;
   }
 }

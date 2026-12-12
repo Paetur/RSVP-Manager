@@ -1,5 +1,4 @@
-// Synthetic data/permission changes still need the real reload handler when
-// the approved phone layout hides its desktop shortcut. Desktop uses a click.
+// Fixtures with a modal open use the reload handler without dismissing the modal.
 async function refreshFixture(page) {
   const button = page.locator("#refreshButton");
   if (await button.isVisible() && !await page.locator("dialog[open]").count()) await button.click();

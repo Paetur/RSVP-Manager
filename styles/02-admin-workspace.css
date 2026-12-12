@@ -1157,6 +1157,85 @@
 .topbar .admin-top-actions.hidden {
   display: none !important;
 }
+.topbar .admin-activity {
+  position: relative;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.topbar-inner:has(.admin-activity:not([hidden])) {
+  gap: 10px;
+}
+.admin-activity-toggle,
+.admin-activity-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--white);
+  font-size: 0.8rem;
+  text-align: start;
+}
+.admin-activity-toggle {
+  min-height: 36px;
+  padding: 6px 10px;
+  flex-wrap: wrap;
+  position: relative;
+  padding-inline-end: 27px;
+}
+.admin-activity-toggle::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 12px;
+  width: 6px;
+  height: 6px;
+  border-inline-end: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+}
+.admin-activity-toggle[aria-expanded="true"]::after {
+  transform: translateY(25%) rotate(225deg);
+}
+.admin-activity-toggle .admin-activity-summary,
+.admin-activity-section span {
+  color: var(--muted);
+}
+.admin-activity-toggle:hover,
+.admin-activity-section:hover {
+  background: var(--light);
+  border-color: var(--teal);
+}
+.admin-activity-toggle:focus-visible,
+.admin-activity-section:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.admin-activity-details {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  display: grid;
+  gap: 5px;
+  width: min(22rem, calc(100vw - 20px));
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  box-shadow: var(--shadow);
+}
+.admin-activity-details[hidden] {
+  display: none;
+}
+.admin-activity-section {
+  min-height: 40px;
+  padding: 7px 10px;
+}
 .topbar .admin-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1359,7 +1438,7 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
   }
 }
 
-/* Phone header keeps section navigation and Sign out on one line. */
+/* Phone header keeps section navigation, Refresh and Sign out on one line. */
 @media (max-width: 700px) {
   .topbar:has(.admin-topbar-actions) .topbar-inner {
     display: grid;
@@ -1368,11 +1447,23 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
     padding-block: 8px;
   }
   .topbar:has(.admin-topbar-actions) .admin-section-menu {
+    grid-column: 1;
+    grid-row: 1;
     width: 100%;
     min-width: 0;
     gap: 8px;
   }
+  .topbar .admin-section-menu .section-current {
+    flex-shrink: 1;
+  }
+  .topbar .section-current .section-icon-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .topbar .admin-topbar-actions {
+    grid-column: 2;
+    grid-row: 1;
     width: auto;
     flex-wrap: nowrap;
     justify-content: flex-end;
@@ -1388,13 +1479,25 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
     flex-basis: 44px;
     padding: 10px;
   }
-  .topbar .admin-topbar-actions #refreshButton,
   .topbar .admin-topbar-actions #themeToggle,
   .topbar .admin-topbar-actions #guestPreviewButton {
     display: none;
   }
   .topbar .admin-identity-block {
     display: none;
+  }
+  .topbar .admin-activity {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-inline-start: 0;
+  }
+  .admin-activity-toggle,
+  .admin-activity-section {
+    min-height: 44px;
+  }
+  .admin-activity-details {
+    inset-inline: 0;
+    width: auto;
   }
 }
 @media (max-width: 380px) {

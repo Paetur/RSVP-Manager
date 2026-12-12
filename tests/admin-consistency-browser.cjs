@@ -225,6 +225,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  // Keep provider scripts outside this synthetic UI test; real map links are checked separately.
  await page.route('**maps.google.com/**',route=>route.fulfill({contentType:'text/html',body:'<p>Map fixture</p>'}));
  await page.route('**/supabase.min.js',route=>route.fulfill({contentType:'text/javascript',body:mock+'\n'+extra+'\n'+changeFixture}));
+ await page.route('**/functions/v1/photo-sharing',route=>route.fulfill({status:404,json:{error:'NOT_FOUND'}}));
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/');await page.locator('#adminApp:not(.hidden)').waitFor();
  await checkAdminChanges(page);
  assert.equal(await page.locator('.topbar .admin-section-menu').count(),1);assert.equal(await page.locator('.topbar .brand,#adminApp .admin-section-menu').count(),0);
@@ -234,9 +235,22 @@ async function run(type){const browser=await type.launch({headless:true});try{
  const beforeTheme=await page.locator('html').getAttribute('data-theme');await page.locator('#themeToggle').click();assert.notEqual(await page.locator('html').getAttribute('data-theme'),beforeTheme);await page.locator('#themeToggle').click();
  if(preview&&type.name()==='webkit')await page.screenshot({path:preview+'/header-main.png',fullPage:true});
  if(preview&&type.name()==='webkit')await page.locator('.admin-main-tabs').screenshot({path:preview+'/main-menu.png'});
- assert.deepEqual(await page.locator('.admin-main-tabs [role="tab"]:visible').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.tab)),['invites','events','venues','households','food','other']);
- assert.equal(await page.locator('#mainPhotosTab').isHidden(),true,'Photo Sharing requires the preview adapter');
- assert.equal(await page.locator('#settingsMenuPhotoSharing').evaluate(tab=>tab.classList.contains('permission-hidden')),true);
+ assert.deepEqual(await page.locator('.admin-main-tabs [role="tab"]:visible').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.tab)),['invites','events','venues','households','food','photos','other']);
+ await page.locator('#mainPhotosTab').click();
+ assert.equal(await page.locator('#mainPhotosTab').getAttribute('aria-selected'),'true');
+ await page.locator('#photoReviewHost').getByText('Photo sharing is unavailable.',{exact:true}).waitFor();
+ await page.locator('#settingsToggle').click();
+ await page.locator('#settingsMenuPhotos').click();
+ assert.equal(await page.locator('#settingsMenuPhotos').textContent(),'Photos');
+ assert.equal(await page.locator('#settingsMenuPhotos').getAttribute('aria-selected'),'true');
+ assert.equal(await page.locator('#photoGuestSettings').isVisible(),true);
+ assert.equal(await page.locator('#photoSharingSettings').isVisible(),false);
+ await page.getByRole('tab',{name:'Storage',exact:true}).click();
+ assert.equal(await page.locator('#settingsMenuPhotoSharing').getAttribute('aria-selected'),'true');
+ assert.equal(await page.locator('#photoGuestSettings').isVisible(),false);
+ await page.locator('#photoSharingSettings').getByRole('tabpanel',{name:'Storage plan',exact:true})
+  .getByText('Photo sharing is unavailable.',{exact:true}).waitFor();
+ await page.locator('#mainSectionToggle').click();
  assert.equal(await page.locator('[data-tab=overview],[data-panel=overview]').count(),0,'Overview remains merged into Invites');
  await selectWorkTab(page,'venues');
  const venueTab=page.locator('[data-venue-tab="venues"]'),sessionTab=page.locator('[data-venue-tab="sessions"]');
@@ -434,6 +448,15 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await page.waitForFunction(()=>window.__fixtures.event_settings[0].planning_config.labels.households.en==='Bookings');
  await page.waitForFunction(()=>document.querySelector('[data-tab=households]').textContent==='Bookings');
  assert.deepEqual(await page.evaluate(()=>window.__fixtures.event_settings[0].planning_config.groups.map(g=>g.names.en)),['Renamed group','Second group','Attendees','Speakers']);
+ await page.route('**/js/photo-sharing-edge.js?*',route=>route.fulfill({contentType:'text/javascript',body:''}));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/#photo-storage-setup');
+ await page.reload();
+ await page.locator('#adminApp:not(.hidden)').waitFor();
+ assert.equal(await page.evaluate(()=>Boolean(window.RSVP_PHOTO_SHARING)),false);
+ await page.locator('#photoSharingSettings').getByText('Photo sharing is unavailable.',{exact:true}).waitFor();
+ await page.locator('#mainSectionToggle').click();
+ await page.locator('#mainPhotosTab').click();
+ await page.locator('#photoReviewHost').getByText('Photo sharing is unavailable.',{exact:true}).waitFor();
  assert.deepEqual(errors,[]);await page.close();console.log('PASS '+type.name()+': navigation order, content tabs, Other panels, food header actions, paginated wording drafts and browser CSV-to-JSON round trip');
 }finally{await browser.close();}}
 (async()=>{if(preview)fs.mkdirSync(preview,{recursive:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));try{await run(chromium);if(process.env.RSVP_TEST_BROWSER!=='chromium')await run(webkit);}finally{server.close();}})().catch(error=>{console.error(error);process.exitCode=1;});

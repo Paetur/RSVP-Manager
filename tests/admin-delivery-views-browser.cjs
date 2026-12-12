@@ -183,7 +183,11 @@ client.rpc=async(name,args)=>{
 
     await page.evaluate(() => { window.__accessPermissions.sections.households = "none"; });
     await refreshFixture(page);
-    await page.waitForFunction(() => !document.querySelector('[data-tab="households"]').getClientRects().length);
+    const householdsTab = page.locator('[data-tab="households"]:disabled');
+    await householdsTab.waitFor();
+    await householdsTab.dispatchEvent("click");
+    assert.equal(await page.locator('[data-panel="households"]').isVisible(), false,
+      "the disabled Households tab cannot open its panel");
     const inactive = page.locator(".invite-inactive-households");
     assert.equal(await inactive.evaluate(node => node.open), false, "inactive household records start collapsed");
     assert.equal(await page.locator("#inviteStatusTotal").innerText(), "2", "inactive rows do not change active totals");

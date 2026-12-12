@@ -17,6 +17,11 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     await signIn(db);
     const settings = async () =>
       (await value("SELECT public.admin_load_data() v")).settings;
+    const samplePreview = () => value("SELECT public.admin_guest_preview(NULL,true) v");
+    const saveResponseDisplay = (enabled, expected) =>
+      value("SELECT public.admin_save_response_display($1,$2) v", [enabled, expected]);
+    assert.equal((await samplePreview()).eventData.event.collapse_completed_responses, true);
+    const legacyBackup = await value("SELECT public.admin_export_backup() v");
     let current = await settings();
     await q(
       "SELECT public.admin_save_invitation_picture(null,'Sample',$1,$2)",
@@ -73,7 +78,14 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
       q("SELECT public.admin_save_guest_interface('wide',$1,$2)", [
         { guest_title_visibility: values }, { guest_title_visibility: expected },
       ]);
+    assert.equal(await saveResponseDisplay(false, true), false);
+    await assert.rejects(() => saveResponseDisplay(true, true), /changed/);
+    await assert.rejects(() => saveResponseDisplay(null, false), /Invalid response display setting/);
+    assert.equal(await saveResponseDisplay(true, false), true);
+    assert.equal(await saveResponseDisplay(false, true), false);
     await saveTitles(titles, {});
+    assert.equal((await settings()).guest_interface_modes.collapse_completed_responses, false);
+    assert.equal((await samplePreview()).eventData.event.collapse_completed_responses, false);
     await assert.rejects(() => saveTitles({ de: true }, {}), /changed/);
     await assert.rejects(() => saveTitles({ de: "false" }, titles), /Invalid/);
     await assert.rejects(
@@ -88,8 +100,23 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
       "guest event must never include the shared album",
     );
     assert.equal(event.event.guest_interface_modes.wide.guest_title_visibility.de, false);
+    assert.equal(event.event.collapse_completed_responses, false);
+    assert.equal(Object.hasOwn(event.event.guest_interface_modes, "collapse_completed_responses"), false);
+    await db.exec("BEGIN");
+    try {
+      const household = await value("INSERT INTO public.households(household_name,planning_group_id,language) VALUES('Synthetic','general','en') RETURNING id v");
+      await q("INSERT INTO public.guests(household_id,first_name) VALUES($1,'Guest')", [household]);
+      await q("UPDATE public.event_settings SET is_published=true WHERE id=1");
+      const code = await value("SELECT invite_code v FROM public.households WHERE id=$1", [household]);
+      await db.exec("SET LOCAL ROLE service_role");
+      const invitation = await value("SELECT public.get_invitation_v2($1) v", [code]);
+      assert.equal(invitation.eventData.event.collapse_completed_responses, false);
+    } finally {
+      await db.exec("ROLLBACK");
+    }
     await db.exec("SET ROLE authenticated");
     const backup = await value("SELECT public.admin_export_backup() v");
+    assert.deepEqual(backup.payload.columns, legacyBackup.payload.columns);
     assert.deepEqual(
       backup.payload.tables["public.event_settings"][0]
         .invitation_picture_album,
@@ -113,6 +140,10 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     let albumOnlyBackup;
     try {
       await signIn(destination);
+      const legacyPreview = (
+        await destination.query("SELECT public.admin_preview_backup($1) v", [legacyBackup])
+      ).rows[0].v;
+      assert.equal(legacyPreview.can_restore, true, legacyPreview.reason);
       const preview = (
         await destination.query("SELECT public.admin_preview_backup($1) v", [
           backup,
@@ -132,6 +163,7 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
         withPicture.invitation_picture_album,
       );
       assert.equal(restored.settings.guest_interface_modes.wide.guest_title_visibility.de, false);
+      assert.equal(restored.settings.guest_interface_modes.collapse_completed_responses, false);
       await destination.exec("RESET ROLE");
       const stored = (await destination.query("SELECT invitation_picture_album v FROM public.event_settings WHERE id=1")).rows[0].v;
       assert.deepEqual(stored, storedAlbum);
@@ -182,7 +214,9 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
       () => saveTitles({}, titles),
       /permission|access/i,
     );
+    await assert.rejects(() => saveResponseDisplay(true, false), /permission|access/i);
     await db.exec("RESET ROLE; SET ROLE anon");
+    await assert.rejects(() => saveResponseDisplay(true, false), /permission denied/);
     await assert.rejects(
       () =>
         q("SELECT public.admin_save_invitation_picture(null,'Denied',$1,'')", [
@@ -192,7 +226,7 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     );
     assert.equal(await value("SELECT public.get_public_event_v2() v"), null);
     console.log(
-      "PASS album/title preferences: shared JPEG storage and private projections, inline format 3 backup and restore, stale-write guards, independent snapshots and View/anonymous denials.",
+      "PASS album, title and response display preferences: invitation projections, stale saves, compatible format 3 backups and View/anonymous denials.",
     );
   } finally {
     await db.close();

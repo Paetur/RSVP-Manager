@@ -81,7 +81,7 @@
         list.append(
           R.dom("dt", {}, T("Apple Shortcuts")),
           R.dom("dd", {}, T(settings.apple_shortcuts_enabled ? "Enabled" : "Disabled")),
-          R.dom("dt", {}, T("Show Database Connection tab")),
+          R.dom("dt", {}, T("Enable Database Connection tab")),
           R.dom("dd", {}, T(settings.show_database_connection ? "Enabled" : "Disabled")),
         );
         host.append(list);

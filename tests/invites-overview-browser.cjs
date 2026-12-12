@@ -1913,11 +1913,49 @@ async function checkManualInvitations(page) {
   await input(next.id).check();
   await mark.click();
   await message("3 recording");
+  const activity = page.locator("#adminActivityToggle");
+  const details = page.locator("#adminActivityDetails");
+  const activityCount = label => activity.getByText(label, { exact: true });
+  await activityCount("3 working").waitFor();
+  const viewport = page.viewportSize();
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    const photo = { id: "activity-photo", name: "Activity test.png", mode: "supabase", status: "pending" };
+    window.fetch = async (url, options) => {
+      if (url !== "https://fixture.supabase.invalid/functions/v1/photo-sharing") return fetch(url, options);
+      const { action, id } = JSON.parse(options.body);
+      if (action === "state") return Response.json({ settings: { mode: "supabase" }, photos: [photo] });
+      if (action !== "approve" || id !== photo.id) return Response.json({ error: "invalid_request" }, { status: 400 });
+      await new Promise(resolve => { window.__completeActivityApproval = resolve; });
+      photo.status = "approved";
+      return Response.json({ ok: true });
+    };
+  });
+  await page.locator('.admin-main-tabs [data-tab="photos"]').click();
+  await page.locator("#photoReviewHost").getByRole("button", { name: "Approve", exact: true }).click();
+  await activityCount("4 working").waitFor();
+  await page.setViewportSize({ width: 320, height: viewport.height });
+  const [refreshBox, activityBox] = await Promise.all([
+    page.locator("#refreshButton").boundingBox(), activity.boundingBox(),
+  ]);
+  assert.ok(refreshBox.width >= 44 && activityBox.height >= 44, "both header actions retain phone touch targets");
+  assert.ok(activityBox.y >= refreshBox.y + refreshBox.height, "Activity gets its own line on phones");
+  assert.ok(activityBox.x >= 0 && activityBox.x + activityBox.width <= 320, "Activity fits the phone header");
+  await activity.click();
+  await details.getByRole("button", { name: /Photos.*1 working/ }).waitFor();
+  await details.getByRole("button", { name: /Invites.*3 working/ }).click();
+  await page.waitForURL(/#invites$/);
+  await details.waitFor({ state: "hidden" });
+  await page.setViewportSize(viewport);
+  await page.waitForFunction(() => typeof window.__completeActivityApproval === "function");
+  await page.evaluate(() => window.__completeActivityApproval());
+  await activityCount("3 working").waitFor();
   await row(next.id).locator(":scope > summary .invite-compact-name").click();
   await search.focus();
   await page.evaluate(() => window.__resumeSent());
   await row(next.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
   await message("1 needs retry");
+  await activityCount("1 needs retry").waitFor();
   assert.equal(await search.inputValue(), "Manual 12");
   assert.equal(await search.evaluate(node => node === document.activeElement), true, "confirmation leaves keyboard focus in the search field");
   assert.equal(await row(next.id).evaluate(node => node.open), true, "confirmation preserves the open household");
@@ -1945,6 +1983,7 @@ async function checkManualInvitations(page) {
   await row(failed.id).locator('[data-invite-send-state="retry"]').waitFor();
   await row(failed.id).locator("[data-retry-mark-sent]").click();
   await row(failed.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
+  await activity.waitFor({ state: "hidden" });
   assert.equal(await attempts(), attemptsBeforeReconcile, "retry checks the record before submitting another confirmation");
   assert.deepEqual(await page.evaluate(before => window.__sentReads.slice(before).map(({table,key,value}) => [table,key,value]), readsBeforeReconcile),
     [["invitation_send_queue","id",failed.queue],["invitation_deliveries","queue_id",failed.queue]], "retry reads only the exact saved delivery");

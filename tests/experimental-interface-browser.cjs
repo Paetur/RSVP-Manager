@@ -115,7 +115,9 @@ client.rpc=async(name,args)=>{
     assert.equal(await page.locator("#shortcutBatchHost").isHidden(), true);
     await interfaceTab();
     await page.locator('[data-settings-tab="backups"]').click();
-    assert.equal(await page.locator("#databaseTabConnection").isHidden(), true, "Connection starts hidden");
+    const initialConnection = page.locator("#databaseTabConnection");
+    assert.equal(await initialConnection.isVisible(), true, "Connection stays visible when unavailable");
+    assert.equal(await initialConnection.isDisabled(), true, "Connection starts disabled");
     await interfaceTab();
     assert.equal(await card.getByRole("heading", { name: "Experimental", exact: true }).isVisible(), true);
     assert.equal(await helper.isHidden(), true, "standard builds have no synthetic helper link");
@@ -335,9 +337,11 @@ client.rpc=async(name,args)=>{
     await savedNotice.waitFor({ state: "attached" });
     assert.deepEqual((await writes()).at(-1), experimentalWrite(false, false, false, true));
     await databaseMenu.click();
-    assert.equal(await connectionTab.isHidden(), true);
+    assert.equal(await connectionTab.isVisible(), true);
+    assert.equal(await connectionTab.isDisabled(), true);
+    await connectionTab.dispatchEvent("click");
     assert.equal(await connectionPanel.isHidden(), true);
-    assert.equal(await backupTab.getAttribute("aria-selected"), "true", "hiding the selected Connection tab falls back to Backup");
+    assert.equal(await backupTab.getAttribute("aria-selected"), "true", "disabling the selected Connection tab falls back to Backup");
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
     await interfaceTab();
