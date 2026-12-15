@@ -1,6 +1,7 @@
 import { readLimitedBody } from "../_shared/request-body.mjs";
 
 const diskKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/(?:[A-Za-z0-9][A-Za-z0-9._-]{0,249}|thumbnail\/preview\.webp)$/;
+const diskProbeKey = /^probe\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const diskLimit = 8 * 1024 * 1024;
 const capacityMaxAge = 600000;
 
@@ -53,7 +54,7 @@ export function createPhotoDisk({ url, token, label, host, folder, fetcher = fet
   }
 
   function checkKey(key) {
-    if (typeof key !== "string" || !diskKey.test(key)) throw new Error("Invalid photo disk object");
+    if (typeof key !== "string" || !(diskKey.test(key) || diskProbeKey.test(key))) throw new Error("Invalid photo disk object");
   }
 
   async function checked(method, key, body, timeout) {

@@ -8,29 +8,46 @@ For a first installation, use the [trusted setup companion](AutomaticSetup.md) t
 
 ## Find your way around
 
-The three icons at the top open **Home**, **Languages** and **Settings**. On desktop, the release version appears under your name after sign-in.
+The top bar opens **Home**, **Languages** (the globe) and **Settings**. Your permissions determine which sections appear. On desktop, the release version appears under your name after sign-in.
+
+- Press **Tab** to move between the top buttons in that order. Press **Shift+Tab** to go back and **Enter** to open the selected section.
+- Within a row of tabs, use **Left** and **Right** to switch tabs. **Home** and **End** jump to the first and last tabs.
+- On a phone, swipe across the tab row to see more choices. **Interface** and **Storage** each have a second row that scrolls independently. The selected tab stays in view.
 
 Home opens **Main**, which contains Overview and Invites. The other tabs are **Events**, **Venues**, **Households**, **Food** and **Other**. Scroll across the Overview columns and select a count to filter Invites. Active filters and **Clear filters** sit below the cards. Use **Group by**, **View**, **Select** and **Search** in the toolbar above the household list. When Apple Shortcuts is enabled, its box appears between Overview and Invites. [Manage invitation drafts](HouseholdsAndInvites.md#make-and-send-bulk-invites)
 
-Your access determines which sections you see. The first Settings tab, **Application**, holds publication controls. Full administrators also see its launch checklist, with pending checks first and completed checks collapsed. The Publication card shows current access and delivery state. Acknowledge the release checks and confirm explicitly before publishing.
+### Check publication
 
-- Record editors have their own pencils where you have permission.
-- Use a record’s pencil to open its editor. Save keeps your changes; Cancel discards the draft.
-- An unchanged existing record normally has a disabled Save button. A new, prefilled reminder is already a draft you can save.
+**Settings → Application** opens the Publication card. Check who has guest access, how the site is hosted and whether invitations can be delivered. On phones each value appears below its label. Full administrators can also review the launch checklist. Pending checks appear first.
+
+![Unpublished example on a phone showing private preview access, static hosting and delivery after publication](images/phone-publication.png)
+
+When the event is ready, acknowledge the release checks, select **Publish event** and confirm. Opening the card or checking the box alone leaves guest access unchanged.
+
+### Edit a record
+
+Use the pencil beside the record you want to change. **Save** keeps your changes and **Cancel** discards the draft. Save is usually disabled until something changes. A new, prefilled reminder is already a draft you can save.
 
 Use the **Search** icon in Households, Invites, Food or Logs to open that list's search field. Closing it clears the search.
 
 Record editors keep independent drafts. Save closes the record editor after a successful update, and Cancel discards its draft. Failed saves keep the editor open for retry. Personal Interface preferences are available with View only access.
 
-The top actions refresh the data, change appearance, open the sign-in-protected guest preview in another tab and sign out. **Settings → Interface** opens **Interface**, **Invites appearance**, **Overview appearance** and **Event messages** directly to their controls. The first tab also contains HTTP/SSL and Apple Shortcuts. Choose **Save** to apply personal preferences to your administrator account or **Cancel** to discard the draft. Saved preferences load when you sign in on another device. The top-bar appearance toggle applies immediately.
+### Personal settings
+
+The top actions refresh data, change appearance, open a signed-in guest preview in another tab and sign out. The appearance toggle takes effect immediately.
+
+**Settings → Interface** opens directly to your preferences. The first tab includes **Appearance** and **Date and time**. Administrators with the relevant permissions also see **HTTP/SSL** and **Experimental**, including the Apple Shortcuts and Database Connection controls. Choose **Save** to apply personal preferences to your account or **Cancel** to discard the draft. Saved preferences follow you to other devices.
+
+![Phone Interface settings with a scrollable tab row above theme, language and button appearance](images/phone-interface.png)
 
 - **Appearance** contains the theme, interface language and button hover settings.
 - **Date and time** offers the language default, a short month name, a numeric date with dots, or year-month-day. **System default** follows the device’s clock convention. Choose **12-hour (AM/PM)** or **24-hour** to use the same clock format when viewing and editing times across devices. Pick a sample date to preview the format as you edit.
 - **Invites appearance** opens directly in its editor. Choose **Phone**, **Tablet**, or **Desktop** to set rows and shown fields. The live **Preview** reflects your choices before you save. Use **Group by** and **View** in Invites to adjust the current list.
+- **Photo appearance** sets your starting Photo Review columns for each screen size. Use **View** in the Photos list to change columns for this session. [Photo Review](PhotoSharing.md#review-photos)
 
 In **Overview appearance**, use the checkboxes to show or hide cards. Drag a card by its grip to reorder it, tap the grip for move actions, or focus the grip and press Up or Down. Select **Save** to apply the draft. **Reset to defaults** restores the starting order and visibility after saving.
 
-![Settings → Interface with Appearance, Invites appearance, Overview appearance and Event messages](images/ipad-interface-settings.png)
+![Settings → Interface with Appearance, Invites appearance, Photo appearance, Overview appearance and Event messages](images/ipad-interface-settings.png)
 
 When another administrator changes event data, **Event data has changed** appears after open edits are resolved. Choose **Refresh** to load the latest data. If a household, venue or session changes while you are editing it, a stale save is rejected and your draft stays in the editor.
 

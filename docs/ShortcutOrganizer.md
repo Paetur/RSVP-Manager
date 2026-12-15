@@ -1,6 +1,6 @@
 # iPhone Shortcuts in Invites
 
-Apple Shortcuts is **disabled by default**. An administrator with Settings edit permission can open **Settings → Interface**, use the pencil on **Apple Shortcuts**, select **Enable Apple Shortcuts** and choose **Save**. Event publication, sending permissions and HTTPS are configured separately. **Cancel** keeps the current setting.
+Apple Shortcuts is **disabled by default**. An administrator with Settings edit permission can open **Settings → Interface → Experimental**, choose the pencil, select **Enable Apple Shortcuts** and choose **Save**. Event publication, sending permissions and HTTPS are configured separately. **Cancel** keeps the current setting.
 
 When enabled, open **Home → Main** and expand **iPhone Shortcuts** between the statistics boxes and invitation list. The optional panel
 uses the existing reviewed WhatsApp delivery drafts, messages, invitation links
@@ -72,4 +72,6 @@ stays isolated from real households in the separate test installation.
 
 ## Disable the experiment
 
-Clear the checkbox in Interface and Save. The batch workspace disappears and the server refuses new preparation, renewal, processing claims and image retrieval. Existing authenticated result callbacks can still recover a previously completed action; they cannot mark Sent. A valid device manifest becomes status-only with no invitations. Batch history remains stored and invitation visits still appear in household details. Restoring or wiping application data disables the feature and revokes existing batch capabilities.
+Under **Settings → Interface → Experimental**, clear **Enable Apple Shortcuts** and choose **Save**. The batch workspace disappears and the server refuses new preparation, renewal, processing claims and image retrieval. Existing authenticated result callbacks can still recover a previously completed action; they cannot mark Sent. A valid device manifest becomes status-only with no invitations. Batch history remains stored and invitation visits still appear in household details. Restoring or wiping application data disables Shortcuts and revokes batch access.
+
+A Full backup keeps batch history and visit totals even when activity logs are excluded. A Partial backup omits batches and resets visits. Review saved device results before resuming work. [Installation and recovery](ShortcutBatches.md#installation-and-recovery)

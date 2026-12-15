@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { makePhotoThumbnail, readPhotoTakenAt } from "../supabase/functions/photo-sharing/thumbnail.mjs";
+import { makePhotoThumbnail, readPhotoMetadata } from "../supabase/functions/photo-sharing/thumbnail.mjs";
 import { captureExif, jpegWithExif } from "./helpers/photo-exif.mjs";
 
 const photoStream = bytes => new Blob([bytes]).stream();
@@ -22,12 +23,13 @@ test("capture dates come from valid EXIF DateTimeOriginal in JPEG, PNG and WebP"
     [Buffer.concat([png, pngExif, exif, Buffer.alloc(4), iend]), "image/png"],
     [Buffer.concat([webp, exif]), "image/webp"],
   ]) {
-    assert.equal(await readPhotoTakenAt(photoStream(bytes), { type, size: bytes.length }), "2024-02-29T13:15:23");
+    assert.deepEqual(await readPhotoMetadata(photoStream(bytes), { type, size: bytes.length }),
+      { width: 1, height: 1, takenAt: "2024-02-29T13:15:23" });
   }
   const outOfBounds = Buffer.from(exif);
   outOfBounds.writeUInt32BE(0xffffffff, 30);
   for (const bytes of [jpeg, jpegWithExif(jpeg, captureExif("2023:02:29 13:15:23")), jpegWithExif(jpeg, outOfBounds)]) {
-    assert.equal(await readPhotoTakenAt(photoStream(bytes), { type: "image/jpeg", size: bytes.length }), null);
+    assert.equal((await readPhotoMetadata(photoStream(bytes), { type: "image/jpeg", size: bytes.length })).takenAt, null);
   }
 });
 
@@ -65,8 +67,23 @@ test("thumbnail input rejects byte count mismatch, animated WebP and oversized d
 test("large baseline camera JPEGs keep their capture dates and orientation when scaled", {
   skip: !globalThis.Deno && "Run with Deno to test the Edge npm codecs",
 }, async () => {
-  const { PhotonImage } = await import("npm:@cf-wasm/photon@0.4.0/node");
-  for (const [width, height] of [[4896, 3672], [5712, 4284]]) {
+  const codec = await import("npm:@cf-wasm/photon@0.4.0/node");
+  const { PhotonImage } = codec;
+  class ScaledJpegImage extends PhotonImage {
+    static new_from_byteslice(input) {
+      const image = PhotonImage.new_from_byteslice(input);
+      try {
+        assert.deepEqual([image.get_width(), image.get_height()], [480, 360],
+          "the full camera raster must not reach Photon");
+      } catch (error) {
+        image.free();
+        throw error;
+      }
+      return image;
+    }
+  }
+  const loadCodec = async () => ({ ...codec, PhotonImage: ScaledJpegImage });
+  for (const [width, height] of [[4000, 3000], [4896, 3672], [5712, 4284]]) {
     const rgba = new Uint8Array(width * height * 4);
     for (let offset = 0; offset < rgba.length; offset += 4) {
       rgba[offset + (offset / 4 % width < width / 2 ? 0 : 2)] = 255;
@@ -79,8 +96,10 @@ test("large baseline camera JPEGs keep their capture dates and orientation when 
     } finally {
       sensor.free();
     }
-    const { bytes, takenAt } = await makePhotoThumbnail(photoStream(jpeg), { type: "image/jpeg", size: jpeg.length });
+    const { bytes, takenAt, width: photoWidth, height: photoHeight } = await makePhotoThumbnail(photoStream(jpeg),
+      { type: "image/jpeg", size: jpeg.length }, loadCodec);
     assert.equal(takenAt, "2025-07-03T18:30:14");
+    assert.deepEqual([photoWidth, photoHeight], [height, width]);
     assert.equal(Buffer.from(bytes.subarray(8, 12)).toString(), "WEBP");
     const thumbnail = PhotonImage.new_from_byteslice(bytes);
     try {
@@ -91,6 +110,38 @@ test("large baseline camera JPEGs keep their capture dates and orientation when 
     } finally {
       thumbnail.free();
     }
+  }
+});
+
+test("progressive JPEGs are scaled before thumbnail encoding", {
+  skip: !globalThis.Deno && "Run with Deno to test the Edge npm codecs",
+}, async () => {
+  const codec = await import("npm:@cf-wasm/photon@0.4.0/node");
+  const raw = await readFile(new URL("./fixtures/progressive-photo.jpg", import.meta.url));
+  const input = jpegWithExif(raw, captureExif("2025:07:03 18:30:14"));
+  class ScaledJpegImage extends codec.PhotonImage {
+    static new_from_byteslice(bytes) {
+      const image = codec.PhotonImage.new_from_byteslice(bytes);
+      try {
+        assert.deepEqual([image.get_width(), image.get_height()], [480, 360]);
+        return image;
+      } catch (error) {
+        image.free();
+        throw error;
+      }
+    }
+  }
+  const { bytes, width, height, takenAt } = await makePhotoThumbnail(
+    photoStream(input), { type: "image/jpeg", size: input.length }, async () => ({ ...codec, PhotonImage: ScaledJpegImage }),
+  );
+  assert.deepEqual([width, height, takenAt], [900, 1200, "2025-07-03T18:30:14"]);
+  const image = codec.PhotonImage.new_from_byteslice(bytes);
+  try {
+    assert.deepEqual([image.get_width(), image.get_height()], [360, 480]);
+    const pixels = image.get_raw_pixels();
+    assert(pixels[0] > 200 && pixels[479 * 360 * 4 + 2] > 200);
+  } finally {
+    image.free();
   }
 });
 

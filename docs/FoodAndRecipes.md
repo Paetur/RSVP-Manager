@@ -40,9 +40,17 @@ Delete removes an unused item after confirmation. Items linked to commitments, c
 
 Use **Add Food Group** to combine at least two existing items, such as chips and nuts. Enter the name in the selected interface language, choose a category and members, and save. Other-language names are preserved.
 
-![Food Groups and Food categories with a sample reception snack group](images/ipad-food-groups.png)
+The group shows one name in your interface language when a translation is available. Its members appear underneath.
 
-Guests select one box that reserves one unit of **every member** atomically. Each item retains its own capacity, notes and recipe. An item belongs to at most one group. Resolve commitments before changing membership or using **Ungroup items**; ungrouping retains the individual items.
+![Reception snacks with Chips and Nuts listed under one group name and a pencil at the right](images/ipad-food-groups.png)
+
+Guests select one box that reserves one unit of **every member** atomically. Each item retains its own capacity, notes and recipe. An item belongs to at most one group. Resolve commitments before changing membership or ungrouping.
+
+Use the pencil beside the group name to edit it. Searching the food list or switching **Show archived records** keeps the group draft open. Choose **Save** to keep changes or **Cancel** to discard them.
+
+To remove a group, open its editor, choose **Ungroup items** and confirm. The individual items remain available.
+
+![Food Group editor with Chips and Nuts selected, Save and Cancel on the left and Ungroup items on the right](images/ipad-food-group-editor.png)
 
 ## Commitments and venue eligibility
 

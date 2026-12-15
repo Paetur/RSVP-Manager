@@ -1,9 +1,12 @@
 (function () {
   "use strict";
 
-  function create({ R, T, editable, photoSharing, photosHost, uploadButton, notice, announceActivity, announceReviewQueue,
+  function create({ R, T, editable, photoSharing, photosHost, uploadButton, notice, activityHost, announceReviewQueue,
+    announceStorageQueue = () => {},
     canStartReview, getActor = () => true, getHouseholdName, iconAction, getUploadItems = () => [],
-    retryUploadItem, dismissUploadItem, getThumbnailJob = () => null, retryThumbnail }) {
+    retryUploadItem, dismissUploadItem, getThumbnailJob = () => null, retryThumbnail, formatBytes,
+    repairNotice, canStartRepair, repairPhotos,
+    onColumnsChange = () => {} }) {
     const tr = (key, params) => T(`interface.messages.photo_sharing_${key}`, params);
     const selected = new Set();
     const previewKey = "admin-photo-review-preview";
@@ -16,13 +19,29 @@
     };
     const requiredStatuses = { approve: "pending", hide: "approved", unhide: "hidden" };
     const reviewProgress = { approve: "review_approving", hide: "review_hiding", unhide: "review_unhiding" };
+    const approvalStates = { pending: "queued", running: "approving", done: "approved", retry: "failed" };
+    const concurrentApprovals = 3;
     const uploadStatus = {
       queued: "upload_queued", preparing: "upload_preparing", uploading: "upload_transferring",
-      verifying: "upload_verifying", paused: "upload_paused", uploaded: "upload_uploaded", failed: "upload_failed_item",
+      verifying: "upload_verifying", uploaded: "upload_uploaded", failed: "upload_failed_item",
     };
     const thumbnailStatus = { queued: "thumbnail_queued", building: "thumbnail_building", failed: "thumbnail_failed_item" };
+    const storageProgress = { move: "storage_moving", "remove-copy": "storage_removing", delete: "activity_deleting" };
+    const storageRetryStates = new Set(["failed", "cleanup-pending", "deletion-pending"]);
     const reviewJobs = new Map();
     const previewImages = new Map();
+    const uploadRows = new Map();
+    const preferences = window.RSVP_ADMIN_PREFERENCES;
+    const columnOptions = preferences.photoColumns;
+    const screenOptions = [["phone", "Phone"], ["tablet", "Tablet"], ["desktop", "Desktop"]];
+    const desktopScreen = matchMedia("(min-width: 1024px)");
+    const tabletScreen = matchMedia("(min-width: 512px)");
+    const screenSize = () => desktopScreen.matches ? "desktop" : tabletScreen.matches ? "tablet" : "phone";
+    const photoViews = new Map();
+    let automaticScreen = screenSize(), activeScreen = automaticScreen;
+    let renderedColumnView, renderedColumnLanguage, columnMenu, visibleColumnSignature = "";
+    let visibleColumns = [];
+    let storageJobs = [], approvalBatches = [];
     let reviewWorker = null, reviewActor = null;
     let previewActor, draggedPhotoId;
     let layout = "grid", grouping = "none", sort = "date", selecting = false;
@@ -60,11 +79,30 @@
     });
     selectMode.className = "invite-selection-toggle";
     selectMode.dataset.photoSelectionToggle = "";
+    const repair = action(tr("repair_action"), async () => {
+      if (locked() || !canStartRepair()) return;
+      const actor = getActor();
+      confirming = true;
+      let confirmed;
+      try {
+        confirmed = await window.RSVP_INLINE.confirm(tr("repair_description"), {
+          action: tr("repair_action"), trigger: repair,
+        });
+      } finally {
+        confirming = false;
+      }
+      if (confirmed && actor === getActor() && !locked() && canStartRepair()) void repairPhotos();
+    });
+    repair.className = "invite-selection-toggle";
+    repair.dataset.photoRepair = "";
+    repair.setAttribute("aria-haspopup", "dialog");
     const selectionBar = R.dom("div", { class: "photo-sharing-bulk-bar" });
-    const selectionInfo = R.dom("div", { class: "photo-sharing-bulk-selection" });
+    const selectionControls = R.dom("div", { class: "photo-sharing-bulk-selection" });
+    const selectAllText = T("Select all");
     const selectAll = R.dom("input", { type: "checkbox" });
-    const selectAllLabel = R.dom("label", { class: "checkbox-label photo-review-select-all" });
-    selectAllLabel.append(selectAll, R.dom("span", {}, T("Select all")));
+    selectAll.setAttribute("aria-label", selectAllText);
+    const selectAllLabel = R.dom("label", { class: "photo-review-select-all", title: selectAllText });
+    selectAllLabel.append(selectAll);
     selectAll.addEventListener("change", () => changeSelection(visiblePhotos, selectAll.checked));
     const count = R.dom("output", { class: "bulk-invite-count" });
     count.setAttribute("aria-live", "polite");
@@ -77,7 +115,7 @@
     clearSelection.classList.add("photo-storage-clear");
     clearSelection.setAttribute("aria-label", tr("clear_selection"));
     clearSelection.title = tr("clear_selection");
-    selectionInfo.append(selectAllLabel, count, clearSelection);
+    selectionControls.append(clearSelection, selectAllLabel);
     const selectionActions = R.dom("div", { class: "photo-sharing-review-tools" });
     const selectionStatusActions = Object.keys(requiredStatuses).map(name => ({
       name,
@@ -93,8 +131,8 @@
     moveSelected.setAttribute("aria-haspopup", "dialog");
     deleteSelected.setAttribute("aria-haspopup", "dialog");
     storageActions.append(moveSelected, deleteSelected);
-    selectionActions.append(quickActions, storageActions);
-    selectionBar.append(selectionInfo, selectionActions);
+    selectionActions.append(quickActions, storageActions, selectionControls);
+    selectionBar.append(count, selectionActions);
     const header = R.dom("div", { class: "panel-heading invite-box-heading photo-review-browser-heading" });
     const headingHost = R.dom("div", { class: "invite-heading-title" });
     headingHost.append(R.dom("h2", {}, T("Photos")));
@@ -106,6 +144,7 @@
       grid: iconAction("grid", T("Grid view"), null).firstElementChild,
     };
     layoutToggle.addEventListener("click", () => { layout = layout === "grid" ? "list" : "grid"; render(); });
+    const columnMenuHost = R.dom("div", { class: "photo-review-column-host" });
 
     const groupMenu = window.RSVP_PHOTO_ALBUM.createGroupMenu({
       R, T, name: "photoReviewGrouping", className: "photo-review-group-menu",
@@ -120,7 +159,7 @@
     for (const menu of [groupMenu, sortMenu]) menu.node.setAttribute("name", "photoReviewMenu");
     const viewTools = R.dom("div", { class: "photo-review-view-tools" });
     viewTools.append(uploadButton, layoutToggle);
-    options.append(groupMenu.node, sortMenu.node, selectMode, viewTools);
+    options.append(groupMenu.node, sortMenu.node, columnMenuHost, selectMode, repair, viewTools);
     const searchHost = R.dom("div", { class: "invite-heading-search photo-review-search" });
     const searchLabel = R.dom("label", { class: "search-label" });
     const search = R.dom("input", { type: "search", id: "adminPhotoSearch", placeholder: tr("search_photos") });
@@ -131,12 +170,92 @@
     header.append(headingHost, toolbar, selectionBar);
     const results = R.dom("div", { class: "photo-review-results" });
     results.id = "photoReviewResults";
+    const uploadSection = R.dom("section");
+    uploadSection.dataset.photoGroup = "uploads";
+    const uploadHeading = R.dom("h3");
+    const uploadHeader = R.dom("div", { class: "photo-review-heading" });
+    uploadHeader.append(uploadHeading);
+    const uploadList = R.dom("ul");
+    uploadSection.append(uploadHeader, uploadList);
+    const emptyMessage = R.dom("p", { class: "muted" });
+    results.append(emptyMessage);
     selectMode.setAttribute("aria-controls", results.id);
     layoutToggle.setAttribute("aria-controls", results.id);
     photosHost.append(header);
     if (notice) photosHost.append(notice);
+    if (repairNotice) photosHost.append(repairNotice);
+    if (activityHost) photosHost.append(activityHost);
     photosHost.append(results);
     window.RSVP_ADMIN_SEARCH.enhance({ R, T, iconAction, ids: [search.id] });
+    desktopScreen.addEventListener("change", refreshScreen);
+    tabletScreen.addEventListener("change", refreshScreen);
+    document.addEventListener("rsvp:photo-appearance", render);
+
+    function refreshScreen() {
+      if (layout === "list" && screenSize() !== automaticScreen) render();
+    }
+
+    function updateLastColumn(view) {
+      for (const button of columnMenu.querySelectorAll("button[data-value]")) {
+        const required = view.selected.size === 1 && view.selected.has(button.dataset.value);
+        button.disabled = required;
+      }
+    }
+
+    function syncColumnMenu() {
+      const screen = screenSize();
+      if (screen !== automaticScreen) {
+        automaticScreen = screen;
+        activeScreen = screen;
+      }
+      const defaults = preferences.getPhotoProfile(activeScreen);
+      const signature = defaults.join(",");
+      let view = photoViews.get(activeScreen);
+      if (view?.signature !== signature) {
+        view = { signature, selected: new Set(defaults) };
+        photoViews.set(activeScreen, view);
+      }
+      visibleColumns = layout === "list" ? columnOptions.filter(([key]) => view.selected.has(key)) : [];
+      columnMenuHost.hidden = layout !== "list";
+      if (columnMenuHost.hidden) {
+        if (columnMenu) columnMenu.open = false;
+        return;
+      }
+      const language = window.RSVP_I18N.language;
+      if (renderedColumnView === view && renderedColumnLanguage === language) return;
+      const wasOpen = columnMenu?.open;
+      const previousFocus = columnMenu?.contains(document.activeElement) ? document.activeElement : null;
+      const presets = R.dom("fieldset", { class: "invite-layout-choices photo-review-screen-choices" });
+      presets.append(R.dom("legend", { class: "sr-only" }, T("View")));
+      for (const [key, label] of screenOptions) {
+        const choice = R.dom("label", { class: "invite-layout-choice" });
+        const input = R.dom("input", { type: "radio", name: "photoReviewProfile", value: key });
+        input.checked = key === activeScreen;
+        input.addEventListener("change", () => {
+          if (!input.checked) return;
+          activeScreen = key;
+          render();
+        });
+        choice.append(input, R.dom("span", {}, T(label)));
+        presets.append(choice);
+      }
+      columnMenu = window.RSVP_INLINE.multiChoice({
+        R, T, label: "View", options: columnOptions, selected: view.selected, beforeOptions: presets,
+        onChange: () => { updateLastColumn(view); render(); }, group: "photoReviewMenu",
+        className: "photo-review-column-menu invite-toolbar-choice",
+      });
+      columnMenu.open = Boolean(wasOpen);
+      columnMenuHost.replaceChildren(columnMenu);
+      renderedColumnView = view;
+      renderedColumnLanguage = language;
+      updateLastColumn(view);
+      if (previousFocus) {
+        const choice = previousFocus.dataset.value &&
+          columnMenu.querySelector(`button[data-value="${CSS.escape(previousFocus.dataset.value)}"]:enabled`);
+        const replacement = choice || columnMenu.querySelector(previousFocus.matches("input") ? "input:checked" : "summary");
+        replacement?.focus({ preventScroll: true });
+      }
+    }
 
     function chosenPhotos() {
       return visiblePhotos.filter(photo => selected.has(photo.id));
@@ -147,20 +266,19 @@
       if (kind === "delete") return true;
       if (photo.deletePending || !provider) return false;
       const settings = photoSharing.getSettings();
+      if (kind === "move" && !settings.storagePlan.providers.includes(provider) && moveCleanupDestination(photo) !== provider) return false;
       if (provider === "disk" && !settings.directDisk) return false;
       if (provider === "drive" && !settings.hasDrive) return false;
+      const cleanup = cleanupProviders(photo);
+      if (cleanup.length) return kind === "remove" ? cleanup.length === 1 && cleanup.includes(provider) :
+        moveCleanupDestination(photo) === provider;
       if (photo.storageProviders) {
-        const cleanup = cleanupProviders(photo);
-        if (cleanup.length) return kind === "remove" ? cleanup.length === 1 && cleanup.includes(provider) :
-          photo.storageCleanupDestination === provider;
         const copies = photo.storageProviders;
         if (kind === "remove") return copies.includes(provider) && copies.length > 1;
         if (provider === "drive" && !copies.includes("drive") && !settings.driveFolder) return false;
         return copies.length > 0 && (copies.length > 1 || !copies.includes(provider));
       }
       const location = storageLocation(photo);
-      if (photo.movePendingCleanup) return provider === (kind === "move" ? "drive" : "supabase");
-      if (photo.driveCleanupPending) return provider === (kind === "move" ? "supabase" : "drive");
       if (provider === "disk") return kind === "move" && Boolean(location);
       if (!settings.hasDrive) return false;
       if (kind === "remove") return location === "supabase-and-drive";
@@ -261,15 +379,18 @@
       function renderProviders() {
         picker.hidden = kind === "delete";
         if (picker.hidden) return;
+        const settings = photoSharing.getSettings();
         choices.replaceChildren(...Object.entries(providers).map(([id, label]) => {
           const count = eligible(id).length;
           let hint;
-          if (id === "disk" && !photoSharing.getSettings().directDisk) hint = tr("plan_disk_unavailable");
+          if (kind === "move" && !settings.storagePlan.providers.includes(id) &&
+              !photos.some(photo => moveCleanupDestination(photo) === id)) hint = tr("storage_move_disabled");
+          else if (id === "disk" && !settings.directDisk) hint = tr("plan_disk_unavailable");
           else if (count) {
             hint = tr("storage_eligible", { count });
             if (kind === "remove") hint += " · " + tr("storage_remove_" + id + "_hint");
           }
-          else if (id === "drive" && !photoSharing.getSettings().hasDrive) hint = tr("storage_drive_unavailable");
+          else if (id === "drive" && !settings.hasDrive) hint = tr("storage_drive_unavailable");
           else hint = tr(kind === "remove" ? "storage_remove_unavailable" : "storage_move_unavailable");
           return storageChoice(storageKey + "-provider", id, T(label), hint, {
             checked: provider === id, disabled: !count,
@@ -319,6 +440,7 @@
     async function openStorage(mode, photos, trigger, popup) {
       photos = photos.filter(photo => !photoBusy(photo));
       if (disposed || !editable() || locked() || !photos.length) return;
+      const actor = getActor();
       confirming = true;
       let decision;
       try {
@@ -328,26 +450,30 @@
       } finally {
         confirming = false;
       }
-      if (!decision || disposed || !editable() || !canStartReview()) {
+      if (!decision || disposed || !editable() || !canStartReview() || actor !== getActor()) {
         if (popup?.dialog.open) popup.refresh({ focusAction: "delete" });
         return;
       }
       const { kind, provider } = decision;
-      const candidates = decision.candidates.filter(photo => !photoBusy(photo));
+      const candidates = decision.candidates.filter(photo => canChangeStorage(photo, kind, provider));
       if (!candidates.length) return;
-      const label = provider ? T(providers[provider]) : "";
-      const progressKey = { move: "storage_moving", remove: "storage_removing", delete: "activity_deleting" }[kind];
-      const successKey = { move: "storage_moved", remove: "storage_removed", delete: "bulk_deleted" }[kind];
-      await runBatch(candidates, trigger, popup, {
-        progress: (current, total) => tr(progressKey, { current, total, provider: label }),
-        success: count => tr(successKey, { count, provider: label }),
-        pending: kind === "delete" ? "storage_delete_pending" : "storage_cleanup_pending",
-        execute(ids, options) {
-          if (kind === "move") return photoSharing.movePhotos(ids, provider, options);
-          if (kind === "remove") return photoSharing.removePhotoCopies(ids, provider, options);
-          return photoSharing.deletePhotos(ids, options);
-        },
-      });
+      const job = {
+        id: R.randomId(), actor, type: kind === "remove" ? "remove-copy" : kind, provider,
+        items: candidates.map((photo, index) => {
+          const pending = kind === "delete" ? photo.deletePending : cleanupProviders(photo).length;
+          return {
+            id: photo.id, label: tr("guest_session_photo", { number: index + 1 }), detail: household(photo),
+            state: pending ? kind === "delete" ? "deletion-pending" : "cleanup-pending" : "queued",
+          };
+        }),
+      };
+      // A newer confirmed action supersedes an older retry for the same photo.
+      const confirmed = new Set(job.items.map(item => item.id));
+      for (const older of storageJobs) older.items = older.items.filter(item =>
+        !confirmed.has(item.id) || !storageRetryStates.has(item.state));
+      storageJobs.unshift(job);
+      pruneStorageJobs();
+      await runBatch(job, job.items, trigger, popup);
     }
 
     function reviewEligible(photo, actionName) {
@@ -373,6 +499,44 @@
       announceReviewQueue({ pending: reviewJobs.size - failed, failed });
     }
 
+    function approvalBatchComplete(batch) {
+      return batch.items.every(item => item.state === "done");
+    }
+
+    function pruneApprovalBatches() {
+      // Keep active batches, retryable approvals and the most recent completed batch.
+      let keptCompleted = false;
+      approvalBatches = approvalBatches.filter(batch => {
+        if (!batch.items.length) return false;
+        if (!approvalBatchComplete(batch)) return true;
+        if (keptCompleted) return false;
+        keptCompleted = true;
+        return true;
+      });
+    }
+
+    function removeApprovalItem(item) {
+      if (item?.batch) item.batch.items = item.batch.items.filter(candidate => candidate !== item);
+    }
+
+    function retryApproval(item) {
+      if (getActor() !== reviewActor || reviewJobs.get(item.id) !== item || item.state !== "retry") return;
+      const photo = photoSharing.getUploads().find(candidate => candidate.id === item.id);
+      if (photo) queueReviews("approve", [photo]);
+    }
+
+    function getApprovalActivity() {
+      if (!reviewActor || getActor() !== reviewActor) return [];
+      return approvalBatches.map(batch => ({
+        id: batch.id, type: "approve",
+        running: batch.items.some(item => item.state === "pending" || item.state === "running"),
+        items: batch.items.map(item => ({
+          id: item.id, label: item.label, detail: item.detail, state: approvalStates[item.state],
+          ...(item.state === "retry" && !locked() && { retry: () => retryApproval(item) }),
+        })),
+      }));
+    }
+
     function renderReviewQueue() {
       if (photosHost.getClientRects().length) render();
       reportReviewQueue();
@@ -380,8 +544,9 @@
 
     function resetReviewQueue() {
       reviewWorker = reviewActor = null;
-      if (!reviewJobs.size) return;
+      if (!reviewJobs.size && !approvalBatches.length) return;
       reviewJobs.clear();
+      approvalBatches = [];
       reportReviewQueue();
     }
 
@@ -394,86 +559,197 @@
       }
       const candidates = photos.filter(photo => reviewEligible(photo, actionName) && !photoBusy(photo));
       if (!candidates.length) return;
-      for (const { id } of candidates) {
-        reviewJobs.set(id, { actionName, state: "pending" });
+      const batch = actionName === "approve" ? { id: R.randomId(), items: [] } : null;
+      for (const photo of candidates) {
+        const { id } = photo;
+        const previous = reviewJobs.get(id);
+        if (previous?.actionName === actionName) {
+          previous.state = "pending";
+        } else {
+          removeApprovalItem(previous);
+          const job = { actionName, state: "pending" };
+          if (batch) {
+            const label = tr("guest_session_photo", { number: batch.items.length + 1 });
+            Object.assign(job, { id, batch, label, detail: household(photo) });
+            batch.items.push(job);
+          }
+          reviewJobs.set(id, job);
+        }
         selected.delete(id);
       }
+      if (batch?.items.length) approvalBatches.unshift(batch);
+      pruneApprovalBatches();
       renderReviewQueue();
-      void drainReviews();
+      drainReviews();
     }
 
-    async function drainReviews() {
-      if (reviewWorker) return;
-      const worker = { actor: reviewActor };
-      reviewWorker = worker;
-      const shouldContinue = () => reviewWorker === worker && !disposed && editable() && getActor() === worker.actor;
-      try {
-        while (shouldContinue()) {
-          const entry = [...reviewJobs].find(([, job]) => job.state === "pending");
-          if (!entry) break;
-          const [id, job] = entry;
-          job.state = "running";
-          let result;
-          try {
-            result = await photoSharing.reviewPhoto(job.actionName, id, { shouldContinue });
-          } catch (_) {
-            // Offer a retry when the result cannot be confirmed.
-          }
-          if (!shouldContinue()) break;
-          if (result?.ok) reviewJobs.delete(id);
-          else job.state = "retry";
-          renderReviewQueue();
-        }
-      } finally {
-        if (shouldContinue()) reviewWorker = null;
-        else if (reviewWorker === worker) resetReviewQueue();
-      }
+    function reviewActive(worker) {
+      return reviewWorker === worker && !disposed && editable() && getActor() === worker.actor;
     }
 
-    async function runBatch(candidates, trigger, popup, { progress, success, pending, execute }) {
-      busy = true;
-      const onProgress = (current, total) => {
-        const message = progress(current, total);
-        announceActivity(message, false, true);
-        popup?.announce(message);
-      };
-      onProgress(1, candidates.length);
-      render();
-      let completed = 0;
-      let cleanup = 0;
-      try {
-        const results = await execute(candidates.map(photo => photo.id), {
-          onProgress, shouldContinue: () => !disposed && editable(),
-        });
-        for (const result of results) {
-          if (result.pendingCleanup) cleanup++;
-          else if (result.ok) {
-            completed++;
-            selected.delete(result.id);
-          }
-        }
-      } catch (_) {
-        // The activity notice reports the incomplete batch.
-      }
-      if (disposed) return;
-      busy = false;
-      const failed = candidates.length - completed - cleanup;
-      const messages = [];
-      if (completed) messages.push(success(completed));
-      if (cleanup) messages.push(tr(pending, { count: cleanup }));
-      if (failed) messages.push(tr("bulk_failed", { count: failed }));
-      const message = messages.join(" ");
-      announceActivity(message, Boolean(failed || cleanup));
-      popup?.announce(message, Boolean(failed || cleanup));
-      render();
-      if (popup) {
-        if (popup.dialog.open) popup.refresh({ focusAction: trigger.dataset.photoReviewAction });
+    function drainReviews() {
+      const worker = reviewWorker ||= { actor: reviewActor, running: 0, approving: false };
+      if (!reviewActive(worker)) {
+        resetReviewQueue();
         return;
       }
+      let approvalStarted = false;
+      for (const [id, job] of reviewJobs) {
+        if (job.state !== "pending") continue;
+        const approval = job.actionName === "approve";
+        // Visibility changes retain their order and run after in-flight approvals.
+        if (worker.running >= concurrentApprovals || (worker.running && (!approval || !worker.approving))) break;
+        job.state = "running";
+        worker.running++;
+        worker.approving = approval;
+        approvalStarted ||= approval;
+        void finishReview(worker, id, job);
+      }
+      if (!worker.running) reviewWorker = null;
+      if (approvalStarted) reportReviewQueue();
+    }
+
+    async function finishReview(worker, id, job) {
+      const shouldContinue = () => reviewActive(worker);
+      let result;
+      try {
+        result = await photoSharing.reviewPhoto(job.actionName, id, { shouldContinue });
+      } catch (_) {
+        // Offer a retry when the result cannot be confirmed.
+      }
+      if (!shouldContinue()) {
+        if (reviewWorker === worker) resetReviewQueue();
+        return;
+      }
+      worker.running--;
+      job.state = result?.ok ? "done" : "retry";
+      if (result?.ok) reviewJobs.delete(id);
+      if (job.batch) pruneApprovalBatches();
+      try {
+        renderReviewQueue();
+      } finally {
+        if (reviewWorker === worker) drainReviews();
+      }
+    }
+
+    function completeStorageState(job) {
+      return job.type === "move" ? "moved" : "deleted";
+    }
+
+    function storageJobComplete(job) {
+      // A batch can have all receipts while its final refresh is still running.
+      return !job.running && job.items.every(item => item.state === completeStorageState(job));
+    }
+
+    function pruneStorageJobs() {
+      // Keep retryable jobs and the most recent completed job for each operation.
+      const completed = new Set();
+      storageJobs = storageJobs.filter(job => {
+        if (!job.items.length) return false;
+        if (!storageJobComplete(job)) return true;
+        if (completed.has(job.type)) return false;
+        completed.add(job.type);
+        return true;
+      });
+    }
+
+    function getStorageActivity() {
+      const actor = getActor();
+      let pending = 0, failed = 0;
+      const jobs = storageJobs.filter(job => job.actor === actor).map(job => ({
+        id: job.id, type: job.type, provider: job.provider, running: Boolean(job.running),
+        items: job.items.map(item => {
+          const retryable = storageRetryStates.has(item.state);
+          if (retryable) failed++;
+          else if (item.state !== completeStorageState(job)) pending++;
+          return { ...item, ...(retryable && !locked() && canRetryStorage(job, item) && { retry: () => retryStorageItem(job, item) }) };
+        }),
+      }));
+      return { pending, failed, jobs };
+    }
+
+    function canRetryStorage(job, item) {
+      if (job.type !== "move" || photoSharing.getSettings().storagePlan.providers.includes(job.provider)) return true;
+      const photo = photoSharing.getUploads().find(candidate => candidate.id === item.id);
+      return moveCleanupDestination(photo) === job.provider;
+    }
+
+    function retryStorageItem(job, item) {
+      if (disposed || !editable() || locked() || job.actor !== getActor() ||
+          !storageJobs.includes(job) || !job.items.includes(item) || !storageRetryStates.has(item.state) || !canRetryStorage(job, item)) return;
+      const photo = photoSharing.getUploads().find(candidate => candidate.id === item.id);
+      if (photo && photoBusy(photo)) return;
+      void runBatch(job, [item]);
+    }
+
+    async function runBatch(job, items, trigger, popup) {
+      busy = true;
+      job.running = true;
+      const { type, provider } = job;
+      const label = provider ? T(providers[provider]) : "";
+      const cleanupState = type === "delete" ? "deletion-pending" : "cleanup-pending";
+      const completeState = completeStorageState(job);
+      const cleanupRetry = new Set(items.filter(item => item.state === cleanupState));
+      const shouldContinue = () => !disposed && editable() && canStartReview() &&
+        getActor() === job.actor && storageJobs.includes(job);
+      const onProgress = (current, total) => {
+        const item = items[current - 1];
+        item.state = type !== "delete" && cleanupRetry.has(item) ? "cleaning" : type === "move" ? "moving" : "deleting";
+        announceStorageQueue();
+        if (popup?.dialog.open) popup.announce(tr(storageProgress[type], { current, total, provider: label }));
+      };
+      for (const item of items) item.state = "queued";
+      announceStorageQueue(true);
+      render();
+      try {
+        const ids = items.map(item => item.id);
+        const options = { onProgress, shouldContinue, onResult(result, index) {
+          if (!shouldContinue()) return;
+          const item = items[index];
+          const pending = result.pendingCleanup || !result.ok && cleanupRetry.has(item);
+          item.state = pending ? cleanupState : result.ok ? completeState : "failed";
+          if (item.state === completeState) selected.delete(result.id);
+          announceStorageQueue();
+        } };
+        if (type === "move") await photoSharing.movePhotos(ids, provider, options);
+        else if (type === "remove-copy") await photoSharing.removePhotoCopies(ids, provider, options);
+        else await photoSharing.deletePhotos(ids, options);
+      } catch (_) {
+        // Keep the unfinished items in Activity so they can be retried.
+      }
+      busy = false;
+      job.running = false;
+      if (!shouldContinue()) {
+        if (!disposed) announceStorageQueue(false);
+        return;
+      }
+      for (const item of items) {
+        if (item.state !== completeState && item.state !== cleanupState) {
+          // The prior verified destination remains authoritative on a cleanup retry.
+          item.state = cleanupRetry.has(item) ? cleanupState : "failed";
+        }
+      }
+      pruneStorageJobs();
+      announceStorageQueue(false);
+      render();
+      if (popup) {
+        if (popup.dialog.open) {
+          const cleanup = items.filter(item => item.state === cleanupState).length;
+          const failed = items.filter(item => item.state === "failed").length;
+          const messages = [
+            cleanup && tr(type === "delete" ? "storage_delete_pending" : "storage_cleanup_pending", { count: cleanup }),
+            failed && tr("bulk_failed", { count: failed }),
+          ];
+          popup.announce(messages.filter(Boolean).join(" "), Boolean(failed || cleanup));
+          popup.refresh({ focusAction: trigger.dataset.photoReviewAction });
+        }
+        return;
+      }
+      if (!trigger) return;
       if (trigger.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
       else {
         const action = trigger.dataset.photoReviewAction;
-        const replacement = action ? results.querySelector(`[data-photo-id="${CSS.escape(candidates[0].id)}"] ` +
+        const replacement = action ? results.querySelector(`[data-photo-id="${CSS.escape(items[0].id)}"] ` +
           (action === "delete" ? ".photo-review-delete" : ".photo-review-visibility")) : null;
         (replacement || (!selectMode.hidden ? selectMode : layoutToggle)).focus({ preventScroll: true });
       }
@@ -501,6 +777,11 @@
       if (photo.movePendingCleanup) return ["supabase"];
       if (photo.driveCleanupPending) return ["drive"];
       return [];
+    }
+
+    function moveCleanupDestination(photo) {
+      return photo?.storageCleanupDestination || (photo?.movePendingCleanup ? "drive" :
+        photo?.driveCleanupPending ? "supabase" : null);
     }
 
     function storedProviders(photo) {
@@ -613,18 +894,26 @@
         previewImages.set(photo.id, previous);
       }
       previous.update(photo);
-      const { image } = previous;
       if (!photo.src) {
-        const thumbnail = R.dom("span", { class: "photo-review-preview" });
-        thumbnail.append(image);
-        return thumbnail;
+        previous.thumbnail ||= R.dom("span", { class: "photo-review-preview" });
+        if (previous.image.parentNode !== previous.thumbnail) previous.thumbnail.append(previous.image);
+        return previous.thumbnail;
       }
-      const open = action("", () => {
+      previous.open ||= photoPreviewButton(photo.id);
+      previous.open.title = T("Preview");
+      previous.open.setAttribute("aria-label", T("Preview") + " · " + photo.name);
+      if (previous.image.parentNode !== previous.open) previous.open.append(previous.image);
+      return previous.open;
+    }
+
+    function photoPreviewButton(id, open = R.dom("button", { type: "button", class: "photo-review-preview" })) {
+      open.addEventListener("click", () => {
         const opened = window.RSVP_PHOTO_ALBUM?.openPhoto({
-          R, T, photoId: photo.id, getPhotos: () => visiblePhotos, trigger: open, key: previewKey,
+          R, T, photoId: id, getPhotos: () => visiblePhotos, trigger: open, key: previewKey,
           allowDownload: true, preserveAdminImage: true,
           getReviewDetails: item => {
-            const fields = reviewFields.map(([label, value]) => [label, value(item)]);
+            const fields = columnOptions.filter(([key]) => reviewDetails.has(key))
+              .map(([key, label]) => [label, columnValues[key](item)]);
             if (item.comment) fields.push(["Comment", R.dom("span", { class: "photo-viewer-comment" }, item.comment)]);
             return fields;
           },
@@ -634,18 +923,14 @@
         viewer = opened;
         opened.dialog.addEventListener("close", () => {
           if (viewer === opened) viewer = null;
-          if (!disposed && (!open.isConnected || opened.photoId !== photo.id)) {
+          if (!disposed && (!open.isConnected || opened.photoId !== id)) {
             const replacement = results.querySelector(`[data-photo-id="${CSS.escape(opened.photoId)}"] button[data-photo-preview]`);
             (replacement || layoutToggle).focus({ preventScroll: true });
           }
         }, { once: true });
       });
-      open.className = "photo-review-preview";
       open.dataset.photoPreview = "";
-      open.title = T("Preview");
-      open.setAttribute("aria-label", T("Preview") + " · " + photo.name);
       open.setAttribute("aria-haspopup", "dialog");
-      open.append(image);
       return open;
     }
 
@@ -807,14 +1092,21 @@
       return buttons;
     }
 
-    function reviewActions(photo) {
+    function reviewActions(photo, showPreview) {
       const actions = R.dom("div", { class: "photo-review-row-actions" });
+      if (showPreview && photo.src) {
+        const label = T("Preview");
+        const open = iconAction("search", label, null, false, "photo-review-open-image");
+        open.setAttribute("aria-label", label + " · " + photo.name);
+        open.dataset.iconOnly = "";
+        actions.append(photoPreviewButton(photo.id, open));
+      }
       actions.append(...actionsFor(photo));
-      return actions;
+      return actions.childElementCount ? actions : "—";
     }
 
-    function photoActions(photo) {
-      if (!selecting) return reviewActions(photo);
+    function photoActions(photo, showPreview) {
+      if (!selecting) return reviewActions(photo, showPreview);
       const selection = R.dom("div", { class: "photo-review-row-actions" });
       selection.append(checkbox([photo], T("Select") + " · " + photo.name));
       return selection;
@@ -870,7 +1162,7 @@
       results.querySelector("[data-photo-drop]")?.removeAttribute("data-photo-drop");
     }
 
-    function photoOrderGrip(photo, neighbors, row) {
+    function photoOrderGrip(photo, neighbors) {
       const [up, down] = neighbors;
       const moves = [["ArrowUp", "Move up", up, false], ["ArrowDown", "Move down", down, true]]
         .filter(([, , target]) => target);
@@ -918,6 +1210,12 @@
         draggedPhotoId = undefined;
         dismissDropHint();
       });
+      return grip;
+    }
+
+    function createPhotoRow(tag, id) {
+      const row = R.dom(tag);
+      row.dataset.photoId = id;
       const after = event => {
         const bounds = row.getBoundingClientRect();
         if (layout === "list") return event.clientY >= bounds.top + bounds.height / 2;
@@ -925,7 +1223,7 @@
         return getComputedStyle(row).direction === "rtl" ? !right : right;
       };
       row.addEventListener("dragover", event => {
-        if (!draggedPhotoId || !canMovePhoto(draggedPhotoId, photo.id)) return;
+        if (!draggedPhotoId || !canMovePhoto(draggedPhotoId, id)) return;
         event.preventDefault();
         dismissDropHint();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
@@ -936,33 +1234,55 @@
       });
       row.addEventListener("drop", event => {
         const source = draggedPhotoId;
-        if (!source || !canMovePhoto(source, photo.id)) return;
+        if (!source || !canMovePhoto(source, id)) return;
         event.preventDefault();
         draggedPhotoId = undefined;
         dismissDropHint();
-        void movePhoto(source, photo.id, after(event));
+        void movePhoto(source, id, after(event));
       });
-      return grip;
+      return row;
     }
 
-    function gridPhotos(photos) {
-      const items = R.dom("ul", { class: "photo-review-grid" });
+    function reconcileChildren(container, children) {
+      const retained = new Set(children);
+      for (const child of Array.from(container.children)) {
+        if (!retained.has(child)) child.remove();
+      }
+      let position = container.firstElementChild;
+      for (const child of children) {
+        if (child === position) position = position.nextElementSibling;
+        else container.insertBefore(child, position);
+      }
+    }
+
+    function reconcilePhotoRows(container, photos, tag, update) {
+      const previous = new Map(Array.from(container.children, row => [row.dataset.photoId, row]));
+      const rows = photos.map(photo => {
+        const row = previous.get(photo.id) || createPhotoRow(tag, photo.id);
+        update(row, photo);
+        return row;
+      });
+      reconcileChildren(container, rows);
+    }
+
+    function gridPhotos(photos, items = R.dom("ul", { class: "photo-review-grid" })) {
       const neighbors = orderNeighbors(photos);
-      for (const photo of photos) {
-        const row = R.dom("li", { class: "photo-review-grid-item" });
-        row.dataset.photoId = photo.id;
+      reconcilePhotoRows(items, photos, "li", (row, photo) => {
+        row.className = "photo-review-grid-item";
         const footer = R.dom("div", { class: "photo-review-card-footer" });
         footer.append(badge(photo));
         if (!selecting && editable()) footer.append(reviewActions(photo));
-        if (neighbors.has(photo.id)) footer.append(photoOrderGrip(photo, neighbors.get(photo.id), row));
-        row.append(preview(photo), footer);
-        if (selecting) row.append(photoActions(photo));
-        items.append(row);
-      }
+        if (neighbors.has(photo.id)) footer.append(photoOrderGrip(photo, neighbors.get(photo.id)));
+        const children = [preview(photo), footer];
+        if (selecting) children.push(photoActions(photo));
+        reconcileChildren(row, children);
+      });
       return items;
     }
 
     function uploadLabel(upload) {
+      if (upload.failure) return upload.failure;
+      if (upload.phase === "processing") return T("interface.messages.invitation_custom_preparing_photo");
       return tr(uploadStatus[upload.phase], { current: upload.current, total: upload.total });
     }
 
@@ -978,47 +1298,82 @@
       return container;
     }
 
-    function displayUploads(uploads) {
-      const section = R.dom("section");
-      section.dataset.photoGroup = "uploads";
-      const heading = R.dom("div", { class: "photo-review-heading" });
-      heading.append(R.dom("h3", {}, tr("uploads_heading")));
-      const grid = layout === "grid";
-      const items = R.dom("ul", { class: grid ? "photo-review-grid" : "photo-review-upload-list" });
-      for (const upload of uploads) {
-        const row = R.dom("li", { class: grid ? "photo-review-grid-item" : "photo-review-upload-row" });
-        row.dataset.photoUpload = upload.id;
-        row.dataset.uploadPhase = upload.phase;
-        const preview = R.dom("div", { class: grid ? "" : "photo-review-list-preview" });
-        preview.append(uploadPreview(upload));
-        const details = R.dom("div", { class: "photo-review-upload-details" });
-        details.append(R.dom("span", { class: "sr-only" }, upload.name));
-        const label = uploadLabel(upload);
-        const status = R.dom("span", { class: "photo-review-status" }, label);
-        status.dataset.status = upload.phase === "failed" ? "work-failed" : "review-pending";
-        details.append(status);
-        if (upload.phase === "uploading") {
-          const progress = R.dom("progress", { class: "photo-review-upload-progress", max: 100 });
-          progress.setAttribute("aria-label", label + " · " + upload.name);
-          if (Number.isFinite(upload.progress)) progress.value = Math.min(100, Math.max(0, upload.progress));
-          details.append(progress);
-        }
-        if (upload.phase === "failed") {
-          const actions = R.dom("div", { class: "photo-review-upload-actions" });
-          for (const [key, handler] of [["retry_upload", retryUploadItem], ["dismiss_upload", dismissUploadItem]]) {
-            if (!handler) continue;
-            const control = action(tr(key), () => handler(upload.id));
-            control.dataset.photoReviewAction = key;
-            control.classList.add("photo-review-work-action");
-            actions.append(control);
-          }
-          if (actions.childElementCount) details.append(actions);
-        }
-        row.append(preview, details);
-        items.append(row);
+    function createUploadRow(upload) {
+      const row = R.dom("li");
+      row.dataset.photoUpload = upload.id;
+      const preview = R.dom("div");
+      const details = R.dom("div", { class: "photo-review-upload-details" });
+      const readout = R.dom("div", { class: "photo-review-upload-readout" });
+      const status = R.dom("span", { class: "photo-review-status" });
+      const percent = R.dom("span", { class: "photo-review-upload-percent" });
+      const bytes = R.dom("span", { class: "photo-review-upload-bytes" });
+      readout.append(status, percent, bytes);
+      const progress = R.dom("progress", { class: "photo-review-upload-progress", max: 100 });
+      const preparation = R.dom("small", { class: "muted" });
+      const actions = R.dom("div", { class: "photo-review-upload-actions" });
+      for (const [key, handler] of [["retry_upload", retryUploadItem], ["dismiss_upload", dismissUploadItem]]) {
+        if (!handler) continue;
+        const control = action(tr(key), () => handler(upload.id));
+        control.dataset.photoReviewAction = key;
+        control.classList.add("photo-review-work-action");
+        actions.append(control);
       }
-      section.append(heading, items);
-      return section;
+      details.append(R.dom("span", { class: "sr-only" }, upload.name), readout, progress, preparation, actions);
+      row.append(preview, details);
+      return { row, preview, status, percent, bytes, progress, preparation, actions };
+    }
+
+    function renderUploadRows(tokens) {
+      const uploads = editable() && getActor() ? getUploadItems() : [];
+      const matching = tokens.length ? uploads.filter(upload => {
+        const text = searchable(upload.name + " " + uploadLabel(upload));
+        return tokens.every(token => text.includes(token));
+      }) : uploads;
+      const present = new Set(matching.map(upload => upload.id));
+      for (const id of uploadRows.keys()) if (!present.has(id)) uploadRows.delete(id);
+      const grid = layout === "grid";
+      uploadHeading.textContent = tr("uploads_heading");
+      uploadList.className = grid ? "photo-review-grid" : "photo-review-upload-list";
+      const rows = matching.map(upload => {
+        const entry = uploadRows.get(upload.id) || createUploadRow(upload);
+        uploadRows.set(upload.id, entry);
+        const { row, preview, status, percent, bytes, progress, preparation, actions } = entry;
+        row.className = grid ? "photo-review-grid-item" : "photo-review-upload-row";
+        row.dataset.uploadPhase = upload.phase;
+        preview.className = grid ? "" : "photo-review-list-preview";
+        if (!preview.firstChild || entry.previewUrl !== upload.previewUrl) {
+          preview.replaceChildren(uploadPreview(upload));
+          entry.previewUrl = upload.previewUrl;
+        }
+        const failed = upload.phase === "failed";
+        const label = uploadLabel(upload);
+        if (status.textContent !== label) status.textContent = label;
+        status.dataset.status = failed ? "work-failed" : "review-pending";
+        const transfer = upload.transfer;
+        const formatted = transfer && photoSharing.formatUploadProgress?.(transfer, window.RSVP_I18N?.language);
+        percent.textContent = upload.phase === "uploading" ? formatted?.percent || "" : "";
+        percent.hidden = !percent.textContent;
+        bytes.textContent = formatted?.bytes || "";
+        bytes.hidden = !bytes.textContent;
+        progress.hidden = !["processing", "uploading"].includes(upload.phase) && !(upload.phase === "verifying" && transfer);
+        progress.setAttribute("aria-label", label + " · " + upload.name);
+        if (transfer) progress.value = transfer.percent;
+        else progress.removeAttribute("value");
+        preparation.hidden = !upload.preparation;
+        if (upload.preparation) preparation.textContent = tr("upload_preparation_" + upload.preparation);
+        actions.classList.toggle("hidden", !failed || !actions.childElementCount);
+        for (const control of actions.children) {
+          control.textContent = tr(control.dataset.photoReviewAction);
+          control.disabled = !!upload.recoveryDisabled;
+        }
+        return row;
+      });
+      reconcileChildren(uploadList, rows);
+      if (!rows.length) uploadSection.remove();
+      else if (uploadSection.parentNode !== results) results.prepend(uploadSection);
+      emptyMessage.hidden = visiblePhotos.length > 0 || rows.length > 0;
+      if (!emptyMessage.hidden) emptyMessage.textContent = photoSharing.isReady() ?
+        tr(tokens.length ? "no_matches" : "no_uploads") : T("Photo sharing is unavailable.");
     }
 
     function searchable(value) {
@@ -1030,47 +1385,86 @@
       return tokens.every(token => text.includes(token));
     }
 
-    const reviewFields = [
-      ["Household", photo => household(photo) || "—"],
-      ["Guest", photo => photo.guestName || "—"],
-      ["Date taken", photoDate],
-      ["Storage", storageIndicators],
-      ["Status", badge],
-    ];
+    const reviewDetails = new Set(["household", "guest", "dateTaken", "storage", "status"]);
+    const columnValues = {
+      thumb: preview,
+      household: photo => household(photo) || "—",
+      guest: photo => photo.guestName || "—",
+      dateTaken: photoDate,
+      resolution: photo => {
+        if (!(photo.width > 0 && photo.height > 0)) return "—";
+        const numbers = new Intl.NumberFormat(window.RSVP_I18N.language);
+        return numbers.format(photo.width) + " × " + numbers.format(photo.height);
+      },
+      size: photo => photo.size > 0 ? formatBytes(photo.size) : "—",
+      storage: storageIndicators,
+      status: badge,
+      action: photoActions,
+      select: photoActions,
+    };
 
-    function listPhotos(photos) {
+    function reconcileColumns(row, columns, tag, update) {
+      const previous = new Map(Array.from(row.cells, cell => [cell.dataset.photoColumn, cell]));
+      const cells = columns.map(([key, label]) => {
+        const cell = previous.get(key) || R.dom(tag);
+        cell.dataset.photoColumn = key;
+        update(cell, key, T(label));
+        return cell;
+      });
+      reconcileChildren(row, cells);
+    }
+
+    function listPhotos(photos, scroll = R.dom("div", { class: "photo-review-list-scroll" })) {
       const neighbors = orderNeighbors(photos);
-      const columns = [
-        ["Thumb", (photo, row) => {
-          const thumb = R.dom("div", { class: "photo-review-list-preview" });
-          if (neighbors.has(photo.id)) thumb.append(photoOrderGrip(photo, neighbors.get(photo.id), row));
-          thumb.append(preview(photo));
-          return thumb;
-        }],
-        ...reviewFields,
-      ];
-      if (selecting || editable()) columns.push([selecting ? "Select" : "Action", photoActions]);
-      const table = R.dom("table", { class: "photo-review-list" });
-      table.classList.toggle("photo-review-list-editable", columns.length === 7);
-      const header = table.createTHead().insertRow();
-      for (const [label] of columns) {
-        const cell = R.dom("th", {}, T(label));
+      const columns = selecting ? visibleColumns.map(([key, label]) => [key, key === "action" ? "Select" : label]) : visibleColumns;
+      if (selecting && !columns.some(([key]) => key === "action")) columns.push(["select", "Select"]);
+      const hasThumb = columns.some(([key]) => key === "thumb");
+      const gripColumn = hasThumb ? "thumb" : columns[0][0];
+      const table = scroll.firstElementChild || R.dom("table", { class: "photo-review-list" });
+      if (!table.parentNode) scroll.append(table);
+      const header = table.tHead?.rows[0] || table.createTHead().insertRow();
+      reconcileColumns(header, columns, "th", (cell, _key, label) => {
         cell.scope = "col";
-        header.append(cell);
-      }
-      const tbody = table.createTBody();
-      for (const photo of photos) {
-        const row = tbody.insertRow();
-        row.dataset.photoId = photo.id;
-        for (const [label, value] of columns) {
-          const cell = row.insertCell();
-          cell.dataset.label = T(label);
-          cell.append(value(photo, row));
-        }
-      }
-      const scroll = R.dom("div", { class: "photo-review-list-scroll" });
-      scroll.append(table);
+        if (cell.textContent !== label) cell.textContent = label;
+      });
+      const tbody = table.tBodies[0] || table.createTBody();
+      reconcilePhotoRows(tbody, photos, "tr", (row, photo) => {
+        reconcileColumns(row, columns, "td", (cell, key, label) => {
+          cell.dataset.label = label;
+          const value = columnValues[key](photo, !hasThumb);
+          const grip = key === gripColumn && neighbors.has(photo.id)
+            ? photoOrderGrip(photo, neighbors.get(photo.id)) : null;
+          if (key === "thumb") {
+            const thumb = cell.firstElementChild || R.dom("div", { class: "photo-review-list-preview" });
+            reconcileChildren(thumb, grip ? [grip, value] : [value]);
+            if (!thumb.parentNode) cell.append(thumb);
+          } else if (grip) {
+            const content = R.dom("div", { class: "photo-review-list-reorder" });
+            content.append(grip, value);
+            cell.replaceChildren(content);
+          } else {
+            cell.replaceChildren(value);
+          }
+        });
+      });
       return scroll;
+    }
+
+    function searchTokens() {
+      return searchable(search.value).trim().split(/\s+/).filter(Boolean);
+    }
+
+    function activeResult() {
+      const focus = document.activeElement;
+      const row = results.contains(focus) && focus.closest("[data-photo-id], [data-photo-upload]");
+      return { focus, row };
+    }
+
+    function renderUploads() {
+      if (disposed) return;
+      const focus = activeResult();
+      renderUploadRows(searchTokens());
+      restoreResultFocus(focus);
     }
 
     function render() {
@@ -1085,33 +1479,40 @@
         window.RSVP_POPUPS.get(orderKey)?.close();
       }
       const ready = photoSharing.isReady();
+      repair.hidden = !ready || !editable() || !getActor();
+      repair.disabled = !canStartRepair();
       const uploads = ready ? photoSharing.getUploads() : [];
-      const tokens = searchable(search.value).trim().split(/\s+/).filter(Boolean);
+      const tokens = searchTokens();
       const photos = tokens.length ? uploads.filter(photo => matches(photo, tokens)) : uploads;
       const actor = getActor();
       if (actor !== previewActor) {
         previewActor = actor;
+        photoViews.clear();
+        activeScreen = automaticScreen = screenSize();
         draggedPhotoId = undefined;
         previewImages.clear();
+        uploadRows.clear();
         window.RSVP_POPUPS.get(orderKey)?.close();
         viewer?.dialog.close();
       }
-      const uploadItems = editable() && getActor() ? getUploadItems() : [];
-      const matchingUploads = tokens.length ? uploadItems.filter(upload => {
-        const text = searchable(upload.name + " " + uploadLabel(upload));
-        return tokens.every(token => text.includes(token));
-      }) : uploadItems;
       const present = new Set(photos.map(photo => photo.id));
       for (const id of previewImages.keys()) if (!present.has(id)) previewImages.delete(id);
       if (ready) {
         for (const id of selected) if (!present.has(id)) selected.delete(id);
         let changed = false;
         for (const [id, job] of reviewJobs) {
-          if (job.state !== "retry" || reviewEligible(uploads.find(photo => photo.id === id), job.actionName)) continue;
+          if (job.state !== "retry") continue;
+          const photo = uploads.find(item => item.id === id);
+          if (reviewEligible(photo, job.actionName)) continue;
           reviewJobs.delete(id);
+          if (job.batch && photo?.status === "approved" && !photo.deletePending) job.state = "done";
+          else removeApprovalItem(job);
           changed = true;
         }
-        if (changed) reportReviewQueue();
+        if (changed) {
+          pruneApprovalBatches();
+          reportReviewQueue();
+        }
       }
       const groups = sections(photos);
       visiblePhotos = groups.flatMap(group => group.photos);
@@ -1125,12 +1526,17 @@
       sortMenu.render(sort);
       groupMenu.node.dataset.active = String(grouping !== "none");
       sortMenu.node.dataset.active = String(sort !== "date");
+      syncColumnMenu();
       checks = [];
-      const content = [];
-      if (matchingUploads.length) content.push(displayUploads(matchingUploads));
+      const focus = activeResult();
+      const previousSections = new Map(Array.from(results.children, section => [section.dataset.photoGroup, section]));
+      const content = uploadSection.parentNode === results ? [uploadSection] : [];
       for (const group of groups.filter(item => item.photos.length)) {
-        const section = R.dom("section");
+        const previous = previousSections.get(group.id);
+        const section = previous?.dataset.photoLayout === layout ? previous : R.dom("section");
         section.dataset.photoGroup = group.id;
+        section.dataset.photoLayout = layout;
+        const children = [];
         if (group.label) {
           const groupHeader = R.dom("div", { class: "photo-review-heading" });
           groupHeader.append(R.dom("h3", {}, group.label));
@@ -1139,26 +1545,28 @@
             label.append(checkbox(group.photos, tr("select_group", { group: group.label })));
             groupHeader.append(label);
           }
-          section.append(groupHeader);
+          children.push(groupHeader);
         }
-        section.append(layout === "grid" ? gridPhotos(group.photos) : listPhotos(group.photos));
+        children.push(layout === "grid" ? gridPhotos(group.photos, section.lastElementChild || undefined) :
+          listPhotos(group.photos, section.lastElementChild || undefined));
+        // Reconcile in place so renewing progress or inserting a new photo keeps loaded media attached.
+        reconcileChildren(section, children);
         content.push(section);
       }
-      if (!content.length) content.push(R.dom("p", { class: "muted" },
-        ready ? tr(tokens.length ? "no_matches" : "no_uploads") : T("Photo sharing is unavailable.")));
-      replaceResults(content);
+      content.push(emptyMessage);
+      reconcileChildren(results, content);
+      renderUploadRows(tokens);
+      restoreResultFocus(focus);
       renderSelection();
       if (viewer?.dialog.open) viewer.refresh({ advanceOnRemoval: true });
+      const columns = visibleColumns.map(([key]) => key).join(",");
+      if (visibleColumnSignature !== columns) {
+        visibleColumnSignature = columns;
+        onColumnsChange();
+      }
     }
 
-    function replaceResults(content) {
-      const focus = document.activeElement;
-      const previousRow = results.contains(focus) && focus.closest("[data-photo-id], [data-photo-upload]");
-      const expandedScroll = new Map([...results.querySelectorAll(".photo-review-list-scroll")]
-        .map(scroller => [scroller.parentElement.dataset.photoGroup, scroller.scrollLeft]));
-      results.replaceChildren(...content);
-      for (const scroller of results.querySelectorAll(".photo-review-list-scroll"))
-        scroller.scrollLeft = expandedScroll.get(scroller.parentElement.dataset.photoGroup) || 0;
+    function restoreResultFocus({ focus, row: previousRow }) {
       if (!previousRow || document.activeElement !== document.body) return;
       const { photoId, photoUpload } = previousRow.dataset;
       const attribute = photoId == null ? "data-photo-upload" : "data-photo-id";
@@ -1175,9 +1583,14 @@
 
     function clear() {
       disposed = true;
+      desktopScreen.removeEventListener("change", refreshScreen);
+      tabletScreen.removeEventListener("change", refreshScreen);
+      document.removeEventListener("rsvp:photo-appearance", render);
       resetReviewQueue();
+      storageJobs = [];
       selected.clear();
       previewImages.clear();
+      uploadRows.clear();
       checks = visiblePhotos = [];
       window.RSVP_POPUPS?.get(storageKey)?.close();
       window.RSVP_POPUPS?.get(metadataKey)?.close();
@@ -1189,7 +1602,16 @@
       photosHost.replaceChildren();
     }
 
-    return { render, clear, hasQueuedReview };
+    return {
+      render, renderUploads, clear, hasQueuedReview, getStorageActivity, getApprovalActivity,
+      clearCompletedActivity() {
+        storageJobs = storageJobs.filter(job => !storageJobComplete(job));
+        approvalBatches = approvalBatches.filter(batch => !approvalBatchComplete(batch));
+      },
+      discardStorageActivity() { storageJobs = []; },
+      useListView() { layout = "list"; },
+      showsResolution() { return visibleColumns.some(([key]) => key === "resolution"); },
+    };
   }
 
   window.RSVP_ADMIN_PHOTO_REVIEW = Object.freeze({ create });

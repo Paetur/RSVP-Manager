@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.15.0
+
+- **Guest photos** start uploading when guests confirm their file selection. Households can choose the photographer first. **Uploads this session** shows progress, retries and receipts. Guests can correct the credit or remove pending photos during the session. Once uploads close or the limit is reached, the household total replaces the picker. Album access is separate. [Guest photo guide](Guests.md#photo-sharing)
+- **Storage plan** links to Google Drive setup and keeps the draft while the organizer connects an account and selects a folder. **Photos**, **Storage plan** and **Uploads** put Cancel and Save on the right and keep both disabled until an edit. [Storage setup](PhotoSharing.md#choose-storage)
+- **Keyboard navigation** reaches Home, Languages and Settings in order. Translation tabs retain focus as you switch sections. On phones, the publication card stacks labels and values, and Interface and Storage each keep their tabs on one scrollable row. [Navigation](GettingStarted.md#find-your-way-around)
+- **Food Groups** show one translated name. Use the pencil to edit or ungroup. Searching Food preserves the group draft. In **Other**, category buttons move below the title on narrow phones. [Food Groups](FoodAndRecipes.md#food-groups) · [Other](Other.md)
+- **Settings → Storage → Uploads** sets guest parallel uploads and a per-photo size limit. HEIC conversion and oversized photo resizing start enabled for guests and organizers. Organizers can test the connection to each provider and save automatic or manual upload limits in their browser. [Upload settings](PhotoSharing.md#set-upload-limits-and-test-bandwidth)
+- Photo Review offers saved column layouts for phones, tablets and desktops. Track uploads, approvals and storage transfers in the list or in the **Activity** panel. Retry individual failures and use **Repair** to recover recent Supabase uploads and rebuild missing thumbnails. [Photo Review](PhotoSharing.md#review-photos)
+- Guest uploads retry temporary rate limits. RSVP verifies each upload before building the thumbnail and handles large baseline and progressive JPEGs during thumbnail generation. [Upload recovery](PhotoSharing.md#recover-an-interrupted-upload)
+
+For existing installations, include the updated photo settings, catalog and access routines in the reviewed backend update. Deploy the matching Photo Sharing function and serve both browser decoders with the website. [Installation guide](../INSTALL.md#existing-installations) · [Photo Sharing setup](PhotoSharing.md#enable-photo-sharing)
+
 ## 0.14.0
 
 - Expand confirmed RSVP and Food answers independently under **Your responses**, above Photo Sharing. Organizers can change the event-wide **Collapse completed responses** setting under **Settings → Invitations → Response display**. [Guest guide](Guests.md#your-responses)

@@ -13,6 +13,9 @@
     claimedQuantity,
     foodItemName,
     formActions,
+    footerAction,
+    readingView,
+    closeReading,
     restoreDraft,
     formFeedback,
     managementRpc,
@@ -40,18 +43,6 @@
         ),
       );
       const editor = (group) => {
-        const details = R.dom("details", {
-          class: "admin-management edit-only",
-        });
-        details.append(
-          R.dom(
-            "summary",
-            {},
-            group
-              ? T("interface.messages.edit") + " · " + group.name
-              : T("interface.messages.add_food_group"),
-          ),
-        );
         const form = R.dom("form", { class: "form-grid" });
         form.dataset.formKey = "food-group:" + (group?.id || "new");
         const language = window.RSVP_I18N.language || "en";
@@ -105,15 +96,50 @@
           );
         cancel.dataset.discard = "true";
         formActions(form, save, cancel);
-        cancel.addEventListener("click", () => {
-          restoreDraft(form);
-          details.open = false;
-        });
+        cancel.addEventListener("click", () => restoreDraft(form));
+        const canSubmit = () =>
+          form.isConnected && isEditing() && can("food", "edit") &&
+          (!group || form.classList.contains("record-open")) &&
+          form.getAttribute("aria-busy") !== "true";
+        let ungroup;
+        function busy(value) {
+          if (value) form.setAttribute("aria-busy", "true");
+          else form.removeAttribute("aria-busy");
+          if (ungroup) ungroup.disabled = value;
+          form.cleanSaveUpdate();
+        }
+        if (group) {
+          const action = T("interface.messages.group_delete");
+          ungroup = R.dom("button", { type: "button", class: "danger" });
+          footerAction(form, ungroup, action);
+          ungroup.addEventListener("click", async () => {
+            if (!canSubmit()) return;
+            const confirmed = await window.RSVP_INLINE.confirm(
+              T("interface.messages.group_delete_confirm"),
+              { action, trigger: ungroup },
+            );
+            if (!confirmed || !canSubmit()) return;
+            busy(true);
+            try {
+              await managementRpc("admin_delete_food_group", {
+                p_id: group.id,
+                p_expected_updated: group.updated_at,
+              });
+              closeReading(form);
+              if (await reload())
+                $("foodAddGroupHost").querySelector("summary")?.focus();
+            } catch (error) {
+              show(R.safeError(error), "error");
+            } finally {
+              busy(false);
+              if (form.classList.contains("record-open")) ungroup.focus();
+            }
+          });
+        }
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
-          if (!isEditing() || !can("food", "edit")) return;
-          form.setAttribute("aria-busy", "true");
-          form.cleanSaveUpdate();
+          if (save.disabled || !canSubmit()) return;
+          busy(true);
           formFeedback(form, "saving");
           try {
             await managementRpc("admin_save_food_group", {
@@ -133,22 +159,29 @@
               p_expected_updated: group?.updated_at || null,
             });
             formFeedback(form, "saved");
-            await reload();
-            show(T("interface.messages.food_group_saved"), "success");
+            closeReading(form);
+            if (await reload()) {
+              show(T("interface.messages.food_group_saved"), "success");
+              const target = group
+                ? [...host.querySelectorAll("[data-record-pencil]")].find(
+                    (button) => button.dataset.recordPencil === form.dataset.formKey,
+                  )
+                : $("foodAddGroupHost").querySelector("summary");
+              target?.focus({ preventScroll: true });
+            }
           } catch (error) {
             formFeedback(form, "error", R.safeError(error));
           } finally {
-            form.removeAttribute("aria-busy");
-            form.cleanSaveUpdate();
+            busy(false);
+            if (form.isConnected && !save.disabled) save.focus();
           }
         });
-        details.append(form);
         cleanSave(form);
-        return details;
+        return form;
       };
       for (const group of store.foodGroups || []) {
         const row = R.dom("div", { class: "food-group-admin" });
-        row.append(
+        const summary = (view) => view.append(
           R.dom(
             "strong",
             {},
@@ -167,32 +200,14 @@
           ),
         );
         if (can("food", "edit")) {
-          row.append(editor(group));
-          const remove = R.dom(
-            "button",
-            { type: "button", class: "text-button edit-only" },
-            T("interface.messages.group_delete"),
-          );
-          remove.addEventListener("click", async () => {
-            if (
-              !isEditing() ||
-              !await window.RSVP_INLINE.confirm(T("interface.messages.group_delete_confirm"), { action: "Ungroup items" })
-            )
-              return;
-            remove.disabled = true;
-            try {
-              await managementRpc("admin_delete_food_group", {
-                p_id: group.id,
-                p_expected_updated: group.updated_at,
-              });
-              await reload();
-            } catch (error) {
-              show(R.safeError(error), "error");
-            } finally {
-              remove.disabled = false;
-            }
-          });
-          row.append(remove);
+          const form = editor(group);
+          form.renderReadSummary = summary;
+          row.append(form);
+          readingView(form, form.dataset.formKey);
+        } else {
+          const view = R.dom("div", { class: "form-reading" });
+          summary(view);
+          row.append(view);
         }
         host.append(row);
       }
@@ -202,7 +217,17 @@
         $("foodGroupsSection").querySelector(".panel").prepend(addHost);
       }
       addHost.replaceChildren();
-      if (can("food", "edit")) addHost.append(editor(null));
+      if (can("food", "edit")) {
+        const details = R.dom("details", { class: "admin-management edit-only" });
+        const form = editor(null);
+        const summary = R.dom("summary", {}, T("interface.messages.add_food_group"));
+        form.querySelector("[data-discard]").addEventListener("click", () => {
+          details.open = false;
+          summary.focus();
+        });
+        details.append(summary, form);
+        addHost.append(details);
+      }
     }
 
     return { render };

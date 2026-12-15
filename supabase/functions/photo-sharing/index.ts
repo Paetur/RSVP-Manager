@@ -2,8 +2,11 @@ import { createClient } from "npm:@supabase/supabase-js@2.50.0";
 import { createPhotoDisk } from "./disk.mjs";
 import { photoSharingHandler } from "./handler.mjs";
 
+declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
+
 Deno.serve(photoSharingHandler({
   createClient,
+  waitUntil: task => EdgeRuntime.waitUntil(task),
   url: Deno.env.get("SUPABASE_URL"),
   serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
     Object.values(JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"))[0],

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  function create({ R, T, can, iconAction, photoSharing, settingsHost, guestOptionsHost, reviewHost, getHouseholdName, getActor,
+  function create({ R, T, can, iconAction, photoSharing, settingsHost, guestOptionsHost, reviewHost, activityHost, getHouseholdName, getActor,
     onQueueChange = () => {} }) {
     const tr = (key, params) => T(`interface.messages.photo_sharing_${key}`, params);
     const editable = () => can("settings", "edit");
@@ -14,8 +14,8 @@
     };
     const isCopy = approach => approach === "copy-approval" || approach === "copy-upload";
     const scanKinds = ["linked", "recoverable", "unmatched", "missing"];
-    let settingsTabs, settingsCard, activeSettingsTab, storageEditor, providerActor;
-    let guestOptionsMounted = false, guestEditor;
+    let settingsTabs, settingsCard, activeSettingsTab, storageEditor, uploadsEditor, providerActor;
+    let guestOptionsMounted = false, guestEditor, unavailableGuestOptions;
     let driveCard, driveQuotaCard, driveScanCard, driveManagement, driveScan, driveContext, driveStatus,
       folderSelect, pollTimer, driveGeneration = 0;
     let reviewView;
@@ -211,6 +211,9 @@
         copyCards[id] = addChoice(copies, "photo-copy", id, label, "checkbox");
         moveCards[id] = addChoice(move, "photo-move", id, label);
       }
+      const setupDrive = button("Set up Google Drive", () => selectSettingsTab("drive", true));
+      setupDrive.classList.add("photo-plan-setup-drive");
+      providers.cards.append(setupDrive);
       for (const [id, label] of Object.entries(approachLabels))
         approachCards[id] = addChoice(approach, "photo-approach", id, tr(label), "radio", tr(label + "_help"));
 
@@ -245,10 +248,11 @@
         plan = baseline;
         report(available ? "" : T("Photo sharing is unavailable."), !available);
         updateControls();
+        form.querySelector('input[name="photo-provider"]:enabled')?.focus({ preventScroll: true });
       });
       const save = button("Save", null, "submit");
       save.classList.remove("secondary");
-      actions.append(cancel, save, feedback);
+      actions.append(feedback, cancel, save);
       form.append(providerPanel, layout, actions);
 
       let baseline = configuredPlan(settings), plan = baseline, latest = settings;
@@ -320,24 +324,28 @@
         const dirty = !samePlan(plan, baseline);
         const eligible = plan.providers.filter(id => id !== plan.primary);
         const diskReady = Boolean(latest.directDisk?.label);
-        const driveReady = latest.hasDrive === true && Boolean(latest.driveFolder);
+        const driveReady = driveDestinationReady();
         const diskProblem = plan.providers.includes("disk") && !diskReady;
         const driveProblem = plan.providers.includes("drive") && !driveReady;
+        setupDrive.hidden = driveReady;
+        setupDrive.disabled = disabled;
         for (const id of providerOrder) {
           const provider = providerCards[id], defaultChoice = defaultCards[id];
           const selected = plan.providers.includes(id), secondary = eligible.includes(id);
+          const unavailable = (id === "disk" && !diskReady) || (id === "drive" && !driveReady);
           provider.input.checked = selected;
-          provider.input.disabled = disabled || id === "disk" && !diskReady && !selected;
+          // A saved provider that lost access can still be removed from the plan.
+          provider.input.disabled = disabled || (unavailable && !selected);
           if (id === "disk") provider.note.textContent = diskReady
             ? tr("plan_writable_at", { folder: latest.directDisk.label }) : tr("plan_disk_unavailable");
           if (id === "supabase") provider.note.textContent = tr("plan_private_bucket");
           if (id === "drive") provider.note.textContent = driveReady
             ? (latest.driveFolder.name || tr("drive_connected")) : tr("storage_drive_unavailable");
           defaultChoice.input.checked = plan.primary === id;
-          defaultChoice.input.disabled = disabled || !selected;
+          defaultChoice.input.disabled = disabled || !selected || unavailable;
           for (const choice of [copyCards[id], moveCards[id]]) {
             choice.card.hidden = !secondary;
-            choice.input.disabled = disabled || !secondary;
+            choice.input.disabled = disabled || !secondary || unavailable;
             choice.input.checked = plan.targets.includes(id);
           }
         }
@@ -350,12 +358,13 @@
         oneProvider.hidden = plan.providers.length !== 1;
         const problem = !plan.providers.length ? tr("plan_choose_provider")
           : isCopy(plan.approach) && !plan.targets.length ? tr("plan_choose_target")
-          : diskProblem ? tr("plan_disk_unavailable") : driveProblem ? T("Choose a Drive folder first.") : "";
+          : diskProblem ? tr("plan_disk_unavailable") : driveProblem ? tr("drive_device_setup") : "";
         planProblem.hidden = !problem;
         if (planProblem.textContent !== problem) planProblem.textContent = problem;
 
-        renderFlow();
-        cancel.disabled = saving;
+        flowPanel.hidden = diskProblem || driveProblem;
+        if (!flowPanel.hidden) renderFlow();
+        cancel.disabled = saving || !dirty;
         save.disabled = disabled || !dirty || Boolean(problem);
         form.dataset.dirty = String(dirty);
         form.setAttribute("aria-busy", String(saving));
@@ -430,15 +439,324 @@
       if (!guestOptionsMounted) return;
       const actor = currentActor(), mayEdit = editable() && !!actor;
       const ready = photoSharing.isReady();
-      if (guestEditor?.actor !== actor || guestEditor?.mayEdit !== mayEdit) guestEditor = null;
-      if (!guestEditor && !ready) {
-        const unavailable = R.dom("section", { class: "panel settings-card" });
-        unavailable.append(heading(T("Guest access")), R.dom("p", { class: "muted" }, T("Photo sharing is unavailable.")));
-        guestOptionsHost.replaceChildren(unavailable);
-        return;
+      const settings = photoSharing.getSettings();
+      if (guestEditor?.actor !== actor || guestEditor?.mayEdit !== mayEdit) {
+        guestEditor?.form.remove();
+        guestEditor = null;
       }
-      if (!guestEditor) guestEditor = buildGuestOptions(actor, mayEdit);
-      guestEditor.sync(photoSharing.getSettings(), ready);
+      if (!guestEditor && ready) {
+        unavailableGuestOptions = null;
+        guestEditor = buildGuestOptions(actor, mayEdit);
+        guestOptionsHost.replaceChildren(guestEditor.form);
+      } else if (!guestEditor && !unavailableGuestOptions?.isConnected) {
+        unavailableGuestOptions = R.dom("section", { class: "panel settings-card" });
+        unavailableGuestOptions.append(heading(T("Guest access")),
+          R.dom("p", { class: "muted" }, T("Photo sharing is unavailable.")));
+        guestOptionsHost.replaceChildren(unavailableGuestOptions);
+      }
+      guestEditor?.sync(settings, ready);
+    }
+
+    const uploadMiB = 1024 * 1024;
+    const uploadDefaults = { guestConcurrency: 2, maxBytes: 8 * uploadMiB, convertHeic: true, resizeOversized: true };
+    const uploadPreferences = settings => ({ ...uploadDefaults, ...settings.uploadPreferences });
+
+    function renderUploads() {
+      const tab = settingsTabs?.get("uploads");
+      if (!tab || activeSettingsTab !== "uploads") return;
+      const actor = currentActor(), mayEdit = editable() && !!actor;
+      if (uploadsEditor?.actor !== actor || uploadsEditor?.mayEdit !== mayEdit) {
+        uploadsEditor = buildUploadsEditor(tab, actor, mayEdit);
+        tab.panel.replaceChildren(uploadsEditor.form);
+      }
+      uploadsEditor.sync();
+      const provider = uploadsEditor.provider.value;
+      const selected = settingsTabs.get(provider);
+      if (selected && !selected.pending && !selected.providerStatus &&
+          configuredPlan(photoSharing.getSettings()).providers.includes(provider)) void loadProviderStatus(provider);
+    }
+
+    function buildUploadsEditor(tab, actor, mayEdit) {
+      const form = R.dom("form", { class: "photo-upload-settings" });
+      const locale = document.documentElement.lang || "en";
+      const formatNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+      const formatSeconds = new Intl.NumberFormat(locale, { style: "unit", unit: "second", maximumFractionDigits: 2 });
+      const timeOption = value => [String(value), tr("uploads_at_a_time", { count: formatNumber.format(value) })];
+      function select(items) {
+        const input = R.dom("select");
+        for (const [value, label] of items) input.append(R.dom("option", { value }, label));
+        return input;
+      }
+      function section(id, key, help) {
+        const panel = R.dom("section", { class: "panel settings-card" });
+        const title = heading(tr(key));
+        title.firstElementChild.id = id;
+        panel.setAttribute("aria-labelledby", id);
+        panel.append(title, R.dom("p", { class: "muted" }, tr(help)));
+        form.append(panel);
+        return panel;
+      }
+      function describedField(label, control, helpId, help) {
+        const wrapper = R.dom("div", { class: "photo-upload-field" });
+        control.setAttribute("aria-describedby", helpId);
+        wrapper.append(field(tr(label), control), R.dom("small", { id: helpId, class: "muted" }, tr(help)));
+        return wrapper;
+      }
+      function preparationChoice(key) {
+        const [label, control] = checkbox(tr("upload_preparation_" + key), true);
+        const helpId = "photo-upload-" + key + "-help";
+        const copy = label.lastElementChild;
+        const name = R.dom("strong", { id: "photo-upload-" + key + "-label" }, copy.textContent);
+        const help = R.dom("small", { id: helpId, class: "muted" }, tr("upload_preparation_" + key + "_help"));
+        control.setAttribute("role", "switch");
+        control.setAttribute("aria-labelledby", name.id);
+        control.setAttribute("aria-describedby", helpId);
+        label.classList.add("photo-storage-choice");
+        copy.replaceChildren(name, help);
+        return [label, control];
+      }
+
+      const guest = select([1, 2, 3].map(timeOption));
+      const size = select([2, 4, 6, 8].map(mib => [String(mib * uploadMiB), formatBytes(mib * uploadMiB)]));
+      const eventLimits = section("photo-upload-limits-title", "uploads_event_limits", "uploads_event_scope");
+      const eventFields = R.dom("div", { class: "photo-upload-fields" });
+      eventFields.append(
+        describedField("uploads_guest_parallel", guest, "photo-upload-guest-help", "uploads_guest_help"),
+        describedField("uploads_max_size", size, "photo-upload-size-help", "uploads_size_help"),
+      );
+      const settingsUnavailable = R.dom("p", { class: "micro" }, T("Photo sharing is unavailable."));
+      eventLimits.append(eventFields, settingsUnavailable);
+      const preparation = section("photo-upload-preparation-title", "upload_preparation_title", "upload_preparation_scope");
+      const preparationFields = R.dom("div", { class: "photo-upload-fields" });
+      const [convertChoice, convert] = preparationChoice("convert");
+      const [resizeChoice, resize] = preparationChoice("resize");
+      preparationFields.append(convertChoice, resizeChoice);
+      preparation.append(preparationFields);
+
+      const organizer = section("photo-upload-organizer-title", "uploads_organizer", "uploads_organizer_scope");
+      const provider = select(["supabase", "drive", "disk"].map(id => [id, providerName(id)]));
+      provider.value = configuredPlan(photoSharing.getSettings()).primary;
+      const limit = select([["auto", ""], ...Array.from({ length: 9 }, (_, index) => timeOption(index + 1))]);
+      const organizerFields = R.dom("div", { class: "photo-upload-fields" });
+      organizerFields.append(field(tr("storage_provider"), provider), field(tr("uploads_organizer_parallel"), limit));
+      organizer.append(organizerFields);
+      const bandwidth = R.dom("section", { class: "photo-upload-bandwidth" });
+      const bandwidthTitle = R.dom("h3", { id: "photo-upload-bandwidth-title" }, tr("bandwidth_title"));
+      bandwidth.setAttribute("aria-labelledby", bandwidthTitle.id);
+      const bandwidthDescription = R.dom("div");
+      bandwidthDescription.append(bandwidthTitle, R.dom("p", { class: "muted" }, tr("uploads_bandwidth_help")));
+      const bandwidthHeading = R.dom("div", { class: "photo-upload-bandwidth-heading" });
+      const run = button(tr("bandwidth_run"), () => void runTest());
+      bandwidthHeading.append(bandwidthDescription, run);
+      const results = R.dom("div", { class: "photo-upload-test-results" });
+      const testStatus = R.dom("p", { class: "micro" });
+      testStatus.setAttribute("role", "status");
+      const apply = button(tr("bandwidth_apply"), () => {
+        const recommendation = tests.get(provider.value)?.recommendation;
+        if (mayEdit && current() && recommendation && !apply.disabled) {
+          changeLimit(recommendation);
+          limit.focus();
+        }
+      });
+      results.append(testStatus, apply);
+      const unavailable = R.dom("p", { class: "micro" }, tr("bandwidth_unavailable"));
+      const measurements = R.dom("details", { class: "photo-upload-measurements" });
+      const measurementsLabel = R.dom("summary");
+      const tableWrap = R.dom("div", { class: "table-wrap photo-bandwidth-results" });
+      const table = R.dom("table", { class: "data-table" });
+      const header = R.dom("thead");
+      const columns = R.dom("tr");
+      for (const key of ["bandwidth_connections", "bandwidth_elapsed", "bandwidth_throughput"]) {
+        const column = R.dom("th", {}, tr(key));
+        column.scope = "col";
+        columns.append(column);
+      }
+      header.append(columns);
+      const rows = R.dom("tbody");
+      table.append(R.dom("caption", {}, tr("bandwidth_results")), header, rows);
+      tableWrap.append(table);
+      measurements.append(measurementsLabel, tableWrap);
+      bandwidth.append(bandwidthHeading, unavailable, results, measurements);
+      organizer.append(bandwidth);
+
+      const feedback = R.dom("p", { class: "micro form-feedback" });
+      feedback.setAttribute("role", "status");
+      const footer = R.dom("div", { class: "form-actions photo-upload-footer" });
+      const cancel = button("Cancel", () => {
+        if (!current() || !mayEdit || saving) return;
+        baseline = uploadPreferences(photoSharing.getSettings());
+        draft = { ...baseline };
+        limits.clear();
+        announce(feedback, tr("uploads_discarded"));
+        sync();
+        guest.focus();
+      });
+      const save = primaryButton("Save");
+      save.type = "submit";
+      footer.append(feedback, cancel, save);
+      form.append(footer);
+
+      const editor = { actor, mayEdit, form, provider, sync };
+      const current = () => uploadsEditor === editor && settingsTabs?.get("uploads") === tab &&
+        currentActor() === actor && (editable() && !!actor) === mayEdit;
+      const tests = new Map(), limits = new Map();
+      let baseline = uploadPreferences(photoSharing.getSettings()), draft = { ...baseline }, activeTest, saving = false;
+      const changed = () => Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== baseline[key]));
+      const preferred = id => limits.get(id) ?? photoSharing.getUploadConcurrencyPreference(id);
+      function available(id) {
+        const settings = photoSharing.getSettings();
+        if (!photoSharing.isReady() || !configuredPlan(settings).providers.includes(id)) return false;
+        if (id === "drive") return driveDestinationReady();
+        if (id === "disk") return !!settings.directDisk && settingsTabs.get(id).providerStatus?.writable !== false;
+        return true;
+      }
+
+      function sync() {
+        const ready = photoSharing.isReady();
+        if (ready && !saving) {
+          const updated = uploadPreferences(photoSharing.getSettings());
+          // Keep only deliberate edits if another organizer changes the event while this form is open.
+          draft = { ...updated, ...changed() };
+          baseline = updated;
+        }
+        guest.value = String(draft.guestConcurrency);
+        size.value = String(draft.maxBytes);
+        convert.checked = draft.convertHeic;
+        resize.checked = draft.resizeOversized;
+        const id = provider.value, test = tests.get(id);
+        const providerReady = available(id);
+        const auto = photoSharing.getAutomaticUploadConcurrency(id);
+        limit.firstElementChild.textContent = tr("uploads_auto", { count: formatNumber.format(auto) });
+        limit.value = String(preferred(id));
+        for (const control of [guest, size, convert, resize]) control.disabled = !mayEdit || !ready || saving;
+        settingsUnavailable.hidden = ready;
+        provider.disabled = !!activeTest || saving;
+        limit.disabled = run.disabled = !mayEdit || !!activeTest || !providerReady || saving;
+        apply.hidden = !test?.recommendation;
+        apply.disabled = run.disabled || preferred(id) === test?.recommendation;
+        bandwidth.setAttribute("aria-busy", String(activeTest === id));
+        unavailable.hidden = providerReady;
+        results.hidden = !test?.message;
+        announce(testStatus, test?.message || "", test?.failed);
+        measurements.hidden = !test?.results?.length;
+        if (test?.results?.length) {
+          measurementsLabel.textContent = tr("uploads_measurements", { count: test.results.length });
+          showResults(test.results, test.recommendation);
+        }
+        save.disabled = cancel.disabled = !mayEdit || !ready || saving ||
+          (!Object.keys(changed()).length && !limits.size);
+      }
+
+      function changeLimit(value) {
+        if (value === photoSharing.getUploadConcurrencyPreference(provider.value)) limits.delete(provider.value);
+        else limits.set(provider.value, value);
+        announce(feedback, "");
+        sync();
+      }
+
+      provider.addEventListener("change", () => {
+        measurements.open = false;
+        renderUploads();
+      });
+      limit.addEventListener("change", () => {
+        if (current() && !limit.disabled) changeLimit(limit.value === "auto" ? "auto" : Number(limit.value));
+      });
+      for (const control of [guest, size, convert, resize]) control.addEventListener("change", () => {
+        draft = { guestConcurrency: Number(guest.value), maxBytes: Number(size.value),
+          convertHeic: convert.checked, resizeOversized: resize.checked };
+        announce(feedback, "");
+        sync();
+      });
+
+      function showResults(results, recommendation) {
+        rows.replaceChildren();
+        for (const { concurrency, bytes, durationMs } of results) {
+          const row = R.dom("tr");
+          const rate = durationMs > 0 ? bytes * 8 / (durationMs * 1000) : 0;
+          row.classList.toggle("recommended", concurrency === recommendation);
+          row.append(R.dom("td", {}, formatNumber.format(concurrency)),
+            R.dom("td", {}, formatSeconds.format(durationMs / 1000)),
+            R.dom("td", {}, tr("bandwidth_rate", { rate: formatNumber.format(rate) })));
+          rows.append(row);
+        }
+      }
+
+      async function runTest() {
+        if (!current() || run.disabled) return;
+        const id = provider.value;
+        const folder = driveFolderId();
+        const shouldContinue = () => current() && activeSettingsTab === "uploads" && available(id) &&
+          (id !== "drive" || folder === driveFolderId());
+        const preserveFocus = document.activeElement === run;
+        activeTest = id;
+        measurements.open = false;
+        const test = { message: tr("bandwidth_progress", { count: 1 }), recommendation: null, results: [] };
+        tests.set(id, test);
+        sync();
+        let result;
+        try {
+          result = await photoSharing.testBandwidth(id, {
+            shouldContinue,
+            onProgress({ concurrency }) {
+              if (shouldContinue()) announce(testStatus, tr("bandwidth_progress", { count: concurrency }));
+            },
+          });
+        } catch (_) {
+          // Keep the selected browser limit if a temporary network failure interrupts samples.
+        } finally {
+          activeTest = null;
+        }
+        if (!current()) return;
+        if (result?.ok && result.provider === id && shouldContinue() &&
+            Number.isInteger(result.recommendation) && result.recommendation >= 1 && result.recommendation <= 9) {
+          test.recommendation = result.recommendation;
+          test.message = tr("bandwidth_recommendation", { provider: providerName(id), count: test.recommendation });
+        } else {
+          const message = result?.reason === "bandwidth_cleanup_failed" ? "bandwidth_cleanup_failed" :
+            result?.results?.length ? "bandwidth_partial" : "bandwidth_failed";
+          test.message = tr(message);
+          test.failed = true;
+        }
+        test.results = result?.results || [];
+        sync();
+        if (preserveFocus && !run.disabled && document.activeElement === document.body) run.focus({ preventScroll: true });
+      }
+
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!current() || !mayEdit || save.disabled) return;
+        const patch = changed();
+        const focusAfterSave = document.activeElement === save;
+        saving = true;
+        announce(feedback, "");
+        sync();
+        try {
+          if (Object.keys(patch).length) {
+            const result = await photoSharing.saveRealSettings({ uploadPreferences: patch }, { shouldContinue: current });
+            if (!current()) return;
+            const confirmed = result?.settings?.uploadPreferences || uploadPreferences(photoSharing.getSettings());
+            if (Object.entries(patch).some(([key, value]) => confirmed[key] !== value)) {
+              announce(feedback, T("Photo sharing is unavailable."), true);
+              return;
+            }
+            baseline = confirmed;
+            draft = { ...baseline };
+          }
+          for (const [id, value] of limits) photoSharing.setUploadConcurrency(value, id);
+          limits.clear();
+          announce(feedback, T("Saved"));
+        } catch (_) {
+          if (current()) announce(feedback, T("Photo sharing is unavailable."), true);
+        } finally {
+          if (current()) {
+            saving = false;
+            sync();
+            if (focusAfterSave && document.activeElement === document.body)
+              (save.disabled ? guest : save).focus({ preventScroll: true });
+          }
+        }
+      });
+      return editor;
     }
 
     function buildGuestOptions(actor, mayEdit) {
@@ -487,18 +805,19 @@
         display(baseline);
         report(available ? "" : T("Photo sharing is unavailable."), !available);
         updateControls();
+        uploadBefore.focus({ preventScroll: true });
       });
       const save = button("Save", null, "submit");
       save.classList.remove("secondary");
       if (mayEdit) {
         const actions = R.dom("div", { class: "form-actions interface-preference-actions" });
-        actions.append(cancel, save, feedback);
+        actions.append(feedback, cancel, save);
         form.append(actions);
       } else form.append(feedback);
 
       const inputs = [uploadBefore, uploadAfter, limit, albumBefore, albumAfter];
       let baseline = guestAccessValues(photoSharing.getSettings()), available = true, saving = false;
-      const editor = { actor, mayEdit, sync };
+      const editor = { actor, mayEdit, form, sync };
       const current = () => guestEditor === editor && currentActor() === actor && editable();
       const read = () => ({
         uploadsBeforeRsvp: uploadBefore.checked,
@@ -591,7 +910,6 @@
         }
       });
       display(baseline);
-      guestOptionsHost.replaceChildren(form);
       return editor;
     }
 
@@ -630,6 +948,10 @@
       return settingsTabs?.get("drive")?.providerStatus?.status || (driveFolderId() ? "connected" : "choose-folder");
     }
 
+    function driveDestinationReady() {
+      return !!driveFolderId() && driveConnection() === "connected";
+    }
+
     function invalidateDriveStatus(clearQuota = true) {
       const drive = settingsTabs?.get("drive");
       if (!drive) return;
@@ -644,12 +966,13 @@
         renderDriveScan();
       } else if (id === "disk") renderDisk();
       else if (id === "supabase") renderSupabase();
+      if (activeSettingsTab === "uploads") uploadsEditor?.sync();
     }
 
     async function loadProviderStatus(id, check = false) {
       const tab = settingsTabs?.get(id);
       const actor = currentActor();
-      if (!tab || id === "plan" || tab.pending || !actor || !can("settings") || !photoSharing.isReady()) return;
+      if (!tab?.providerCards || tab.pending || !actor || !can("settings") || !photoSharing.isReady()) return;
       const request = { check };
       tab.pending = request;
       const current = () => settingsTabs?.get(id) === tab && tab.pending === request &&
@@ -673,6 +996,7 @@
       else tab.providerStatus = { ok: false, status: "unavailable" };
       tab.checkFailed = check ? !result?.ok || !result.writable : undefined;
       renderProvider(id);
+      if (id === "drive") renderStoragePlan();
       if (check && activeSettingsTab === id && document.activeElement === document.body)
         tab.panel.querySelector("[data-photo-disk-check]")?.focus({ preventScroll: true });
     }
@@ -850,7 +1174,7 @@
         else if (tab.checkFailed === false) announce(feedback, tr("provider_disk_check_done"));
       }
       health.append(title, R.dom("p", { class: "micro" }, tr("provider_disk_check_help")), details, feedback);
-      tab.panel.replaceChildren(identity, health);
+      tab.providerCards.replaceChildren(identity, health);
     }
 
     function renderSupabase() {
@@ -884,7 +1208,7 @@
         details.append(space);
       }
       capacity.append(title, details);
-      tab.panel.replaceChildren(identity, capacity);
+      tab.providerCards.replaceChildren(identity, capacity);
     }
 
     function selectSettingsTab(id, focus = false) {
@@ -896,9 +1220,13 @@
         tab.setAttribute("aria-selected", String(active));
         tab.tabIndex = active ? 0 : -1;
         panel.hidden = !active;
-        if (active && focus) tab.focus();
+        if (active) {
+          if (focus) tab.focus({ preventScroll: true });
+          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
       }
-      if (id !== "plan") {
+      if (id === "uploads") renderUploads();
+      else if (settingsTabs.get(id)?.providerCards) {
         renderProvider(id);
         void loadProviderStatus(id);
       }
@@ -910,7 +1238,7 @@
       nav.setAttribute("aria-label", T("Storage"));
       settingsTabs = new Map();
       for (const [id, label] of [
-        ["plan", tr("plan_title")], ["drive", tr("drive")], ["disk", providerName("disk")],
+        ["plan", tr("plan_title")], ["uploads", tr("uploads_title")], ["drive", tr("drive")], ["disk", providerName("disk")],
         ["supabase", providerName("supabase")],
       ]) {
         const prefix = "photo-settings-" + id;
@@ -923,7 +1251,9 @@
         panel.tabIndex = 0;
         tab.addEventListener("click", () => selectSettingsTab(id));
         nav.append(tab);
-        settingsTabs.set(id, { tab, panel, providerStatus: null, pending: null });
+        const providerCards = providerOrder.includes(id) ? R.dom("div", { class: "photo-provider-cards" }) : null;
+        if (providerCards) panel.append(providerCards);
+        settingsTabs.set(id, { tab, panel, providerCards, providerStatus: null, pending: null });
       }
       settingsCard = settingsTabs.get("plan").panel;
       driveCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive" });
@@ -931,13 +1261,13 @@
       driveQuotaCard.setAttribute("aria-labelledby", "photo-drive-quota-title");
       driveScanCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive-scan" });
       driveManagement = mountDriveManagement();
-      settingsTabs.get("drive").panel.append(driveCard, driveQuotaCard, driveScanCard, driveManagement);
+      settingsTabs.get("drive").providerCards.append(driveCard, driveQuotaCard, driveScanCard, driveManagement);
       selectSettingsTab("plan");
       settingsHost.replaceChildren(nav, ...Array.from(settingsTabs.values(), ({ panel }) => panel));
     }
 
     function canScanDrive(scan = driveScan) {
-      return scan === driveScan && !!driveFolderId() && editable() && driveConnection() === "connected";
+      return scan === driveScan && editable() && driveDestinationReady();
     }
 
     function renderDriveScan() {
@@ -1239,6 +1569,11 @@
     function releaseUpload(view, keepCompleted = false) {
       const batch = view.upload;
       view.upload = null;
+      if (batch && keepCompleted) {
+        const items = batch.items.filter(item => item.phase === "uploaded")
+          .map(({ id, current, phase, preparation }) => ({ id, current, phase, preparation }));
+        view.lastUpload = items.length ? { id: batch.id, items } : null;
+      }
       for (const item of batch?.items || []) {
         if (keepCompleted && item.phase === "uploaded") view.completedUploads.push(item);
         else if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -1256,42 +1591,77 @@
     function uploadItems(view) {
       if (!canWork(view)) return [];
       const confirmed = new Set(photoSharing.getUploads().map(photo => photo.id));
-      return [...view.completedUploads, ...(view.upload?.items || [])].filter(item => !confirmed.has(item.serverId));
+      return [...view.completedUploads, ...(view.upload?.items || [])]
+        .filter(item => !confirmed.has(item.serverId))
+        .map(item => item.phase === "failed" && view.upload?.active ? { ...item, recoveryDisabled: true } : item);
     }
 
     function publishReview(view) {
       const canEdit = canWork(view);
+      view.input.accept = photoSharing.acceptTypes;
       view.add.disabled = view.input.disabled = !canEdit || !photoSharing.isDestinationReady() ||
-        Boolean(view.upload) || view.storageWorking;
+        Boolean(view.upload) || view.storageWorking || view.repairing;
       let pending = 0, failed = 0;
+      const jobs = [];
       if (canEdit) {
         ({ pending, failed } = view.moderation);
         for (const item of view.upload?.items || []) {
-          if (item.phase === "failed" || item.phase === "paused") failed++;
+          if (item.phase === "failed") failed++;
           else if (item.phase !== "uploaded") pending++;
         }
-        for (const job of view.thumbnails.values()) {
+        for (const [id, job] of view.thumbnails) {
+          if (view.dimensionsOnly.has(id)) continue;
           if (job === "failed") failed++;
           else if (job !== "done") pending++;
         }
+        for (const batch of [view.upload, view.lastUpload].filter(Boolean)) {
+          const canRetry = view.upload === batch && !batch.active && !view.storageWorking && photoSharing.isDestinationReady();
+          jobs.push({ id: batch.id, type: "upload", running: Boolean(batch.active), items: batch.items.map(({ id, current, phase, transfer, preparation, failure }) => ({
+            id, label: tr("guest_session_photo", { number: current }), state: phase === "uploaded" ? "verified" : phase,
+            transfer, detail: failure || (preparation ? tr("upload_preparation_" + preparation) : ""),
+            ...(phase === "failed" && canRetry && { retry: () => recoverUpload(view, id) }),
+          })) });
+        }
+        const storage = view.browser.getStorageActivity();
+        pending += storage.pending;
+        failed += storage.failed;
+        jobs.push(...view.browser.getApprovalActivity(), ...storage.jobs);
       }
-      onQueueChange({ pending, failed });
+      onQueueChange({ pending, failed, jobs });
     }
 
-    function scheduleReview(view) {
-      if (reviewView !== view || view.scheduled) return;
-      view.scheduled = true;
+    function scheduleReview(view, uploadsOnly = false) {
+      if (reviewView !== view) return;
+      if (view.scheduled) {
+        if (!uploadsOnly) view.scheduled = "all";
+        return;
+      }
+      view.scheduled = uploadsOnly ? "uploads" : "all";
       queueMicrotask(() => {
-        view.scheduled = false;
-        if (reviewView === view) renderReview();
+        const update = view.scheduled;
+        view.scheduled = null;
+        if (reviewView !== view) return;
+        if (update === "uploads" && canWork(view)) {
+          publishReview(view);
+          view.browser.renderUploads();
+        } else renderReview();
       });
     }
 
     function collectThumbnails(view) {
       if (!photoSharing.isReady()) return;
-      const missing = new Set(photoSharing.getUploads()
-        .filter(photo => photo.src && !photo.deletePending && (!photo.thumbnailSrc || photo.captureChecked === false))
-        .map(photo => photo.id));
+      const missing = new Set();
+      const showResolution = !reviewHost.hidden && !reviewHost.classList.contains("hidden") &&
+        view.browser.showsResolution();
+      view.dimensionsOnly.clear();
+      for (const photo of photoSharing.getUploads()) {
+        if (!photo.src || photo.deletePending) continue;
+        if (!photo.thumbnailSrc || photo.captureChecked === false) missing.add(photo.id);
+        else if (showResolution && photo.width === null) {
+          missing.add(photo.id);
+          view.dimensionsOnly.add(photo.id);
+        }
+      }
       for (const id of view.thumbnails.keys()) {
         if (!missing.has(id)) view.thumbnails.delete(id);
       }
@@ -1340,6 +1710,41 @@
       renderReview();
     }
 
+    function canRepair(view) {
+      return canWork(view) && photoSharing.isReady() && !view.repairing && !view.upload?.active && !view.storageWorking;
+    }
+
+    async function repairReview(view) {
+      if (!canRepair(view)) return;
+      view.repairing = true;
+      announce(view.repairNotice, tr("repair_running"));
+      renderReview();
+      let uploads = { ok: false };
+      try {
+        uploads = await photoSharing.recoverUploads({ shouldContinue: () => canWork(view) });
+      } catch (_) {
+        // A failed storage check still leaves thumbnail retries available.
+      } finally {
+        view.repairing = false;
+      }
+      if (!canWork(view)) return;
+      let queued = 0;
+      for (const [id, job] of view.thumbnails) {
+        if (job !== "failed" || view.dimensionsOnly.has(id) || view.browser.hasQueuedReview(id)) continue;
+        view.thumbnails.set(id, "queued");
+        queued++;
+      }
+      const messages = [
+        uploads.recovered && tr("repair_recovered", { count: uploads.recovered }),
+        queued && tr("repair_thumbnails", { count: queued }),
+        uploads.skipped && tr("repair_skipped", { count: uploads.skipped }),
+        uploads.failed && tr("repair_failed", { count: uploads.failed }),
+        !uploads.ok && tr("repair_unavailable"),
+      ].filter(Boolean);
+      announce(view.repairNotice, messages.join(" · ") || tr("repair_empty"), !uploads.ok || uploads.failed > 0);
+      renderReview();
+    }
+
     function selectReviewPhotos({ currentTarget: input }) {
       const view = reviewView;
       if (view?.input !== input || input.disabled || !canWork(view) ||
@@ -1349,7 +1754,7 @@
       input.value = "";
       const warnings = {
         invalid: T("Choose JPEG, PNG, or WebP photos."),
-        size: tr("guest_upload_too_large"),
+        size: tr("upload_preparation_over_limit", { limit: photoSharing.getSettings().uploadPreferences.maxBytes / (1024 * 1024) }),
         limit: tr("guest_over_limit", { remaining }),
       };
       announce(view.status, warnings[reason] || "", Boolean(reason));
@@ -1357,9 +1762,9 @@
       const id = R.randomId();
       view.upload = {
         id, files, active: false,
-        items: files.map(({ file, name }, index) => ({
+        items: files.map(({ file, name, needsPreparation }, index) => ({
           id: id + "-" + index, name, phase: "queued", current: index + 1, total: files.length,
-          previewUrl: URL.createObjectURL?.(file),
+          previewUrl: needsPreparation ? null : URL.createObjectURL?.(file),
         })),
       };
       void uploadReviewPhotos(view);
@@ -1367,45 +1772,61 @@
 
     function recoverUpload(view, id, { dismiss = false } = {}) {
       const batch = view.upload;
-      if (!canWork(view) || batch?.active !== false || !batch.items.some(item => item.id === id && item.phase === "failed")) return;
+      if (!canWork(view) || batch?.active !== false) return;
+      const index = batch.items.findIndex(item => item.id === id && item.phase === "failed");
+      if (index < 0) return;
       if (dismiss) {
         releaseUpload(view, true);
         renderReview();
       } else if (photoSharing.isDestinationReady() && !view.storageWorking) {
-        for (const item of batch.items) {
-          if (item.phase !== "uploaded") item.phase = "queued";
-        }
-        void uploadReviewPhotos(view);
+        Object.assign(batch.items[index], { phase: "queued", transfer: undefined, failure: undefined });
+        void uploadReviewPhotos(view, index);
       }
     }
 
-    async function uploadReviewPhotos(view) {
+    async function uploadReviewPhotos(view, retryIndex) {
       const batch = view.upload;
       batch.active = true;
+      view.browser.useListView();
       const shouldContinue = () => canWork(view) && view.upload === batch;
       renderReview();
       let result;
       try {
         result = await photoSharing.uploadOrganizerFiles({
-          files: batch.files, uploadId: batch.id, shouldContinue,
-          onProgress({ phase, current }) {
-            batch.items[current - 1].phase = phase;
-            renderReview();
+          files: batch.files, uploadId: batch.id, retryIndex, shouldContinue,
+          onProgress({ phase, index, percent, loadedBytes, totalBytes, reason }) {
+            const item = batch.items[index];
+            const measurement = Number.isFinite(percent) ? { percent, loadedBytes, totalBytes } : item.transfer;
+            item.phase = phase;
+            item.transfer = phase === "uploading" || (phase === "verifying" && measurement?.percent === 100)
+              ? measurement : undefined;
+            if (reason === "size")
+              item.failure = tr("upload_preparation_over_limit", { limit: photoSharing.getSettings().uploadPreferences.maxBytes / (1024 * 1024) });
+            else if (reason === "preparation") item.failure = tr("guest_session_prepare_failed");
+            scheduleReview(view, true);
+          },
+          onFilePrepared({ index, file, converted, resized }) {
+            const item = batch.items[index];
+            if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+            item.previewUrl = URL.createObjectURL?.(file);
+            item.preparation = converted ? (resized ? "both" : "converted") : resized ? "resized" : null;
+            scheduleReview(view, true);
           },
           onFileComplete({ index, id }) {
-            Object.assign(batch.items[index], { phase: "uploaded", serverId: id });
-            renderReview();
+            Object.assign(batch.items[index], { phase: "uploaded", serverId: id, transfer: undefined });
+            scheduleReview(view, true);
           },
         });
       } catch (_) {
-        // The batch remains available to resume from the failed photo.
+        // Keep unfinished rows visible so the organizer can retry them.
       } finally {
         if (reviewView === view && view.upload === batch) {
           batch.active = false;
           if (!canWork(view) || result?.ok) releaseUpload(view, canWork(view));
           else {
-            const unfinished = batch.items.filter(item => item.phase !== "uploaded");
-            unfinished.forEach((item, index) => { item.phase = index === 0 ? "failed" : "paused"; });
+            for (const item of batch.items) {
+              if (item.phase !== "uploaded") Object.assign(item, { phase: "failed", transfer: undefined });
+            }
           }
           renderReview();
         }
@@ -1414,29 +1835,35 @@
 
     function buildReview() {
       const input = R.dom("input", { type: "file", class: "hidden" });
-      input.accept = photoSharing.acceptTypes;
       input.multiple = true;
       input.addEventListener("change", selectReviewPhotos);
       const add = iconAction("upload", tr("upload_photos"), null, false, "photo-review-upload-button");
       add.dataset.iconOnly = "";
       add.addEventListener("click", () => input.click());
       const status = R.dom("p", { class: "micro photo-review-notice", role: "status" });
+      const repairNotice = R.dom("p", { class: "micro photo-review-notice" });
+      repairNotice.setAttribute("role", "status");
       const photosHost = R.dom("section", { class: "panel settings-card photo-review-browser-card" });
       reviewHost.replaceChildren(photosHost, input);
       const view = {
-        actor: currentActor(), input, add, status, upload: null, completedUploads: [],
-        thumbnails: new Map(), thumbnailRun: null, scheduled: false, storageWorking: false,
+        actor: currentActor(), input, add, status, repairNotice, repairing: false,
+        upload: null, lastUpload: null, completedUploads: [],
+        thumbnails: new Map(), thumbnailRun: null, scheduled: null, storageWorking: false,
+        dimensionsOnly: new Set(),
         moderation: { pending: 0, failed: 0 },
       };
       view.browser = window.RSVP_ADMIN_PHOTO_REVIEW.create({
         R, T, editable, iconAction, photoSharing, photosHost, getHouseholdName, getActor,
-        uploadButton: add, notice: status, canStartReview: () => canWork(view),
+        formatBytes,
+        onColumnsChange: () => scheduleReview(view),
+        uploadButton: add, notice: status, activityHost, canStartReview: () => canWork(view),
+        repairNotice, canStartRepair: () => canRepair(view), repairPhotos: () => repairReview(view),
         getUploadItems: () => uploadItems(view),
         retryUploadItem: id => recoverUpload(view, id),
         dismissUploadItem: id => recoverUpload(view, id, { dismiss: true }),
         getThumbnailJob: id => {
           const job = view.thumbnails.get(id);
-          return canWork(view) && job !== "done" ? job : null;
+          return canWork(view) && job !== "done" && !view.dimensionsOnly.has(id) ? job : null;
         },
         retryThumbnail: id => retryThumbnail(view, id),
         announceReviewQueue(queue) {
@@ -1445,12 +1872,11 @@
           publishReview(view);
           scheduleReview(view);
         },
-        announceActivity(message, failed = false, active = false) {
+        announceStorageQueue(active) {
           if (reviewView !== view) return;
-          view.storageWorking = active;
-          announce(status, message, failed);
+          if (active !== undefined) view.storageWorking = active;
           publishReview(view);
-          if (!active) scheduleReview(view);
+          if (active === false) scheduleReview(view);
         },
       });
       return view;
@@ -1466,14 +1892,22 @@
       } else {
         releaseUpload(view);
         pruneCompletedUploads(view);
+        view.lastUpload = null;
+        announce(view.repairNotice, "");
+        view.browser.discardStorageActivity();
         view.thumbnailRun = null;
         view.thumbnails.clear();
+        view.dimensionsOnly.clear();
       }
       publishReview(view);
       view.browser.render();
       if (!canWork(view) || view.thumbnailRun || view.storageWorking) return;
       const queued = [...view.thumbnails].filter(([, job]) => job === "queued").map(([id]) => id);
-      if (queued.length) void buildThumbnails(view, queued);
+      const thumbnails = queued.filter(id => !view.dimensionsOnly.has(id));
+      // Prioritize missing thumbnails. Refresh older dimensions in small batches so
+      // new uploads and other changes can surface while the list is being filled.
+      const next = thumbnails.length ? thumbnails : view.upload?.active ? [] : queued.slice(0, 8);
+      if (next.length) void buildThumbnails(view, next);
     }
 
     function clear() {
@@ -1487,6 +1921,7 @@
       guestOptionsHost?.replaceChildren();
       reviewHost.replaceChildren();
       settingsTabs = settingsCard = activeSettingsTab = storageEditor = providerActor = guestEditor = null;
+      unavailableGuestOptions = uploadsEditor = null;
       guestOptionsMounted = false;
       driveCard = driveQuotaCard = driveScanCard = driveManagement = driveScan = driveContext = driveStatus = folderSelect = reviewView = null;
       onQueueChange({ pending: 0, failed: 0 });
@@ -1503,9 +1938,10 @@
         }
       }
       syncDrive(refreshed);
-      if (activeSettingsTab !== "drive") renderProvider(activeSettingsTab);
+      if (activeSettingsTab === "uploads") renderUploads();
+      else if (activeSettingsTab !== "drive") renderProvider(activeSettingsTab);
       const tab = settingsTabs.get(activeSettingsTab);
-      if (tab && !tab.providerStatus && !tab.pending) void loadProviderStatus(activeSettingsTab);
+      if (tab?.providerCards && !tab.providerStatus && !tab.pending) void loadProviderStatus(activeSettingsTab);
     }
 
     function render({ settings = false, guestOptions = false, review = false } = {}) {
@@ -1513,22 +1949,29 @@
       if (settings && !settingsTabs) mountSettings();
       if (guestOptions && guestOptionsHost) guestOptionsMounted = true;
       if (review && !reviewView) reviewView = buildReview();
+      syncProviders();
       renderStoragePlan();
       renderGuestOptions();
-      syncProviders();
       renderReview();
     }
     photoSharing.subscribe(() => {
       if (!can("settings")) return clear();
+      syncProviders(true);
       renderStoragePlan();
       renderGuestOptions();
-      syncProviders(true);
       if (!reviewView && editable() && photoSharing.isReady()) reviewView = buildReview();
       renderReview();
     });
     document.addEventListener("rsvp:admin-access-lost", clear);
     return {
       render,
+      clearCompletedActivity() {
+        const view = reviewView;
+        if (!view || !canWork(view)) return;
+        view.lastUpload = null;
+        view.browser.clearCompletedActivity();
+        publishReview(view);
+      },
       openLocalSetup() { render({ settings: true }); selectSettingsTab("disk", true); photoSharing.refresh(); },
       openDrive() { render({ settings: true }); selectSettingsTab("drive", true); photoSharing.refresh(); },
     };

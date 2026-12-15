@@ -208,7 +208,8 @@
     window.RSVP_ADMIN_TOOLS?.translationScope(
       name === "language" ? "content" : "settings",
     );
-    document.querySelectorAll("[data-tab]").forEach((b) => {
+    // The Languages header button also uses data-tab, but stays in the normal Tab order.
+    document.querySelectorAll('.admin-main-tabs [role="tab"][data-tab]').forEach((b) => {
       const active = b.dataset.tab === name;
       b.classList.toggle("active", active);
       b.setAttribute("aria-selected", String(active));
@@ -217,6 +218,7 @@
     document
       .querySelectorAll("[data-panel]")
       .forEach((n) => n.classList.toggle("hidden", n.dataset.panel !== name));
+    adminActivity?.setPhotosActive(name === "photos");
     requestAnimationFrame(updateTabOverflow);
     const selectedTab = document.querySelector('[data-tab="' + name + '"]');
     requestAnimationFrame(() =>
@@ -572,6 +574,7 @@
     window.RSVP_ADMIN_APPLICATION.render({ R, T, checks, settings: store.settings, canEdit: can("settings", "edit"), busy: publicationBusy });
     renderHouseholds();
     invitesView.render();
+    foodGroupsView.render();
     renderFood();
     renderAdmins();
     renderSettings();
@@ -2660,8 +2663,10 @@
     isSecure: () => window.isSecureContext && Boolean(shortcutApiBase()),
     confirm: (message, trigger) => window.RSVP_INLINE.confirm(message, { trigger }),
   });
+  const photoActivityHost = R.dom("div", { id: "photoActivityInline", class: "photo-activity-inline", hidden: true });
   const adminActivity = window.RSVP_ADMIN_ACTIVITY?.create({
-    R, T, host: $("adminActivity"),
+    R, T, host: $("adminActivity"), photoHost: photoActivityHost, glyph: actionGlyph,
+    onClearCompleted: () => photoSharingView?.clearCompletedActivity(),
     navigate(source) {
       if (!currentActor(user) || !A.tabAllowed(source)) return;
       tab(source);
@@ -2710,6 +2715,7 @@
     settingsHost: $("photoSharingSettings"),
     guestOptionsHost: $("photoGuestSettings"),
     reviewHost: $("photoReviewHost"),
+    activityHost: photoActivityHost,
     getActor: () => currentActor(user) ? user.id : null,
     onQueueChange: counts => adminActivity?.update("photos", counts),
     getHouseholdName: id => can("households") && R.householdName(store.households.find(household => household.id === id)),
@@ -4296,6 +4302,9 @@
     claimedQuantity,
     foodItemName,
     formActions,
+    footerAction,
+    readingView,
+    closeReading,
     restoreDraft,
     formFeedback,
     managementRpc,
@@ -4303,9 +4312,6 @@
     show,
     cleanSave,
   });
-  function renderFoodGroups() {
-    foodGroupsView.render();
-  }
   async function deleteFoodCategory(category) {
     if (store.foodCategories.some((c) => c.parent_id === category.id)) {
       show(T("Move sub-categories before deleting this category."), "error");
@@ -4361,7 +4367,6 @@
     T,
     getStore: () => store,
     can,
-    renderFoodGroups,
     creationState: {
       getCategory: () => foodCreationCategory,
       setCategory: (category) => {
@@ -5826,6 +5831,7 @@
             item.tabIndex = active ? 0 : -1;
             $(item.getAttribute("aria-controls")).hidden = !active;
           }
+          if (navId === "settingsInterfaceTabs") tab.scrollIntoView({ block: "nearest", inline: "nearest" });
           if (tab.id === "settingsTabEventMessages" && notificationMode === null)
             $("notification-tab-" + window.RSVP_GUEST_INTERFACE.viewport())?.click();
         });

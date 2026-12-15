@@ -22,6 +22,15 @@ const households = {
   ABCDEFGH: "04ec1bd3-90c0-491b-873a-baf6db9b4ffb",
   BCDEFGHJ: "3f82ef3b-e67e-4f1d-baa2-a843951191ac",
 };
+const oakPhotographers = [
+  { id: "c157d629-2275-4766-b49b-8ab935068507", name: "Morgan Oak" },
+  { id: "6ac00f55-237d-4a01-b7a5-fb449a4f20e2", name: "Riley Oak" },
+];
+const pinePhotographers = [{ id: "b552430a-20d3-442b-af90-f2db7f72b9fa", name: "Robin Pine" }];
+const householdPhotographers = {
+  [households.ABCDEFGH]: oakPhotographers,
+  [households.BCDEFGHJ]: pinePhotographers,
+};
 const driveFolder = { id: "synthetic-folder", name: "Event photo inbox" };
 const privateFolder = {
   ...driveFolder, mimeType: "application/vnd.google-apps.folder", appProperties: { rsvpPhotoFolder: "1" },
@@ -32,6 +41,7 @@ const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0x
 const changedJpeg = jpeg.map((byte, index) => index === 3 ? byte + 1 : byte);
 const webp = new TextEncoder().encode("RIFFxxxxWEBPpreview");
 const file = { name: "festival.jpg", type: "image/jpeg", size: jpeg.length };
+const defaultUploadPreferences = { guestConcurrency: 2, maxBytes: 8 * 1024 * 1024, convertHeic: true, resizeOversized: true };
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
 const error = code => ({ error: { code } });
 
@@ -49,6 +59,7 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
   const diskObjects = new Map();
   const sessions = new Map();
   const originals = new Map();
+  const backgroundTasks = [];
   const calls = [];
   const folder = { ...privateFolder };
   const canUpload = (householdId, guest = true) => (!guest || (control.published && householdId !== null)) &&
@@ -70,6 +81,7 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
     switch (action) {
       case "settings": {
         if (params.patch) {
+          const { uploadPreferences, ...patch } = params.patch;
           if (Object.hasOwn(params.patch, "uploadsOpen")) {
             preferences.uploadsBeforeRsvp = params.patch.uploadsOpen;
             preferences.uploadsAfterRsvp = params.patch.uploadsOpen;
@@ -78,7 +90,10 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
             preferences.guestAlbumBeforeRsvp = params.patch.guestAlbumVisible;
             preferences.guestAlbumAfterRsvp = params.patch.guestAlbumVisible;
           }
-          Object.assign(preferences, params.patch);
+          Object.assign(preferences, patch);
+          if (uploadPreferences) {
+            preferences.uploadPreferences = { ...defaultUploadPreferences, ...preferences.uploadPreferences, ...uploadPreferences };
+          }
         }
         const before = preferences.guestAlbumBeforeRsvp ?? preferences.guestAlbumVisible;
         const after = preferences.guestAlbumAfterRsvp ?? preferences.guestAlbumVisible;
@@ -101,6 +116,12 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
           && ((control.submitted.has(params.householdId)
             ? preferences.guestAlbumAfterRsvp : preferences.guestAlbumBeforeRsvp) ?? preferences.guestAlbumVisible);
         break;
+      case "guest_photographers": {
+        assert.equal(typeof params.guest, "boolean");
+        const photographers = householdPhotographers[params.householdId] || [];
+        value = { photographers, primaryGuestId: photographers[0]?.id ?? null };
+        break;
+      }
       case "credential":
         if (Object.hasOwn(params, "value")) {
           assert.deepEqual(params.expected, encrypted);
@@ -140,10 +161,12 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
         assert.equal(Object.hasOwn(params, "name"), false);
         assert.equal(Object.hasOwn(params, "path"), false);
         const householdName = params.householdId ? "Oak family" : "Event name";
-        const guestName = params.householdId ? "Guest" : "Organizer name";
+        const photographer = householdPhotographers[params.householdId]?.find(guest => guest.id === params.photographerId);
+        if (params.photographerId && !photographer) return error("PT403");
+        const guestName = params.householdId ? photographer?.name || "Guest" : "Organizer name";
         const name = `${householdName.replaceAll(" ", "-")}_${guestName.replaceAll(" ", "-")}_20270115T080000000000Z.jpg`;
         const path = ["planned", "drive-only"].includes(params.mode) ? null : `${params.id}/${name}`;
-        value = { ...params, householdName, guestName, name, path, status: "reserved", uploadedAt: null,
+        value = { ...params, householdName, guestName, name, path, status: "reserved", uploadedAt: new Date(now).toISOString(),
           displayMetadata: {}, metadataRevision: 0 };
         if (params.mode === "planned")
           value.storageState = { copies: [], staged: [params.storagePlan.primary], autoDone: false, cleanup: null };
@@ -164,6 +187,16 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
         row.metadataRevision++;
         value = row;
         break;
+      case "guest_edit_photographer": {
+        if (!row || row.householdId !== params.householdId || row.status !== "pending" || row.trashedAt ||
+            operations.get(params.id) !== params.token) return error("PT409");
+        const photographer = householdPhotographers[params.householdId]?.find(guest => guest.id === params.photographerId);
+        if (!photographer) return error("PT403");
+        row.displayMetadata = { ...row.displayMetadata, guestName: photographer.name };
+        row.metadataRevision++;
+        value = row;
+        break;
+      }
       case "move_photo": {
         const visible = [...rows.values()].filter(photo => photo.status !== "reserved" && !photo.trashedAt);
         const ranked = preferences.manualOrder.filter(id => visible.some(photo => photo.id === id));
@@ -202,6 +235,8 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
         if (row.trashedAt && !action.startsWith("delete_")) return error("PT409");
         if (action === "thumbnail_ready") {
           row.thumbnailSize = params.size;
+          if (Number.isInteger(params.width) && Number.isInteger(params.height))
+            Object.assign(row, { width: params.width, height: params.height });
           if (Object.hasOwn(params, "takenAt")) {
             row.captureChecked = true;
             row.takenAt = params.takenAt ?? row.takenAt;
@@ -244,6 +279,7 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
         }
         if (action === "delete_mark") {
           if (row.status === "reserved") return error("PT409");
+          if (params.householdId && (row.householdId !== params.householdId || row.status !== "pending")) return error("PT409");
           if (!row.trashedAt) Object.assign(row, {
             trashedAt: new Date(now).toISOString(), trashDrivePending: Boolean(row.driveId),
           });
@@ -340,12 +376,15 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
       },
       upload: async (path, bytes, options) => {
         const thumbnail = path.endsWith("/thumbnail/preview.webp");
-        assert.equal(options.contentType, thumbnail ? "image/webp" : file.type);
+        const bandwidth = path.startsWith("bandwidth/");
+        assert.equal(options.contentType, thumbnail ? "image/webp" : bandwidth ? "image/png" : file.type);
         if (thumbnail) assert.equal(options.upsert, true);
         if (!options.upsert && objects.has(path)) return error("409");
         calls.push({ name: "storageWrite", path, thumbnail });
         if (!thumbnail && control.corruptStorageWrite) bytes = changedJpeg;
         objects.set(path, bytes);
+        if (bandwidth && control.afterBandwidthWrite) await control.afterBandwidthWrite();
+        if (bandwidth && control.rejectBandwidthWrite) return error("503");
         return { data: { path } };
       },
     };
@@ -476,9 +515,11 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
     } : null,
     makeThumbnail: async stream => {
       assert.deepEqual(new Uint8Array(await new Response(stream).arrayBuffer()), jpeg);
+      await control.beforeThumbnail?.();
       if (control.thumbnailUnavailable) throw Error("Synthetic resize limit");
       return { bytes: webp, takenAt: null };
     },
+    waitUntil: task => backgroundTasks.push(task),
   });
   function post(body, { token, origin = site } = {}) {
     return handler(new Request(endpoint, {
@@ -492,12 +533,24 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
       method: "PUT", headers: { Origin: origin, "Content-Type": type }, body: bytes,
     }));
   }
+  function bandwidth(provider, {
+    token = editToken, origin = site, body = new Uint8Array(262144), type = "application/octet-stream", signal,
+  } = {}) {
+    return handler(new Request(endpoint + "?bandwidth=" + provider, {
+      method: "POST", headers: { Origin: origin, "Content-Type": type,
+        ...(token ? { Authorization: "Bearer " + token } : {}) }, body, signal,
+    }));
+  }
+  async function settleThumbnails() {
+    await Promise.all(backgroundTasks.splice(0));
+  }
   async function ok(body, options) {
     const result = await post(body, options);
     assert.equal(result.status, 200, await result.clone().text());
+    await settleThumbnails();
     return result.json();
   }
-  return { post, ok, get, put, control, calls, rows, objects, diskObjects, sessions, originals,
+  return { post, ok, get, put, bandwidth, settleThumbnails, control, calls, rows, objects, diskObjects, sessions, originals,
     advance: ms => { now += ms; }, prefs: preferences, stored: () => encrypted, uploadedDriveFile };
 }
 
@@ -520,6 +573,63 @@ test("requires exact frontend origins, a published invitation and live administr
   setup.control.published = true;
   setup.control.denyQuota = true;
   assert.equal((await setup.post(payload)).status, 429);
+});
+
+test("upload preferences expose safe defaults, allow organizer-only partial updates and enforce the file cap", async () => {
+  const setup = rig();
+  const guest = { code: "ABCDEFGH" };
+  const admin = { token: editToken };
+  const uploadState = (await setup.ok({ action: "state", ...guest })).settings;
+  assert.deepEqual(uploadState.uploadPreferences, defaultUploadPreferences);
+  assert.equal(Object.hasOwn(uploadState, "driveFolder"), false);
+  const save = (uploadPreferences, options = admin) => setup.post({
+    action: "settings", settings: { uploadPreferences },
+  }, options);
+  for (const invalid of [null, {}, [], { guestConcurrency: 4 }, { guestConcurrency: "2" }, { maxBytes: 2097153 },
+    { convertHeic: null }, { resizeOversized: "true" }, { guestConcurrency: 2, driveCredential: "unexpected" }]) {
+    assert.equal((await save(invalid)).status, 400);
+  }
+  const changed = { maxBytes: 2 * 1024 * 1024, guestConcurrency: 1 };
+  assert.equal((await save(changed, { token: viewToken })).status, 403);
+  assert.equal((await setup.post({ action: "settings", ...guest, settings: { uploadPreferences: changed } })).status, 403);
+  const firstSave = await save(changed);
+  assert.equal(firstSave.status, 200);
+  assert.deepEqual((await firstSave.json()).settings.uploadPreferences, { ...defaultUploadPreferences, ...changed });
+  const secondSave = await save({ convertHeic: false });
+  assert.equal(secondSave.status, 200);
+  const expected = { ...defaultUploadPreferences, ...changed, convertHeic: false };
+  assert.deepEqual((await secondSave.json()).settings.uploadPreferences, expected);
+  assert.deepEqual((await setup.ok({ action: "state", ...guest })).settings.uploadPreferences, expected);
+  assert.deepEqual((await setup.ok({ action: "state" }, admin)).settings.uploadPreferences, expected);
+  for (const [scope, options] of [[guest], [{}, admin]]) {
+    const rejected = await setup.post({ action: "reserve", ...scope, ...file, size: expected.maxBytes + 1 }, options);
+    assert.equal(rejected.status, 413);
+    assert.deepEqual(await rejected.json(), { error: "photo_too_large" });
+  }
+  assert.equal(setup.rows.size, 0, "oversized files do not open a reservation or consume a slot");
+  await setup.ok({ action: "reserve", ...guest, ...file, size: expected.maxBytes });
+  assert.equal(setup.rows.size, 1, "the exact configured cap is accepted");
+});
+
+test("guest throttling advertises when to retry without treating the household photo limit as temporary", async () => {
+  const setup = rig();
+  const guest = { code: "ABCDEFGH" };
+  setup.prefs.maxPerHousehold = 1;
+  await setup.ok({ action: "reserve", ...guest, ...file });
+  const overLimit = await setup.post({ action: "reserve", ...guest, ...file });
+  assert.equal(overLimit.status, 429);
+  assert.equal(overLimit.headers.get("Retry-After"), null);
+  assert.deepEqual(await overLimit.json(), { error: "limit_reached" });
+
+  setup.advance(58_100);
+  setup.control.denyQuota = true;
+  const limited = await setup.post({ action: "finish", ...guest, id: organizer }, { origin: alternate });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Access-Control-Allow-Origin"), alternate);
+  assert.equal(limited.headers.get("Access-Control-Expose-Headers"), "Retry-After");
+  assert.equal(limited.headers.get("Retry-After"), "2");
+  assert.deepEqual(await limited.json(), { error: "rate_limited" });
+  assert.equal(setup.calls.some(call => call.args?.p_action === "finish"), false);
 });
 
 test("provider usage is scoped to active administrators with Settings access", async () => {
@@ -557,6 +667,85 @@ test("provider usage is scoped to active administrators with Settings access", a
   assert.equal((await hosted.ok({ action: "provider-status", provider: "disk" }, viewer)).configured, false);
   const customDomain = rig({ supabaseRegion: "us-east-1", supabasePublicUrl: backend });
   assert.equal((await customDomain.ok(supabase, viewer)).deployment, "cloud");
+});
+
+test("the bounded bandwidth probe requires Settings edit and cleans independent synthetic files", async () => {
+  const setup = rig({ disk: true });
+  for (const token of [null, viewToken, inactiveToken, serviceKey])
+    assert.equal((await setup.bandwidth("supabase", { token })).status, 403);
+  assert.equal((await setup.bandwidth("supabase", { origin: "https://foreign.example.invalid" })).status, 403);
+  assert.equal((await setup.bandwidth("supabase&bandwidth=disk")).status, 400);
+  assert.equal((await setup.bandwidth("disk")).status, 409);
+  for (const body of [new Uint8Array(262143), new Uint8Array(262145), new Uint8Array(262144).fill(1)])
+    assert.equal((await setup.bandwidth("supabase", { body })).status, 400);
+  assert.equal((await setup.bandwidth("supabase", { type: "image/png" })).status, 400);
+  assert.equal(setup.calls.some(call => call.name === "storageWrite"), false);
+
+  const saved = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  setup.control.afterBandwidthWrite = async () => {
+    if (setup.objects.size === 3) saved.resolve();
+    await release.promise;
+  };
+  const controller = new AbortController();
+  const responses = [setup.bandwidth("supabase", { signal: controller.signal }),
+    setup.bandwidth("supabase"), setup.bandwidth("supabase")];
+  await saved.promise;
+  for (const bytes of setup.objects.values()) {
+    assert.equal(bytes.byteLength, 262144);
+    assert.equal(Buffer.from(bytes.subarray(0, 8)).toString("hex"), "89504e470d0a1a0a");
+  }
+  controller.abort();
+  const cleanup = setup.settleThumbnails();
+  release.resolve();
+  for (const response of await Promise.all(responses))
+    assert.deepEqual(await response.json(), { ok: true, bytes: 262144 });
+  await cleanup;
+  assert.equal(setup.rows.size, 0);
+  assert.equal(setup.objects.size, 0);
+
+  setup.control.rejectBandwidthWrite = true;
+  assert.equal((await setup.bandwidth("supabase")).status, 503);
+  assert.equal(setup.objects.size, 0, "ambiguous provider writes still get cleaned");
+  setup.control.rejectBandwidthWrite = false;
+  setup.control.rejectRemoval = true;
+  const failedCleanup = await setup.bandwidth("supabase");
+  assert.equal(failedCleanup.status, 503);
+  assert.deepEqual(await failedCleanup.json(), { error: "bandwidth_cleanup_failed" });
+  const [latestCleanup, retryCleanup] = setup.calls.filter(call => call.name === "storageRemove").slice(-2);
+  assert.deepEqual(latestCleanup.paths, retryCleanup.paths);
+});
+
+test("the bandwidth probe uses the enabled Direct Disk and Drive destinations and removes the marked Drive sample", async () => {
+  const setup = rig({ disk: true });
+  await linkDrive(setup);
+  await setup.ok({ action: "settings", settings: {
+    storagePlan: { providers: ["disk", "drive"], primary: "disk", approach: "keep", targets: [] },
+  } }, { token: editToken });
+  assert.equal((await setup.bandwidth("supabase")).status, 409);
+  for (const provider of ["disk", "drive"]) {
+    const response = await setup.bandwidth(provider);
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { ok: true, bytes: 262144 });
+  }
+  const diskWrite = setup.calls.find(call => call.name === "diskWrite");
+  assert.match(diskWrite.path, /^probe\/[0-9a-f-]+$/);
+  const [driveSample] = setup.sessions.values();
+  assert.match(driveSample.name, /^RSVP bandwidth test .*\.png$/);
+  assert.deepEqual(driveSample.parents, [driveFolder.id]);
+  assert.ok(driveSample.appProperties.rsvpBandwidthProbeId);
+  assert.equal(Object.hasOwn(driveSample.appProperties, "rsvpPhotoId"), false);
+  assert.equal(setup.calls.filter(call => call.name === "driveDelete").length, 1);
+  assert.equal(setup.calls.some(call => call.name === "drivePatch"), false);
+  assert.equal(setup.diskObjects.size, 0);
+  assert.equal(setup.originals.size, 0);
+  assert.equal(setup.rows.size, 0);
+
+  setup.control.invalidDriveResult = true;
+  const changed = await setup.bandwidth("drive");
+  assert.deepEqual(await changed.json(), { error: "bandwidth_cleanup_failed" });
+  assert.equal(setup.calls.filter(call => call.name === "driveDelete").length, 1,
+    "permanent deletion requires a private file and the exact probe marker");
 });
 
 test("Direct Disk checks verify the write, read, and deletion and refresh on demand", async () => {
@@ -602,6 +791,81 @@ test("Direct Disk checks verify the write, read, and deletion and refresh on dem
   mismatch = false;
   failDelete = true;
   assert.equal((await disk.status(true)).writable, false, "a failed deletion cannot pass a full check");
+});
+
+test("guest receipts bind photographer edits and pending deletes to the same photo and invitation", async () => {
+  const setup = rig();
+  const guest = { code: "ABCDEFGH" };
+  const other = { code: "BCDEFGHJ" };
+  const admin = { token: editToken };
+  const [primary, second] = oakPhotographers;
+  const [outsider] = pinePhotographers;
+  const roster = await setup.ok({ action: "state", ...guest });
+  assert.deepEqual(roster.photographers, oakPhotographers);
+  assert.equal(roster.primaryGuestId, primary.id);
+  assert.deepEqual((await setup.ok({ action: "state", ...other })).photographers, pinePhotographers);
+  assert.equal((await setup.post({ action: "reserve", ...guest, ...file, photographerId: outsider.id })).status, 403);
+  assert.equal((await setup.post({ action: "reserve", ...file, photographerId: primary.id }, admin)).status, 400);
+
+  const upload = await setup.ok({ action: "reserve", ...guest, ...file, photographerId: primary.id, guestName: outsider.name });
+  const another = await setup.ok({ action: "reserve", ...guest, ...file, photographerId: second.id });
+  const proof = { id: upload.id, receiptToken: upload.receiptToken };
+  const edit = { action: "guest-edit-photographer", ...guest, ...proof, photographerId: second.id };
+  const remove = { action: "guest-delete", ...guest, ...proof, permanent: true };
+
+  assert.equal(setup.rows.get(upload.id).guestName, primary.name);
+  assert.equal((await setup.post(edit)).status, 409, "a reservation is not yet editable");
+  assert.equal((await setup.post(remove)).status, 409, "a reservation is not eligible for guest deletion");
+  for (const photo of [upload, another]) {
+    setup.objects.set(photo.path, jpeg);
+    await setup.ok({ action: "finish", ...guest, id: photo.id });
+  }
+
+  for (const request of [
+    { ...edit, ...other }, { ...edit, id: another.id }, { ...edit, receiptToken: null },
+    { ...edit, receiptToken: upload.receiptToken.replace(/\.[A-Za-z0-9+/]/, match => match === ".A" ? ".B" : ".A") },
+    { ...edit, photographerId: outsider.id }, { ...remove, id: another.id },
+  ]) assert.equal((await setup.post(request)).status, 403);
+  const { code, ...editWithoutInvitation } = edit;
+  assert.equal((await setup.post(editWithoutInvitation, admin)).status, 403);
+  assert.equal((await setup.post({ ...edit, name: "Spoofed guest" })).status, 400);
+  assert.equal((await setup.post({ ...remove, permanent: false })).status, 400);
+  setup.control.published = false;
+  assert.equal((await setup.post(edit)).status, 403);
+  assert.equal((await setup.post(remove)).status, 403);
+  setup.control.published = true;
+  assert.deepEqual(await setup.ok(edit), { ok: true });
+  const review = await setup.ok({ action: "state" }, admin);
+  const edited = review.photos.find(photo => photo.id === upload.id);
+  assert.equal(edited.guestName, second.name);
+  assert.equal(edited.metadataRevision, 1);
+  assert.equal(edited.name, upload.path.split("/")[1]);
+  assert.deepEqual(setup.objects.get(upload.path), jpeg);
+  assert.deepEqual((await setup.ok({ action: "state", ...guest })).photos, []);
+
+  await setup.ok({ action: "approve", id: another.id }, admin);
+  for (const action of [edit, remove]) {
+    const response = await setup.post({ ...action, id: another.id, receiptToken: another.receiptToken });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "photo_not_pending" });
+  }
+
+  setup.control.rejectRemoval = true;
+  assert.deepEqual(await setup.ok(remove), { ok: true, pendingCleanup: true });
+  const duringCleanup = await setup.ok({ action: "state", ...guest });
+  assert.equal(duringCleanup.remaining, 2);
+  assert.deepEqual(duringCleanup.photos.map(photo => photo.id), [another.id]);
+  assert.equal((await setup.post(edit)).status, 404);
+  setup.control.rejectRemoval = false;
+  assert.deepEqual(await setup.ok(remove), { ok: true });
+  assert.deepEqual(await setup.ok(remove), { ok: true }, "a finished deletion can be acknowledged again");
+  assert.equal(setup.rows.has(upload.id), false);
+  assert.equal(setup.objects.has(upload.path), false);
+  assert.equal(setup.objects.has(`${upload.id}/thumbnail/preview.webp`), false);
+  assert.equal(setup.rows.has(another.id), true);
+
+  setup.advance(60 * 60 * 1000);
+  assert.equal((await setup.post(remove)).status, 403, "an expired receipt is rejected even for an absent photo");
 });
 
 test("organizers edit photo attribution without changing private originals or exposing comments", async () => {
@@ -720,6 +984,7 @@ test("Guest Preview requires album and preview access, returns guest data, and n
   for (const preview of [samplePreview, namedPreview]) {
     assert.deepEqual(preview.settings, {
       mode: "supabase", uploadsOpen: true, guestAlbumVisible: true, maxPerHousehold: 3,
+      uploadPreferences: defaultUploadPreferences,
     });
     assert.deepEqual(preview.photos.map(photo => photo.id), [upload.id]);
     assert.equal(preview.photos[0].name, previouslyPublished.name);
@@ -735,7 +1000,7 @@ test("Guest Preview requires album and preview access, returns guest data, and n
   ]);
   for (const call of setup.calls.slice(offset))
     assert.ok(call.name === "admin_get_access" || call.name === "admin_guest_preview" ||
-      call.name === "rsvp_photo_state" && ["settings", "list", "album_access", "upload_access"].includes(call.args.p_action), call.name);
+      call.name === "rsvp_photo_state" && ["settings", "list", "album_access", "upload_access", "guest_photographers"].includes(call.args.p_action), call.name);
 
   const [{ url, thumbnailUrl }] = namedPreview.photos;
   assert.equal((await setup.post({ action: "state", ...guest })).status, 403);
@@ -863,6 +1128,56 @@ test("guest upload access follows RSVP independently of the album and shares the
   await setup.ok({ action: "finish", id: organizerUpload.id }, admin);
 });
 
+test("parallel upload receipts confirm both originals before background thumbnails finish", { timeout: 5000 }, async () => {
+  const setup = rig();
+  const guest = { code: "ABCDEFGH" };
+  const admin = { token: editToken };
+  const guestUpload = await setup.ok({ action: "reserve", ...guest, ...file });
+  await setup.ok({ action: "settings", settings: {
+    storagePlan: { providers: ["supabase"], primary: "supabase", approach: "keep", targets: [] },
+  } }, admin);
+  const adminUpload = await setup.ok({ action: "reserve", ...file }, admin);
+  for (const upload of [guestUpload, adminUpload]) setup.objects.set(upload.path, jpeg);
+
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let decoderCalls = 0;
+  setup.control.beforeThumbnail = async () => {
+    decoderCalls++;
+    started.resolve();
+    await release.promise;
+  };
+  const guestFinish = { action: "finish", ...guest, id: guestUpload.id };
+  const adminFinish = { action: "finish", id: adminUpload.id };
+  try {
+    const receipts = await Promise.all([setup.post(guestFinish), setup.post(adminFinish, admin)]);
+    for (const receipt of receipts) {
+      assert.equal(receipt.status, 200);
+      assert.deepEqual(await receipt.json(), { ok: true });
+    }
+    await started.promise;
+    assert.equal(decoderCalls, 1, "thumbnail decoders must not compete in one Edge worker");
+    for (const { id, path } of [guestUpload, adminUpload]) {
+      assert.equal(setup.rows.get(id).status, "pending");
+      assert.equal(setup.rows.get(id).thumbnailSize, undefined);
+      assert.deepEqual(setup.objects.get(path), jpeg);
+    }
+    const actions = () => setup.calls.filter(call => call.name === "rsvp_photo_state").map(call => call.args.p_action);
+    const operations = actions().filter(action => action === "lock" || action === "finish").length;
+    assert.equal((await setup.post(guestFinish)).status, 200);
+    assert.equal((await setup.post(adminFinish, admin)).status, 200);
+    assert.equal((await setup.post({ ...guestFinish, code: "BCDEFGHJ" })).status, 404);
+    assert.equal(actions().filter(action => action === "lock" || action === "finish").length, operations,
+      "a duplicate confirmation works during thumbnail generation without another lock or write");
+  } finally {
+    release.resolve();
+    await setup.settleThumbnails();
+  }
+  assert.equal(decoderCalls, 2);
+  for (const { id } of [guestUpload, adminUpload])
+    assert.deepEqual(setup.objects.get(`${id}/thumbnail/preview.webp`), webp);
+});
+
 test("signed Storage uploads require matching households, sizes, image signatures and review before guests can view", async () => {
   const setup = rig();
   const firstGuest = { code: "ABCDEFGH" };
@@ -874,7 +1189,9 @@ test("signed Storage uploads require matching households, sizes, image signature
     assert.equal((await setup.post({ action: "reserve", ...firstGuest, ...input })).status, 400);
   const upload = await setup.ok({ action: "reserve", ...firstGuest, ...file, householdName: "Spoofed household",
     guestName: "Spoofed guest", adminId: organizer });
-  assert.deepEqual(upload, { id: upload.id, uploadType: "supabase", bucket: "rsvp-photos",
+  const { receiptToken, ...destination } = upload;
+  assert.match(receiptToken, /^\d{10}\.[A-Za-z0-9+/]{43}=$/);
+  assert.deepEqual(destination, { id: upload.id, uploadType: "supabase", bucket: "rsvp-photos",
     path: `${upload.id}/Oak-family_Guest_20270115T080000000000Z.jpg`, token: "synthetic-upload-token" });
   assert.equal((await setup.post({ action: "finish", ...firstGuest, id: upload.id })).status, 422);
   setup.objects.set(upload.path, jpeg.subarray(0, jpeg.length - 1));
@@ -950,17 +1267,80 @@ test("signed Storage uploads require matching households, sizes, image signature
   assert.equal((await setup.get(gallery.photos[0].url)).status, 404);
 });
 
-test("existing thumbnail backfill records the EXIF date once without replacing private image bytes", async () => {
+test("Photo Review recovery confirms intact Supabase originals and preserves attribution and review", async () => {
+  const setup = rig(), admin = await linkDrive(setup);
+  const guest = { code: "ABCDEFGH", photographerId: oakPhotographers[1].id };
+  const storagePlan = { providers: ["supabase", "drive"], primary: "supabase",
+    approach: "move-approval", targets: ["drive"] };
+  await setup.ok({ action: "settings", settings: { storagePlan } }, admin);
+  const saved = await setup.ok({ action: "reserve", ...guest, ...file });
+  const absent = await setup.ok({ action: "reserve", ...guest, ...file });
+  const corrupt = await setup.ok({ action: "reserve", ...guest, ...file });
+  const expired = await setup.ok({ action: "reserve", ...file }, admin);
+  setup.rows.get(expired.id).uploadedAt = "2020-01-01T00:00:00Z";
+  setup.objects.set(saved.path, jpeg);
+  setup.objects.set(corrupt.path, jpeg.subarray(0, -1));
+  setup.objects.set(expired.path, jpeg);
+  setup.advance(60_000);
+  const recent = await setup.ok({ action: "reserve", ...file }, admin);
+  setup.objects.set(recent.path, jpeg);
+  setup.control.published = false;
+
+  for (const token of [undefined, viewToken, inactiveToken, noSettingsToken])
+    assert.equal((await setup.post({ action: "recover-upload" }, { token })).status, 403);
+  assert.equal((await setup.post({ action: "recover-upload", code: guest.code }, admin)).status, 403);
+  assert.equal((await setup.post({ action: "recover-upload", ids: [saved.id], cursor: recent.id }, admin)).status, 400);
+  assert.equal((await setup.post({ action: "recover-upload", ids: [saved.id, saved.id.toUpperCase()] }, admin)).status, 400);
+  assert.deepEqual((await setup.ok({ action: "state" }, admin)).photos, []);
+
+  const ids = [saved.id, absent.id, corrupt.id, expired.id, recent.id];
+  assert.deepEqual(await setup.ok({ action: "recover-upload", ids }, admin),
+    { recovered: 1, skipped: 3, failed: 1, cursor: null });
+  assert.equal(setup.rows.get(saved.id).status, "pending");
+  assert.equal(setup.rows.get(saved.id).householdId, households.ABCDEFGH);
+  assert.equal(setup.rows.get(saved.id).guestName, oakPhotographers[1].name);
+  assert.deepEqual(setup.rows.get(saved.id).storageState.copies, ["supabase"]);
+  assert.deepEqual(setup.objects.get(saved.path), jpeg);
+  assert.equal(setup.originals.size, 0);
+  for (const item of [absent, corrupt, expired, recent]) assert.equal(setup.rows.get(item.id).status, "reserved");
+  assert.deepEqual(await setup.ok({ action: "recover-upload", ids: [saved.id] }, admin),
+    { recovered: 0, skipped: 1, failed: 0, cursor: null });
+});
+
+test("Photo Review recovery batches and concurrent requests only confirm each reservation once", async () => {
+  const setup = rig();
+  const admin = { token: editToken };
+  const uploads = await Promise.all(Array.from({ length: 7 }, () => setup.ok({ action: "reserve", ...file }, admin)));
+  for (const upload of uploads) setup.objects.set(upload.path, jpeg);
+  setup.advance(60_000);
+
+  const firstTwo = await Promise.all(Array.from({ length: 2 }, async () => {
+    const response = await setup.post({ action: "recover-upload", ids: [uploads[0].id] }, admin);
+    assert.equal(response.status, 200);
+    return response.json();
+  }));
+  assert.equal(firstTwo.reduce((sum, result) => sum + result.recovered, 0), 1);
+  assert.equal(firstTwo.reduce((sum, result) => sum + result.skipped, 0), 1);
+  const firstPage = await setup.ok({ action: "recover-upload" }, admin);
+  assert.equal(firstPage.recovered, 5);
+  assert.match(firstPage.cursor, /^[a-f0-9-]{36}$/);
+  const secondPage = await setup.ok({ action: "recover-upload", cursor: firstPage.cursor }, admin);
+  assert.deepEqual(secondPage, { recovered: 1, skipped: 0, failed: 0, cursor: null });
+  assert.equal(setup.calls.filter(call => call.args?.p_action === "finish").length, 7);
+  assert.ok([...setup.rows.values()].every(photo => photo.status === "pending"));
+});
+
+test("existing thumbnail backfill records the EXIF date and original dimensions once without replacing image bytes", async () => {
   const setup = rig(), admin = { token: editToken };
   const example = Buffer.from("ffd8ffc00008080001000103ffda", "hex");
-  for (const [bytes, expected] of [
-    [jpegWithExif(example, captureExif("2024:02:29 13:15:23")), "2024-02-29T13:15:23"],
-    [example, undefined],
+  for (const [bytes, expected, captureChecked] of [
+    [jpegWithExif(example, captureExif("2024:02:29 13:15:23")), "2024-02-29T13:15:23", false],
+    [example, undefined, true],
   ]) {
     const upload = await setup.ok({ action: "reserve", ...file, size: bytes.length }, admin);
     const row = setup.rows.get(upload.id);
     const thumbnail = `${upload.id}/thumbnail/preview.webp`;
-    Object.assign(row, { status: "approved", thumbnailSize: webp.length, captureChecked: false });
+    Object.assign(row, { status: "approved", thumbnailSize: webp.length, captureChecked, width: null, height: null });
     setup.objects.set(upload.path, bytes);
     setup.objects.set(thumbnail, webp);
     const before = setup.calls.length;
@@ -972,6 +1352,7 @@ test("existing thumbnail backfill records the EXIF date once without replacing p
     const listed = (await setup.ok({ action: "state" }, admin)).photos.find(photo => photo.id === row.id);
     assert.equal(listed.captureChecked, true);
     assert.equal(listed.takenAt, expected);
+    assert.deepEqual([listed.width, listed.height], [1, 1]);
     const attribution = { householdName: "Event name", guestName: "Organizer name", ...(expected && { takenAt: expected }) };
     const guest = await setup.ok({ action: "state", code: "ABCDEFGH" });
     const preview = await setup.ok({ action: "preview-state", householdId: null }, { token: viewToken });
@@ -979,6 +1360,8 @@ test("existing thumbnail backfill records the EXIF date once without replacing p
       const photo = album.photos.find(item => item.id === row.id);
       assert.deepEqual(photo.attribution, attribution);
       assert.equal(Object.hasOwn(photo, "captureChecked"), false);
+      assert.equal(Object.hasOwn(photo, "width"), false);
+      assert.equal(Object.hasOwn(photo, "height"), false);
     }
     assert.equal(setup.objects.get(thumbnail), webp);
   }
@@ -1138,7 +1521,9 @@ test("Drive-only hands a session URL to guests, verifies the private upload and 
   await setup.ok({ action: "settings", settings: { mode: "drive-only" } }, admin);
   const upload = await setup.ok({ action: "reserve", code: "ABCDEFGH", ...file });
   const row = setup.rows.get(upload.id);
-  assert.deepEqual(upload, {
+  const { receiptToken, ...destination } = upload;
+  assert.match(receiptToken, /^\d{10}\.[A-Za-z0-9+/]{43}=$/);
+  assert.deepEqual(destination, {
     id: row.id, uploadUrl: driveSession(row.driveId), method: "PUT",
     headers: { "Content-Type": "image/jpeg" }, uploadType: "drive",
   });
@@ -1184,6 +1569,13 @@ test("backfill and Move to Drive keep the thumbnail and require the exact Drive 
   setup.control.thumbnailUnavailable = true;
   await setup.ok({ action: "finish", ...ref }, admin);
   assert.equal((await setup.ok({ action: "state" }, admin)).photos[0].thumbnailUrl, undefined);
+  for (const action of [{ action: "drive-move", ...ref }, { action: "move-photos", provider: "drive", ...ref }]) {
+    const denied = await setup.post(action, admin);
+    assert.equal(denied.status, 409);
+    assert.deepEqual(await denied.json(), { error: "storage_provider_disabled" });
+  }
+  assert.equal(setup.originals.size, 0);
+  await setup.ok({ action: "settings", settings: { mode: "drive-copy" } }, admin);
   assert.equal((await setup.post({ action: "drive-move", ...ref }, admin)).status, 422);
   assert.equal(setup.originals.size, 0);
   assert.equal(setup.objects.has(upload.path), true);
@@ -1199,6 +1591,7 @@ test("backfill and Move to Drive keep the thumbnail and require the exact Drive 
   const driveCopy = setup.originals.get(row.driveId);
   driveCopy.data = jpeg.map((byte, index) => index === 3 ? byte + 1 : byte);
   setup.control.rejectRemoval = false;
+  await setup.ok({ action: "settings", settings: { mode: "supabase" } }, admin);
   const removals = setup.calls.filter(call => call.name === "storageRemove").length;
   assert.equal((await setup.post({ action: "drive-move", ...ref }, admin)).status, 502);
   assert.equal(setup.calls.filter(call => call.name === "storageRemove").length, removals);
@@ -1248,6 +1641,11 @@ test("Move to Supabase verifies staged bytes and rechecks the published destinat
   const original = setup.originals.get(driveId);
   const drivePatches = () => setup.calls.filter(call => call.name === "drivePatch");
 
+  const denied = await setup.post(move, admin);
+  assert.equal(denied.status, 409);
+  assert.deepEqual(await denied.json(), { error: "storage_provider_disabled" });
+  assert.equal(row.stagedSupabasePath, undefined);
+  await setup.ok({ action: "settings", settings: { mode: "drive-copy" } }, admin);
   setup.control.corruptStorageWrite = true;
   assert.equal((await setup.post(move, admin)).status, 409);
   const stagedPath = row.stagedSupabasePath;
@@ -1271,6 +1669,7 @@ test("Move to Supabase verifies staged bytes and rechecks the published destinat
   assert.deepEqual(new Uint8Array(await (await setup.get(pending.url)).arrayBuffer()), jpeg);
 
   setup.control.rejectDrivePatch = false;
+  await setup.ok({ action: "settings", settings: { mode: "drive-only" } }, admin);
   setup.objects.set(stagedPath, changedJpeg);
   assert.equal((await setup.post(move, admin)).status, 409);
   assert.equal(drivePatches().length, 1);
@@ -1455,11 +1854,13 @@ test("deletion removes private copies from interrupted moves and preserves other
   const setup = rig();
   const admin = await linkDrive(setup);
   const retired = await finishOriginal(setup, admin, "supabase");
+  await setup.ok({ action: "settings", settings: { mode: "drive-copy" } }, admin);
   setup.control.rejectRemoval = true;
   const moveToDrive = { action: "move-photos", id: retired.id, provider: "drive" };
   assert.deepEqual(await setup.ok(moveToDrive, admin), { ok: true, pendingCleanup: true });
   setup.control.rejectRemoval = false;
   const staged = await finishOriginal(setup, admin, "drive-only");
+  await setup.ok({ action: "settings", settings: { mode: "drive-copy" } }, admin);
   setup.control.corruptStorageWrite = true;
   const moveToSupabase = { action: "move-photos", id: staged.id, provider: "supabase" };
   assert.equal((await setup.post(moveToSupabase, admin)).status, 409);
@@ -1633,6 +2034,21 @@ test("manual moves to Direct Disk can adopt an existing Supabase original and re
   const diskPath = row.id + "/original.jpg";
   const diskMove = { action: "move-photos", id: row.id, provider: "disk" };
   assert.equal((await setup.post(diskMove, { token: viewToken })).status, 403);
+  const denied = await setup.post(diskMove, admin);
+  assert.equal(denied.status, 409);
+  assert.deepEqual(await denied.json(), { error: "storage_provider_disabled" });
+  assert.equal(row.mode, "supabase");
+  assert.equal(setup.diskObjects.size, 0);
+  await setup.ok({ action: "settings", settings: { storagePlan: {
+    providers: ["supabase", "disk"], primary: "supabase", approach: "keep", targets: [],
+  } } }, admin);
+  setup.control.rejectRemoval = true;
+  assert.deepEqual(await setup.ok(diskMove, admin), { ok: true, pendingCleanup: true });
+  assert.equal(row.storageState.cleanup.keep, "disk");
+  await setup.ok({ action: "settings", settings: { storagePlan: {
+    providers: ["supabase"], primary: "supabase", approach: "keep", targets: [],
+  } } }, admin);
+  setup.control.rejectRemoval = false;
   await setup.ok(diskMove, admin);
   assert.deepEqual(row.storageState.copies, ["disk"]);
   assert.deepEqual(setup.diskObjects.get(diskPath), jpeg);
@@ -1643,6 +2059,34 @@ test("manual moves to Direct Disk can adopt an existing Supabase original and re
   assert.deepEqual(row.storageState.copies, ["supabase"]);
   assert.deepEqual(setup.objects.get(path), jpeg);
   assert.equal(setup.diskObjects.has(diskPath), false);
+});
+
+test("manual moves honor the enabled storage plan while reserved approvals and existing copies still work", async () => {
+  const setup = rig();
+  const admin = await linkDrive(setup);
+  const savePlan = storagePlan => setup.ok({ action: "settings", settings: { storagePlan } }, admin);
+  await savePlan({ providers: ["supabase", "drive"], primary: "supabase", approach: "copy-approval", targets: ["drive"] });
+  const upload = await setup.ok({ action: "reserve", ...file }, admin);
+  const row = setup.rows.get(upload.id);
+  setup.objects.set(upload.path, jpeg);
+  await setup.ok({ action: "finish", id: row.id }, admin);
+  await savePlan({ providers: ["supabase"], primary: "supabase", approach: "keep", targets: [] });
+
+  for (const action of [{ action: "move-photos", provider: "drive" }, { action: "drive-move" }]) {
+    const denied = await setup.post({ ...action, id: row.id }, admin);
+    assert.equal(denied.status, 409);
+    assert.deepEqual(await denied.json(), { error: "storage_provider_disabled" });
+  }
+  assert.deepEqual(row.storageState.copies, ["supabase"]);
+  assert.equal(setup.originals.size, 0);
+
+  await setup.ok({ action: "approve", id: row.id }, admin);
+  assert.deepEqual(row.storageState.copies, ["supabase", "drive"]);
+  const id = row.driveId;
+  await setup.ok({ action: "remove-copy", provider: "drive", id: row.id }, admin);
+  assert.deepEqual(row.storageState.copies, ["supabase"]);
+  assert.equal(setup.originals.get(id).result.trashed, true);
+  assert.deepEqual(setup.objects.get(upload.path), jpeg);
 });
 
 test("Drive can be the initial provider and recover an unconfirmed upload before making a Direct Disk copy", async () => {

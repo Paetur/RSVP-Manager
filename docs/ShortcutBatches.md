@@ -1,16 +1,15 @@
 # Apple Shortcuts invitation batches — implementation and pilot
 
-Alpha.8 includes the experimental database and API, synthetic pilot tools and organizer interface.
-The feature is off by default. Native Shortcut installation and iPhone/WhatsApp acceptance are pending.
-The organizer guide covers batch selection, history, retries, resume and household visits. [Organizer guide](ShortcutOrganizer.md)
+Apple Shortcuts is experimental and **disabled by default**. The
+[organizer guide](ShortcutOrganizer.md) covers preparing batches, reviewing
+history, retrying and tracking household visits. See [installation and recovery](#installation-and-recovery)
+for what happens to a batch when you restore a backup.
 
-Phase B now also has preparatory tools: a durable reference device runner,
-an isolated local HTTPS test site, normal test-administrator sign-in and reviewed
-batch preparation, plus native iPhone authoring instructions. Start with
-[the phone action check](ShortcutsWhatsAppProbe.md),
-[HTTPS setup](ShortcutsTestSite.md) and
-[the native runner/upload-only guide](ShortcutsNativeRunner.md).
-These tools do not constitute an installed or accepted native Shortcut.
+Use a separate test installation for the six-household pilot. Start with the
+[phone action check](ShortcutsWhatsAppProbe.md), set up the
+[HTTPS test site](ShortcutsTestSite.md) and follow the
+[native runner and upload instructions](ShortcutsNativeRunner.md).
+Verify the native actions on the intended iPhone before any live use.
 
 The integration extends existing household delivery drafts. It does not send
 WhatsApp Business API messages or change administrator account invitations.
@@ -18,7 +17,15 @@ Email, SMS, ordinary WhatsApp, postal and Manual workflows remain available.
 
 ## Experimental application setting
 
-The installation-wide flag `app_private.shortcut_runtime.enabled` starts false. The existing authenticated `admin_load_data().settings.apple_shortcuts_enabled` exposes only its Boolean value. Settings edit permission and a live session are required for `admin_set_shortcuts_enabled(p_enabled boolean, p_expected boolean)`; the expected value rejects a stale update. The organizer edits it with the normal pencil/Save/Cancel controls in **Settings → Interface → Apple Shortcuts (experimental)**. It is separate from personal Auth account preferences.
+With Settings edit permission, open **Settings → Interface → Experimental**.
+Choose the pencil, select **Enable Apple Shortcuts** and choose **Save**.
+This setting applies to the whole installation.
+
+The flag `app_private.shortcut_runtime.enabled` starts false. The authenticated
+`admin_load_data()` response exposes it as `settings.apple_shortcuts_enabled`.
+The editor calls `admin_save_experimental_settings` with the new and expected
+values for both Shortcuts and Database Connection visibility. The server
+requires a live session and rejects stale changes.
 
 While disabled, batch creation, renewal, new claims and image retrieval are rejected server-side. Valid scoped manifest requests return status only and an empty `invitations` array. Existing authenticated, idempotent result callbacks remain available for upload recovery; revocation remains available. Disabling never implies Sent or Verified sent. Restore/reset revokes existing capabilities and resets this flag to false. Publication, permission, reviewed-draft and HTTPS requirements still apply after enabling.
 
@@ -95,10 +102,9 @@ household invitation code never authorizes a batch operation. Every device
 request uses `Authorization: Bearer <batch capability>`, without credentials in
 query strings or image URLs. Responses are `no-store` and `no-referrer`.
 
-The API must be reached through HTTPS. The existing HTTP development VM is not
-an iPhone HTTPS callback deployment. Source tests use synthetic HTTPS Request
-objects and no external network; they do not claim TLS deployment acceptance.
-The dedicated pilot additionally checks real HTTPS routing. Supabase terminates
+Use HTTPS for the website and callback API. The source tests use synthetic
+HTTPS requests without external network access. Verify actual HTTPS routing
+on the pilot installation. Supabase terminates
 TLS before its isolate and shortens the route to `/invitation-shortcuts/...`.
 The deployed adapter restores the configured public route only when the hosted
 `DENO_DEPLOYMENT_ID` is present and the gateway reports HTTPS; standalone HTTP
@@ -188,7 +194,7 @@ temporary service failures (503). Internal SQL/provider details are not returned
 Pre-auth global/source/token limits are separate from guest RSVP capacity; the
 global limit is checked before allocating new caller buckets.
 
-## Interruption and upcoming Shortcut actions
+## Handling interruptions
 
 Each claim has a five-minute processing lease. Persist a claim ID before asking
 for it; `claimed:true` permits that run once. A repeated claim returns
@@ -196,7 +202,7 @@ for it; `claimed:true` permits that run once. A repeated claim returns
 send again automatically. An expired claim becomes Unknown, never Pending.
 An existing authorized claim can still upload its result after lease expiry.
 
-The device-side implementation in Phase B must:
+Follow these steps in the device runner.
 
 1. Receive the batch base/ID and short-lived authorization without putting a
    reusable credential in an HTTPS URL. Apple supports clipboard input to a
@@ -210,8 +216,8 @@ The device-side implementation in Phase B must:
    results and retry their upload without repeating WhatsApp actions. After
    credential expiry, obtain renewed authorization while retaining the outbox.
 
-This action sequence is a contract for Phase B, not an installed or physically
-tested Shortcut. A launch link or Shortcut completion is not a delivery receipt.
+A launch link or completed Shortcut cannot confirm delivery. Review the
+actual outcome before marking an invitation Sent.
 
 The reference module `js/shortcut-device-runner.js` tests those checkpoints with
 injected HTTP, atomic storage and app-action adapters. Native Shortcuts does not
@@ -221,8 +227,8 @@ storage failures, expired authorization, callback-only retry and duplicate runs.
 The technical test page uses transactional IndexedDB only for its optional
 browser dry run. It refuses browser live actions.
 
-`tools/prepare-shortcuts-pilot.mjs` is an alternative operator CLI for dedicated
-test installations. It requires an explicit expected project reference, normal
+Development checkouts also include an optional pilot preparation tool,
+`tools/prepare-shortcuts-pilot.mjs`, for dedicated test installations. It requires an explicit expected project reference, normal
 administrator JWT and private stdin/runtime files; it never publishes an event
 or creates an Auth session. Its supported guest/contact RPC fixtures are checked
 against the same review validator as the browser helper. Keep private artifacts
@@ -257,7 +263,7 @@ The page acknowledges after two animation frames when rendered and visible,
 without a dwell-time threshold. Receipt retries are
 idempotent; household row locking groups reloads/parallel receipts within
 15 minutes. First/latest/count are stored on `households`, in UTC, independently
-of RSVP state and delivery attempts. They are available for the Phase C view.
+of RSVP state and delivery attempts. Organizers can see these counts in household details.
 
 The gateway filters recognizable preview bots and prefetch/prerender hints.
 Authorized preview routes never issue receipts. A verified active administrator
@@ -269,26 +275,37 @@ guest-facing errors.
 
 ## Installation and recovery
 
-Fresh installations use the current baseline or its generated installer, with the experiment disabled. Do not replay that installer over an installed event. The current contract has 43 application backup tables; envelope format 2 and the existing 20 MB limit remain. Earlier 40-table exports are not adapted.
+### Set up or update
 
-For existing installations, follow the [existing-installation instructions](README.md#existing-installations). Rehearse the scoped change against a disposable copy and retain a protected backup before applying it. Verify data, private images, permissions, unpublished state and the installed contract afterward.
+- **New installation** — Apply the [baseline or generated installer](../INSTALL.md#new-installation) once to an empty application schema. Shortcuts starts disabled.
+- **Existing installation** — Follow the [update instructions](../INSTALL.md#existing-installations). Rehearse the scoped changes on a disposable copy and retain a protected backup. Preserve data, private images, permissions and the current publication setting. Never replay the fresh installer on an existing event.
+- **HTTPS deployment** — Use matching releases of the website and backend. Automatic setup deploys `guest-gateway` and `admin-invitations`. Deploy and [configure the optional `invitation-shortcuts` function](#https-and-credentials) separately.
 
-Deploy the guest gateway and guest JavaScript with compatible backend changes. The optional Shortcuts function requires an HTTPS-configured installation.
-Generated Studio entrypoints are under `supabase/studio/`; the separate
-administrator invitation bundle is unchanged. Automatic setup still deploys its
-existing two required functions; the optional Shortcuts function is separate.
+### Recover a backup
 
-Full/no-log backups retain durable batch history and visit totals; Partial
-planning templates exclude batches and reset visits. Credentials, active leases,
-visit receipts and runtime test allowlists are excluded. A successful clean,
-replacement, Wipe or Partial restore rotates automation/visit generations and
-revokes operational state; preview rollback preserves it. Restoring history
-never restores an active ability to send. Relational actor IDs participate in
-existing cross-identity restore mapping.
+Current application backups use **format 3**, schema `20261114034908` and
+a **44-table manifest**. Restore checks the exact column definitions.
+The opened JSON and the compressed file must each fit within 20 MiB.
+Recover older exports on a matching installation. Download a fresh Full
+backup after updating. See [backup compatibility and infrastructure recovery](Backups.md#current-format-and-infrastructure-recovery).
+
+| Backup | Shortcuts history and invitation visits |
+|---|---|
+| Full, with or without activity logs | Keeps batches, items, attempts and household visit totals. Restore maps administrator references to the destination accounts. |
+| Partial planning template | Excludes batches and resets household visit totals. |
+
+Device credentials, active processing leases, visit receipts and test allowlists
+stay outside the backup. Back up [Photo Sharing records and files](PhotoSharing.md#recover-existing-photos) separately.
+
+Restore requires an unpublished destination. A completed restore or wipe
+disables Shortcuts, revokes batch access and invalidates old visit receipts.
+A rehearsal rolls back those changes. Before enabling Shortcuts again,
+review the restored history and any saved device results to avoid duplicate
+messages.
 
 ## Verification boundary
 
-Run the focused acceptance without credentials or a populated database:
+Run these checks with disposable data. They require no live credentials.
 
 ```sh
 node tests/shortcut-batches-db.cjs
@@ -307,4 +324,6 @@ and independent visit/RSVP state. Browser checks cover visible-page tracking,
 hidden/prerender deferral and preview exclusion. Existing channel/template,
 guest privacy, backup/restore and installer checks cover regressions.
 
-These source passes do not establish physical Shortcut installation, actual WhatsApp sending, native Apple/WebKit acceptance, a full security audit or release CI. Phase C is implemented behind the disabled experimental setting. Phase B has reference/helper preparation; native artifact and phone acceptance remain pending. Separate deployment and PostgreSQL evidence must identify the exact tested target.
+Record the target installation and database version separately. The source
+checks cannot confirm native Shortcut installation or WhatsApp delivery.
+Use the [iPhone pilot](ShortcutsNativeRunner.md) to verify those steps.

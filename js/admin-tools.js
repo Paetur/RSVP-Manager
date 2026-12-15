@@ -762,13 +762,11 @@
     return true;
   }
   function renderTabs(host, entries, selected, select) {
+    const restoreFocus = host.contains(document.activeElement);
     host.replaceChildren();
     for (const [value, label] of entries) {
-      const button = ctx.R.dom(
-        "button",
-        { type: "button", role: "tab" },
-        label,
-      );
+      const button = ctx.R.dom("button", { type: "button" }, label);
+      button.setAttribute("role", "tab");
       button.dataset.translationTab = value;
       button.classList.toggle("active", value === selected);
       button.setAttribute("aria-selected", String(value === selected));
@@ -778,6 +776,7 @@
       });
       host.append(button);
     }
+    if (restoreFocus) host.querySelector('[aria-selected="true"]')?.focus();
   }
   function renderWelcomeTranslations() {
     const host = $("foodTranslationGrid");

@@ -29,14 +29,29 @@ files = [pathlib.Path(name) for name in [
 ]]
 for screenshot in (
     'ipad-database-connection.png',
+    'ipad-event-messages.png',
+    'ipad-food-group-editor.png',
+    'ipad-food-groups.png',
+    'ipad-interface-settings.png',
+    'ipad-languages.png',
+    'ipad-other.png',
+    'ipad-photo-activity.png',
+    'ipad-photo-appearance.png',
     'ipad-photo-direct-disk.png',
     'ipad-photo-google-drive.png',
     'ipad-photo-guest-access.png',
     'ipad-photo-review.png',
     'ipad-photo-storage.png',
     'ipad-photo-supabase.png',
+    'ipad-photo-uploads.png',
     'ipad-restore-rehearsal.png',
+    'phone-guest-photo-uploads.png',
     'phone-guest-responses-photos.png',
+    'phone-guest-uploads-closed.png',
+    'phone-interface.png',
+    'phone-other-category.png',
+    'phone-publication.png',
+    'phone-storage-drive-setup.png',
 ):
     guide_image = pathlib.Path('docs/images') / screenshot
     if (source / guide_image).is_file():
@@ -53,6 +68,16 @@ for folder, suffixes in [
                  and not any(part.startswith('.') for part in p.relative_to(source).parts)
                  and p.relative_to(source).as_posix() not in SHORTCUTS_PILOT_SCRIPTS
                  and p.relative_to(source) not in RETIRED_WEBSITE_FILES)
+# The photo worker loads these binary decoders on demand. Keep their notices
+# together with the scripts and exclude unrelated files under js/.
+photo_assets = pathlib.Path('js/vendor/photo-preparation')
+if (source / photo_assets).is_dir():
+    files.extend(photo_assets / name for name in ('README.md', 'manifest.json'))
+    for asset in (source / photo_assets).glob('*/*'):
+        if asset.parent.name.startswith('.') or not asset.is_file():
+            continue
+        if asset.name in {'libheif.wasm', 'sip.wasm', 'README.ijg', 'LICENSE'} or asset.name.startswith('LICENSE.'):
+            files.append(asset.relative_to(source))
 for name in files:
     origin = (source / name).resolve()
     if not origin.is_relative_to(source):

@@ -236,13 +236,15 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   align-items: start;
 }
-.application-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.application-card-heading h2 { margin: 0; font-size: 1.05rem; }
+.application-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 16px; margin-bottom: 18px; }
+.application-card-heading h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.application-card-heading .application-status-badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .application-status-badge { display: inline-block; border-radius: 6px; padding: 3px 8px; background: var(--light); color: var(--muted); font-size: .76rem; font-weight: 400; white-space: nowrap; }
 .application-status-badge.published { color: var(--action-text); }
 .publication-summary { margin: 0 0 18px; }
 .publication-summary > div { display: grid; grid-template-columns: minmax(120px, .35fr) minmax(0, 1.3fr); gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
 .publication-summary > div:last-child { border: 0; }
+.publication-summary :is(dt, dd) { overflow-wrap: anywhere; }
 .publication-summary dt { color: var(--muted); }
 .publication-summary dd { margin: 0; }
 .application-publication-note { padding: 14px; border-radius: 9px; background: var(--light); font-size: .83rem; }
@@ -258,7 +260,10 @@
   #adminApp [data-settings-panel="application"].application-settings:not(.hidden) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
-  .publication-summary > div { grid-template-columns: minmax(88px, .5fr) minmax(0, 1fr); gap: 10px; }
+  .publication-card .application-card-heading { margin-bottom: 10px; }
+  .publication-summary > div { grid-template-columns: minmax(0, 1fr); gap: 2px; padding-block: 8px; }
+  .publication-summary dt { font-size: .76rem; }
+  .publication-summary dd { font-weight: 600; }
   .application-check-list > li { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {

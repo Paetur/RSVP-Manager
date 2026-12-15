@@ -24,7 +24,7 @@ Then open `http://localhost:8080/admin/` and sign in. Use the installation’s e
 
 ## File and cryptography contract
 
-The encrypted outer envelope has `format: "rsvp-application-backup"`, `version: 1`, `compression: "none" | "gzip"`, `encryption` and Base64 `data`. The inner application backup remains the existing **version 2** envelope. The two versions describe different layers.
+The encrypted outer envelope has `format: "rsvp-application-backup"`, `version: 1`, `compression: "none" | "gzip"`, `encryption` and Base64 `data`. Inside that encrypted file, the [application backup](Backups.md#current-format-and-infrastructure-recovery) uses **format 3**. Encryption leaves the application backup format unchanged.
 
 Encryption is native Web Crypto AES-256-GCM with a 128-bit authentication tag appended to ciphertext. Each export generates a new 16-byte random salt and 12-byte random nonce using `crypto.getRandomValues`. Argon2id version 1.3 derives a 32-byte key with memory 65,536 KiB, 3 iterations and parallelism 1. The key is imported as non-extractable. The password and raw key buffers are cleared where possible, and the disposable worker terminates after one operation. JavaScript strings and browser/runtime internal copies cannot be guaranteed to be zeroized.
 

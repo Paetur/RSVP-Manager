@@ -14,6 +14,10 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+When updating from 0.14.0 to **0.15.0**, back up the database and private photo storage. Prepare a reviewed update for the upload preferences in `app_private.rsvp_photo_settings`, the image dimensions in `app_private.rsvp_photos`, the photo access and recovery routines, and the translation registry. Preserve existing photos and review states. The fresh installer is for empty application schemas only.
+
+Deploy the 0.15.0 `photo-sharing` Edge Function with the matching backend and website. Include the complete `js/vendor/photo-preparation/` directory, including the WebAssembly files and licenses. Check that a guest can upload and receive a receipt, then confirm the photo in organizer review. The application backup format remains 3. [Upload settings](docs/PhotoSharing.md#set-upload-limits-and-test-bandwidth) · [Release notes](docs/ReleaseNotes.md#0150)
+
 Version 0.14.0 integrates Photo Sharing with Supabase and stores **Response display** in event settings. Before updating from 0.13.0, back up the project and prepare a reviewed update for the Photo Sharing tables and access routines, private Storage bucket, invitation and response-display routines, and translation mappings. Deploy the release-matching `photo-sharing` Edge Function if you enable Photo Sharing. Preserve the files and review records of any standalone photo service before retiring it. Set up a private disk endpoint only if the installation uses Direct Disk. [Photo Sharing setup](docs/PhotoSharing.md#enable-photo-sharing) · [Direct Disk setup](docs/PhotoSharing.md#direct-disk-setup) · [Release notes](docs/ReleaseNotes.md#0140)
 
 Version 0.13.0 recommends a Restore action based on the file and destination and fixes **Website URL** saves for Settings editors. When updating from 0.12.0, apply a reviewed backend update for restore eligibility and the translation registry before installing the matching website. The format 3 backup manifest continues to cover the same 44 tables. [Release notes](docs/ReleaseNotes.md#0130)
@@ -118,4 +122,4 @@ Use the public-file publisher with the extracted release, a private path to the 
 python3 deployment/publish-web.py /path/to/release /private/path/config.js /path/to/webroot
 ```
 
-It includes the SQL installer, hash manifest, guides and Studio code downloads. Existing `js/config.production.js` is preserved; `js/config.js` comes from the explicit configuration file. Private development files, raw server modules and environment files are excluded. Publishing files does not run SQL or publish an event.
+It includes the SQL installer, hash manifest, guides, Studio code downloads and browser photo decoders. Serve the decoder files with the website so guests and organizers can prepare photos before upload. [Static hosting requirements](js/vendor/photo-preparation/README.md) Existing `js/config.production.js` is preserved; `js/config.js` comes from the explicit configuration file. Private development files, raw server modules and environment files are excluded. Publishing files does not run SQL or publish an event.

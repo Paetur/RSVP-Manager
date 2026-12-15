@@ -1,7 +1,8 @@
 const thumbnailMaxOriginalBytes = 8 * 1024 * 1024;
 // Bound the decoded raster independently of the compressed upload size.
 const thumbnailMaxPixels = 13 * 1024 * 1024;
-// Larger interleaved baseline JPEGs use libjpeg's scaled scanline decoder.
+// Use libjpeg's scaled decoder for camera-size baseline and progressive JPEGs.
+const thumbnailMinScaledJpegPixels = 8 * 1024 * 1024;
 const thumbnailMaxScaledJpegPixels = 24 * 1024 * 1024;
 const thumbnailMaxDimension = 8192;
 const thumbnailSide = 480;
@@ -90,18 +91,21 @@ function thumbnailExif(data, start, end) {
 
 function thumbnailJpeg(data, bytes) {
   if (data.getUint16(0) !== 0xffd8) throw invalidThumbnailSource();
-  let offset = 2, dimensions, baselineComponents = 0;
+  let offset = 2, dimensions, baselineComponents = 0, progressive = false;
   const metadata = {};
   for (let index = 0; index < 1024 && offset < bytes.length; index++) {
     if (bytes[offset++] !== 0xff) break;
     while (bytes[offset] === 0xff) offset++;
     const marker = bytes[offset++];
     if (marker === 0xda && dimensions) {
-      if (dimensions.width * dimensions.height > thumbnailMaxPixels &&
-          (offset + 6 + 2 * baselineComponents > bytes.length ||
-           data.getUint16(offset) !== 6 + 2 * baselineComponents ||
-           bytes[offset + 2] !== baselineComponents)) throw invalidThumbnailSource();
-      return { ...dimensions, ...metadata };
+      const scanLength = 6 + 2 * baselineComponents;
+      const interleavedBaseline = baselineComponents > 0 && offset + scanLength <= bytes.length &&
+        data.getUint16(offset) === scanLength && bytes[offset + 2] === baselineComponents;
+      const pixels = dimensions.width * dimensions.height;
+      if (pixels > thumbnailMaxPixels && !interleavedBaseline) throw invalidThumbnailSource();
+      const scaledJpeg = interleavedBaseline && pixels >= thumbnailMinScaledJpegPixels ||
+        progressive && Math.max(dimensions.width, dimensions.height) > thumbnailSide;
+      return { ...dimensions, ...metadata, scaledJpeg };
     }
     if (marker === 0xd9 || offset + 2 > bytes.length) break;
     const length = data.getUint16(offset), end = offset + length;
@@ -111,6 +115,7 @@ function thumbnailJpeg(data, bytes) {
       const components = bytes[offset + 7];
       if (marker === 0xc0 && bytes[offset + 2] === 8 && (components === 1 || components === 3))
         baselineComponents = components;
+      progressive = marker === 0xc2 && bytes[offset + 2] === 8 && (components === 1 || components === 3);
       dimensions = thumbnailDimensions(data.getUint16(offset + 5), data.getUint16(offset + 3),
         baselineComponents ? thumbnailMaxScaledJpegPixels : thumbnailMaxPixels);
     } else if (marker === 0xe1) {
@@ -223,13 +228,17 @@ async function decodeCameraJpeg(bytes) {
   return new Uint8Array(data);
 }
 
+function photoMetadata({ width, height, orientation = 1, takenAt = null }) {
+  return orientation >= 5 ? { width: height, height: width, takenAt } : { width, height, takenAt };
+}
+
 export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thumbnailCodec) {
   const bytes = await readThumbnailOriginal(stream, size);
-  const { width, height, orientation = 1, takenAt = null, encoded = bytes } = thumbnailSource(bytes, type);
+  const source = thumbnailSource(bytes, type);
+  const { width, height, orientation = 1, encoded = bytes, scaledJpeg = false } = source;
   const scale = Math.min(1, thumbnailSide / Math.max(width, height));
   const scaledWidth = Math.max(1, Math.round(width * scale));
   const scaledHeight = Math.max(1, Math.round(height * scale));
-  const scaledJpeg = width * height > thumbnailMaxPixels;
   const input = scaledJpeg ? await decodeCameraJpeg(encoded) : encoded;
   const { PhotonImage, SamplingFilter, resize } = await loadCodec();
   let original, scaled, oriented;
@@ -241,7 +250,7 @@ export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thu
     if (orientation !== 1) oriented = orientThumbnail(scaled || original, scaledWidth, scaledHeight, orientation, PhotonImage);
     const thumbnail = (oriented || scaled || original).get_bytes_webp();
     if (thumbnail.byteLength > thumbnailMaxBytes) throw invalidThumbnailSource();
-    return { bytes: thumbnail, takenAt };
+    return { bytes: thumbnail, ...photoMetadata(source) };
   } finally {
     oriented?.free();
     scaled?.free();
@@ -249,7 +258,7 @@ export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thu
   }
 }
 
-export async function readPhotoTakenAt(stream, { type, size }) {
+export async function readPhotoMetadata(stream, { type, size }) {
   const bytes = await readThumbnailOriginal(stream, size);
-  return thumbnailSource(bytes, type).takenAt ?? null;
+  return photoMetadata(thumbnailSource(bytes, type));
 }

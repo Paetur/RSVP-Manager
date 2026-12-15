@@ -24,7 +24,7 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1024, 1440]) {
+    for (const width of [320, 390, 1024, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 1100 } }),
         errors = [];
       page.setDefaultTimeout(8000);
@@ -48,14 +48,22 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
       await page.locator("[data-tab=food]").click();
 
       const row = page.locator("#foodGroupsHost .food-group-admin").first();
-      const details = row.locator("details"),
-        form = details.locator("form");
-      await details.locator("summary").click();
+      const pencil = row.locator("[data-record-pencil]"),
+        form = row.locator("form");
+      assert.equal(await row.locator(".form-reading strong").innerText(), "Chips & nuts");
+      assert.equal(await pencil.getAttribute("aria-label"), "Edit · Chips & nuts");
+      assert.equal(await row.getByRole("button").count(), 1);
+      await pencil.click();
+      assert.equal(await pencil.isVisible(), false);
+      assert.equal(await row.locator(".form-reading").isVisible(), false);
+      assert.equal(await form.locator('button[type="submit"]').isDisabled(), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       assert.equal(
         await form.locator("input[type=checkbox]:checked").count(),
         2,
       );
       const name = form.getByLabel("Name", { exact: true });
+      assert.equal(await name.evaluate((node) => node === document.activeElement), true);
       await name.fill("Renamed snacks");
       await page.evaluate(() => (window.__failGroupSave = true));
       await form.getByRole("button", { name: "Save", exact: true }).click();
@@ -64,19 +72,26 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
         .filter({ hasText: "Synthetic group save conflict" })
         .waitFor();
       assert.equal(await name.inputValue(), "Renamed snacks");
+      await page.locator("#foodSearchToggle").click();
+      await page.locator("#foodSearch").fill("Coffee");
+      await page.locator("#foodShowArchived").check();
+      assert.equal(await name.inputValue(), "Renamed snacks");
+      assert.equal(await name.isVisible(), true);
       assert.equal(
         await page.evaluate(() => window.__groups[0].name),
         "Chips & nuts",
       );
       await form.getByRole("button", { name: "Cancel", exact: true }).click();
-      await details.locator("summary").click();
+      assert.equal(await pencil.evaluate((node) => node === document.activeElement), true);
+      await pencil.click();
       assert.equal(await name.inputValue(), "Chips & nuts");
       await name.fill("Renamed snacks");
       await form.getByRole("button", { name: "Save", exact: true }).click();
       await row
-        .locator(":scope>strong")
+        .locator(".form-reading strong")
         .filter({ hasText: /^Renamed snacks$/ })
         .waitFor();
+      assert.equal(await pencil.evaluate((node) => node === document.activeElement), true);
       assert.equal(
         await page.evaluate(() => window.__groupWrites[1].p_expected_updated),
         "2026-11-11T09:00:00Z",
@@ -92,7 +107,7 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
       await page.waitForFunction(
         () => !document.querySelector("#refreshButton").disabled,
       );
-      await details.locator("summary").click();
+      await pencil.click();
       assert.equal(
         await form.getByLabel("Chips", { exact: true }).isDisabled(),
         true,
@@ -101,13 +116,16 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
         await form.getByLabel("Chips", { exact: true }).isChecked(),
         true,
       );
-      const ungroup = row.getByRole("button", {
+      const ungroup = form.locator(".editor-lifecycle-actions").getByRole("button", {
         name: "Ungroup items",
         exact: true,
       });
+      await name.fill("Draft name");
       await ungroup.click();
       await page.locator(".inline-confirmation").getByRole("button",{name:"Cancel",exact:true}).click();
       assert.equal(await page.evaluate(() => window.__ungroupAttempts), 0);
+      assert.equal(await ungroup.evaluate((node) => node === document.activeElement), true);
+      assert.equal(await name.inputValue(), "Draft name");
       await ungroup.click();
       await page.locator(".inline-confirmation").getByRole("button",{name:"Ungroup items",exact:true}).click();
       await page
@@ -122,6 +140,9 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
         2,
       );
       assert.equal(await page.evaluate(() => fixtures.food_claims.length), 1);
+      assert.equal(await name.inputValue(), "Draft name");
+      assert.equal(await ungroup.evaluate((node) => node === document.activeElement), true);
+      await form.getByRole("button", { name: "Cancel", exact: true }).click();
       await page.evaluate(() => {
         window.__accessPermissions.preset = "custom";
         window.__accessPermissions.sections.food = "view";
@@ -130,7 +151,7 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
       await page.waitForFunction(
         () => !document.querySelector("#refreshButton").disabled,
       );
-      assert.equal(await row.locator("details").count(), 0);
+      assert.equal(await row.locator("form,button").count(), 0);
       assert.equal(
         await row
           .getByRole("button", { name: "Ungroup items", exact: true })
@@ -138,7 +159,7 @@ const groupsRpc=client.rpc;client.rpc=async(name,args)=>{
         0,
       );
       assert.equal(
-        await row.locator(":scope>strong").innerText(),
+        await row.locator(".form-reading strong").innerText(),
         "Renamed snacks",
       );
       assert.equal(

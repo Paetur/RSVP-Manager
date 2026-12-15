@@ -9,6 +9,7 @@ const fileScope = "https://www.googleapis.com/auth/drive.file";
 const folderType = "application/vnd.google-apps.folder";
 const folderMarker = "rsvpPhotoFolder";
 const photoMarker = "rsvpPhotoId";
+const bandwidthMarker = "rsvpBandwidthProbeId";
 const folderFields = "id,name,mimeType,appProperties,ownedByMe,shared,trashed,capabilities(canAddChildren)";
 const photoFields = "id,parents,mimeType,appProperties,ownedByMe,shared,trashed,size,md5Checksum,sha256Checksum";
 const trashFields = photoFields + ",capabilities(canTrash)";
@@ -215,9 +216,9 @@ function uploadName(name) {
   return name;
 }
 
-function photoReceipt(file, photo, trashed = false) {
+function photoReceipt(file, photo, trashed = false, marker = photoMarker) {
   if (!file || file.id !== photo.id || file.ownedByMe !== true || file.shared !== false ||
-      file.trashed !== trashed || file.mimeType !== photo.type || file.appProperties?.[photoMarker] !== photo.photoId ||
+      file.trashed !== trashed || file.mimeType !== photo.type || file.appProperties?.[marker] !== photo.photoId ||
       !Array.isArray(file.parents) || file.parents.length !== 1 || file.parents[0] !== photo.folderId ||
       String(file.size) !== String(photo.size) ||
       (photo.sha256Checksum && photo.sha256Checksum !== file.sha256Checksum) ||
@@ -389,17 +390,17 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
     return null;
   }
 
-  async function verifyPhoto(photo) {
+  async function verifyPhoto(photo, marker = photoMarker) {
     validPhoto(photo);
-    return photoReceipt(await photoMetadata(photo.id), photo);
+    return photoReceipt(await photoMetadata(photo.id), photo, false, marker);
   }
 
-  async function createUploadSession(photo) {
+  async function createUploadSession(photo, marker = photoMarker) {
     validPhoto(photo);
     const name = uploadName(photo.name);
     await getFolder(photo.folderId);
     const recorded = await photoMetadata(photo.id);
-    if (recorded) return { url: null, receipt: photoReceipt(recorded, photo) };
+    if (recorded) return { url: null, receipt: photoReceipt(recorded, photo, false, marker) };
     const response = await authorized(endpoint(uploadPath, { uploadType: "resumable", fields: photoFields }), {
       method: "POST",
       headers: {
@@ -408,12 +409,12 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
       },
       body: JSON.stringify({
         id: photo.id, name, mimeType: photo.type, parents: [photo.folderId],
-        appProperties: { [photoMarker]: photo.photoId },
+        appProperties: { [marker]: photo.photoId },
       }),
     });
     if (response.status === 409) {
       await discard(response);
-      return { url: null, receipt: await verifyPhoto(photo) };
+      return { url: null, receipt: await verifyPhoto(photo, marker) };
     }
     if (!response.ok) await expectJson(response);
     const location = response.headers.get("location");
@@ -426,8 +427,8 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
     return { url: url.href, receipt: null };
   }
 
-  async function putPhoto(photo) {
-    const { url, receipt } = await createUploadSession(photo);
+  async function putPhoto(photo, marker = photoMarker) {
+    const { url, receipt } = await createUploadSession(photo, marker);
     if (receipt) {
       if (photo.body instanceof ReadableStream) await photo.body.cancel().catch(() => {});
       return receipt;
@@ -438,7 +439,26 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
       body: uploadBody(photo.body, photo.size),
       duplex: "half",
     }, 70_000);
-    return photoReceipt(await expectJson(response), photo);
+    return photoReceipt(await expectJson(response), photo, false, marker);
+  }
+
+  async function bandwidthTarget({ folderId, photoId, type, body }) {
+    const photo = { id: await reserveFileId(), folderId, photoId,
+      name: "RSVP bandwidth test " + photoId + ".png", type, body, size: body.byteLength };
+    validPhoto(photo);
+    return {
+      write: () => putPhoto(photo, bandwidthMarker),
+      async remove() {
+        const recorded = await photoMetadata(photo.id);
+        if (!recorded) return;
+        // Only permanently remove the private, marked object generated for this test.
+        if (typeof recorded.trashed !== "boolean") throw verificationFailed();
+        photoReceipt(recorded, photo, recorded.trashed, bandwidthMarker);
+        const response = await authorized(fileEndpoint(photo.id), { method: "DELETE" });
+        await discard(response);
+        if (!response.ok && response.status !== 404) throw driveUnavailable();
+      },
+    };
   }
 
   async function photoContent(photo) {
@@ -517,6 +537,6 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
     return { ...result, trashed: true };
   }
 
-  return { checkConnection, getStorageQuota, listFolders, createFolder, getFolder, scanFolder, reserveFileId, putPhoto, putVerifiedCopy,
+  return { checkConnection, getStorageQuota, listFolders, createFolder, getFolder, scanFolder, reserveFileId, putPhoto, putVerifiedCopy, bandwidthTarget,
     createUploadSession, verifyPhoto, verifyCopy, readPhoto, trashPhoto };
 }

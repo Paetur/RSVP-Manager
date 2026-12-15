@@ -94,7 +94,10 @@ function run(args = process.argv.slice(2)) {
       !fs.statSync(full).isFile()
     )
       continue;
-    if (/\.(js|cjs)$/.test(name)) {
+    if (/^js\/vendor\/photo-preparation\/.*\.js$/.test(name)) {
+      execute(["node", "--check", name]);
+      syntax++;
+    } else if (/\.(js|cjs)$/.test(name)) {
       new vm.Script(fs.readFileSync(full, "utf8"), { filename: name });
       syntax++;
     } else if (/^setup-service\/.*\.ts$/.test(name)) {

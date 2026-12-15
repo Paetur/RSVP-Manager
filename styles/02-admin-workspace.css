@@ -1236,6 +1236,170 @@
   min-height: 40px;
   padding: 7px 10px;
 }
+.admin-activity-details.has-photo-jobs {
+  width: min(30rem, 45vw);
+  max-height: min(34rem, 64vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.admin-activity-photo-panel[hidden],
+.admin-activity-photo-panel [hidden] { display: none; }
+.admin-activity-photo-panel {
+  margin-block-start: 5px;
+}
+.admin-activity-photo-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-block-end: 4px;
+}
+.admin-activity-photo-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-inline-end: auto;
+  color: var(--ink);
+  font-size: .86rem;
+}
+.admin-activity-photo-heading .admin-activity-summary {
+  color: var(--muted);
+  font-size: .76rem;
+}
+.admin-activity-clear-completed {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: .76rem;
+}
+.admin-activity-photo-jobs,
+.admin-activity-job-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-activity-photo-jobs {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.admin-activity-photo-jobs > li + li,
+.admin-activity-job-file {
+  border-block-start: 1px solid var(--line);
+}
+.admin-activity-job-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  padding-inline-end: 26px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+}
+.admin-activity-job-toggle:hover,
+.admin-activity-job-toggle[aria-expanded="true"] { background: var(--light); }
+.admin-activity-job-toggle:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+.admin-activity-job-toggle::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 12px;
+  width: 6px;
+  height: 6px;
+  border-inline-end: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+}
+.admin-activity-job-toggle[aria-expanded="true"]::after { transform: translateY(25%) rotate(225deg); }
+.admin-activity-job-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  min-height: 28px;
+  border-radius: 7px;
+  background: var(--light);
+  color: var(--action-text);
+}
+.admin-activity-job-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.admin-activity-job-caption,
+.admin-activity-job-attribution,
+.admin-activity-job-file-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-activity-job-caption { font-size: .86rem; }
+.admin-activity-job-summary,
+.admin-activity-job-count,
+.admin-activity-job-file-info { font-variant-numeric: tabular-nums; }
+.admin-activity-job-count {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: .76rem;
+  white-space: nowrap;
+}
+.admin-activity-job-progress {
+  display: block;
+  width: calc(100% - 16px);
+  height: .3rem;
+  margin: 0 8px 5px;
+  accent-color: var(--teal);
+}
+.admin-activity-job-files { padding-inline: 10px; }
+.admin-activity-job-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 36%);
+  align-items: start;
+  gap: 4px 10px;
+  padding-block: 8px;
+  font-size: .8rem;
+}
+.admin-activity-job-attribution small,
+.admin-activity-job-summary {
+  color: var(--muted);
+  font-size: .76rem;
+}
+.admin-activity-job-file-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 5px; }
+.admin-activity-job-file-bytes { color: var(--muted); font-size: .76rem; }
+.admin-activity-photo-jobs [data-phase="done"] { color: var(--action-text); }
+.admin-activity-photo-jobs [data-phase="failed"] { color: var(--danger); }
+.admin-activity-photo-jobs [data-phase="cleanup"] {
+  background: var(--warning);
+  color: var(--ink);
+}
+.admin-activity-job-file progress {
+  width: 100%;
+  max-width: 13rem;
+  height: .4rem;
+  accent-color: var(--teal);
+}
+.admin-activity-job-retry {
+  justify-self: start;
+  min-height: 33px;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 5px 8px;
+  font-size: .76rem;
+  white-space: normal;
+}
 .topbar .admin-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1322,6 +1486,21 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
 .topbar .admin-version[hidden] {
   display: none;
 }
+.topbar .admin-version[data-dev-build] {
+  color: var(--action-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.topbar .admin-dev-build-phone { display: none; }
+.admin-build-dialog.record-popup { width: min(500px, calc(100vw - 24px)); }
+.admin-build-id { display: grid; gap: 4px; }
+.admin-build-id input { width: 100%; min-width: 0; }
+.admin-build-details { display: grid; gap: 4px; margin: 16px 0; }
+.admin-build-details dt { font-size: .85rem; font-weight: 700; }
+.admin-build-details dd { margin: 0 0 5px; }
+.admin-build-details code { overflow-wrap: anywhere; }
+.admin-build-dialog .form-actions { flex-wrap: wrap; }
+.admin-build-dialog .form-feedback:empty { display: none; }
 .topbar .admin-identity {
   max-width: 155px;
   overflow: hidden;
@@ -1486,6 +1665,25 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
   .topbar .admin-identity-block {
     display: none;
   }
+  .topbar-inner:has(#adminTopActions:not(.hidden)) > .admin-dev-build-phone {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--white);
+    color: var(--action-text);
+    font-size: .8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .topbar-inner:has(> .admin-dev-build-phone):has(#adminTopActions:not(.hidden)) > .admin-activity {
+    grid-row: 3;
+  }
   .topbar .admin-activity {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -1495,10 +1693,17 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
   .admin-activity-section {
     min-height: 44px;
   }
-  .admin-activity-details {
+  .admin-activity-details,
+  .admin-activity-details.has-photo-jobs {
     inset-inline: 0;
     width: auto;
   }
+}
+@media (max-width: 480px) {
+  .admin-activity-clear-completed,
+  .admin-activity-job-toggle { min-height: 40px; }
+  .admin-activity-job-file { grid-template-columns: 1fr; }
+  .admin-activity-job-retry { min-height: 44px; }
 }
 @media (max-width: 380px) {
   .topbar:has(.admin-topbar-actions) .admin-topbar-actions {

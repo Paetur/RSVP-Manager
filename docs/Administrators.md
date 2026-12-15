@@ -73,10 +73,14 @@ For one household, open **Main → Invites**, expand the household, select **RSV
 
 Enable Photo Sharing in the existing Supabase project to accept photos from regular invitations. **Settings → Photos** holds guest uploads, the household limit and album visibility by RSVP stage. **Settings → Storage** holds the storage plan and provider details. [Photo Sharing setup](PhotoSharing.md)
 
+In **Settings → Storage → Uploads**, choose a maximum file size and whether to convert HEIC photos and resize large files for everyone. Set guest parallel uploads for the event. Under **Organizer uploads**, you can test and set the transfer limit for each provider in this browser. [Upload settings](PhotoSharing.md#set-upload-limits-and-test-bandwidth)
+
 Open **Main → Photos** to review guest uploads or upload photos as an organizer. Use **Group by** and Search to find photos. Open a thumbnail to move through the results or use **Select** for bulk review. Approved photos are eligible for the album according to the household’s RSVP stage. **Hide from album** keeps the photo available for organizer review. [Photo Review guide](PhotoSharing.md#review-photos)
+
+**Activity** shows progress above the list and moves to the header when you switch tabs. Use **Retry upload** for a failed transfer. If a guest closed the invitation during verification, use **Repair** to check for a recent upload in Supabase Storage. [Recovery options](PhotoSharing.md#recover-an-interrupted-upload)
 
 ## Personal settings
 
-Settings first opens **Application**. **Settings → Interface** opens **Interface**, **Invites appearance**, **Overview appearance** and **Event messages** directly to their controls. The Interface tab contains **Appearance**, **Date and time**, **HTTP/SSL** and **Experimental**. Settings editors manage Apple Shortcuts and Database Connection visibility under **Experimental**. Each personal preference form saves its own choices to your administrator account. Use **Event messages** to manage Admin and Guest notices for the event. **Button hover appearance** offers Toolbar, Pencil and Create examples. Delete actions stay red, with an icon and label on desktop and a label on phones. [Event messages guide](GettingStarted.md#temporary-status-messages)
+Settings first opens **Application**. **Settings → Interface** opens **Interface**, **Invites appearance**, **Photo appearance**, **Overview appearance** and **Event messages** directly to their controls. The Interface tab contains **Appearance**, **Date and time**, **HTTP/SSL** and **Experimental**. Settings editors manage Apple Shortcuts and Database Connection visibility under **Experimental**. Each personal preference form saves its own choices to your administrator account. Use **Event messages** to manage Admin and Guest notices for the event. **Button hover appearance** offers Toolbar, Pencil and Create examples. Delete actions stay red, with an icon and label on desktop and a label on phones. [Event messages guide](GettingStarted.md#temporary-status-messages)
 
 [All user guides](README.md)

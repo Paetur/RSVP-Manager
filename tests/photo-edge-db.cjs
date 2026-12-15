@@ -50,10 +50,11 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     assert.deepEqual((await db.query("SELECT public.rsvp_photo_bucket_usage() AS usage")).rows,
       [{usage:{bytes:135,objects:3}}]);
     await assert.rejects(db.query("SELECT drive_credential FROM app_private.rsvp_photo_settings"), /permission denied/);
+    const defaultUploadPreferences = { guestConcurrency: 2, maxBytes: 8388608, convertHeic: true, resizeOversized: true };
     assert.deepEqual(await call("settings"), {
       mode:"supabase",uploadsOpen:false,guestAlbumVisible:false,maxPerHousehold:20,driveFolder:null,manualOrder:[],
       guestAlbumBeforeRsvp: false, guestAlbumAfterRsvp: false,
-      uploadsBeforeRsvp: false, uploadsAfterRsvp: false,
+      uploadsBeforeRsvp: false, uploadsAfterRsvp: false, uploadPreferences: defaultUploadPreferences,
     });
     const household = randomUUID(), secondHousehold = randomUUID();
     await db.exec("RESET ROLE");
@@ -71,16 +72,31 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     await assert.rejects(reserve(household,{type:"image/svg+xml"}), /invalid photo reservation/i);
     await assert.rejects(reserve(household,{size:8388609}), /photo is too large/i);
     await assert.rejects(reserve(household,{path:"photo/../escape"}), /invalid photo destination/i);
-    const first = await reserve(household);
+    for (const uploadPreferences of [null, {}, [], { guestConcurrency: 0 }, { guestConcurrency: "2" }, { maxBytes: 8388609 },
+      { convertHeic: 0 }, { resizeOversized: null }, { driveFolder: null }]) {
+      await assert.rejects(call("settings", { patch: { uploadPreferences } }), /invalid photo settings/i);
+    }
+    const first = await reserve(household, { size: 6291456 });
     assert.equal(first.status,"reserved");
     assert.deepEqual(await call("list"),[]);
     assert.deepEqual(await call("list",{includeReserved:true}),[first]);
     assert.deepEqual(await call("list",{householdId:household,includeReserved:true}),[first]);
     await assert.rejects(reserve(household), /household photo limit reached/i);
+    const savedUploadPreferences = await call("settings", { patch: { uploadPreferences: { guestConcurrency: 1, maxBytes: 2097152 } } });
+    assert.deepEqual(savedUploadPreferences.uploadPreferences,
+      { ...defaultUploadPreferences, guestConcurrency: 1, maxBytes: 2097152 });
+    const secondUploadPatch = await call("settings", { patch: { uploadPreferences: { resizeOversized: false } } });
+    assert.deepEqual(secondUploadPatch.uploadPreferences, { ...savedUploadPreferences.uploadPreferences, resizeOversized: false });
+    assert.equal(secondUploadPatch.maxPerHousehold, 1);
+    for (const householdId of [secondHousehold, null]) {
+      await assert.rejects(reserve(householdId, { size: 2097153 }), /photo is too large/i);
+    }
     await assert.rejects(call("approve",{id:first.id}), /photo upload is incomplete/i);
     await assert.rejects(call("hide",{id:first.id}), /photo has not been approved/i);
     const pending = await call("finish",{id:first.id});
     assert.equal(pending.status,"pending");
+    assert.equal(pending.size, 6291456, "lowering the maximum keeps earlier reservations usable");
+    await call("settings", { patch: { uploadPreferences: defaultUploadPreferences } });
     assert.deepEqual(await call("finish",{id:first.id}),pending);
     assert.deepEqual(await call("list",{approvedOnly:true}),[]);
     await assert.rejects(call("unhide",{id:first.id}), /photo has not been approved/i);
@@ -280,14 +296,20 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     assert.deepEqual(await call("thumbnail_ready", { ...locked, size: 1234, takenAt: null }), {
       ...withReference, thumbnailSize: 1234, takenAt: null, captureChecked: true,
     });
+    const dimensions = { width: 3000, height: 4000 };
+    await assert.rejects(call("thumbnail_ready", { ...locked, size: 1234, width: 8193, height: 1 }),
+      /rsvp_photo_image_dimensions/);
+    assert.deepEqual(await call("thumbnail_ready", { ...locked, ...dimensions, size: 1234 }), {
+      ...withReference, thumbnailSize: 1234, captureChecked: true, ...dimensions,
+    });
     assert.deepEqual(await call("thumbnail_ready", { ...locked, size: 1234, takenAt: capture.takenAt }), {
-      ...withReference, thumbnailSize: 1234, ...capture,
+      ...withReference, thumbnailSize: 1234, ...capture, ...dimensions,
     });
     for (const change of [{ checksum: "wrong" }, { driveId: "wrong_file" }, { driveFolder: "wrong_folder" }])
       await assert.rejects(call("move_commit", { ...receipt, ...change }), /destination or thumbnail is unavailable/i);
     const committed = await call("move_commit", receipt);
     assert.deepEqual(committed, {
-      ...withReference, ...capture, mode: "drive-only", path: null, thumbnailSize: 1234,
+      ...withReference, ...capture, ...dimensions, mode: "drive-only", path: null, thumbnailSize: 1234,
       retiredPath: movable.path, moveChecksum: receipt.checksum,
     });
     assert(!(await call("list", { approvedOnly: true })).some(photo => photo.id === committed.id));
@@ -338,6 +360,55 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     const riverPhoto = await reserveNamed({ householdId: river, adminId });
     assert.equal(riverPhoto.guestName, "Guest");
     assert.match(riverPhoto.name, /^River-family_Guest_\d{8}T\d{12}Z\.png$/);
+
+    await db.exec("RESET ROLE");
+    const [riverFirst, riverSecond] = (await db.query(
+      "SELECT id FROM public.guests WHERE household_id = $1 ORDER BY first_name", [river])).rows.map(guest => guest.id);
+    const oakGuest = (await db.query("SELECT id FROM public.guests WHERE household_id = $1", [oak])).rows[0].id;
+    await db.query("UPDATE public.households SET primary_guest_id = $1 WHERE id = $2", [riverSecond, river]);
+    await db.query(`INSERT INTO public.household_contacts
+      (household_id, guest_id, contact_type, contact_value, preferred_method, is_household_primary)
+      VALUES ($1, $2, 'email', 'alex@example.invalid', 'email', true)`, [river, riverFirst]);
+    await db.exec("SET ROLE service_role");
+    const roster = await call("guest_photographers", { householdId: river, guest: true });
+    assert.equal(roster.primaryGuestId, riverFirst);
+    assert.deepEqual(new Set(roster.photographers.map(person => person.id)), new Set([riverFirst, riverSecond]));
+    assert.equal(roster.photographers.find(person => person.id === riverFirst).name, "Alex Example");
+    await call("settings", { patch: { maxPerHousehold: 2 } });
+    await assert.rejects(reserveNamed({ householdId: river, photographerId: oakGuest }), { code: "PT400" });
+    await assert.rejects(reserveNamed({ adminId, photographerId: riverFirst }), { code: "PT400" });
+    const attributed = await reserveNamed({ householdId: river, photographerId: riverSecond });
+    assert.match(attributed.name, /^River-family_Second-guest_/);
+    assert.equal(attributed.guestName, "Second guest");
+    const guestOperation = { id: attributed.id, token: randomUUID() };
+    const changePhotographer = { ...guestOperation, householdId: river, photographerId: riverFirst };
+    await call("lock", guestOperation);
+    await assert.rejects(call("guest_edit_photographer", changePhotographer), { code: "PT403" });
+    await call("finish", { id: attributed.id, guest: true });
+    await call("edit_metadata", { id: attributed.id, expectedRevision: 0, metadata: { comment: "Organizer note" } });
+    await assert.rejects(call("guest_edit_photographer", { ...changePhotographer, token: randomUUID() }), { code: "PT409" });
+    await assert.rejects(call("guest_edit_photographer", { ...changePhotographer, photographerId: oakGuest }), { code: "PT400" });
+    await assert.rejects(call("delete_mark", { ...guestOperation, householdId: oak }), { code: "PT403" });
+    const reassigned = await call("guest_edit_photographer", changePhotographer);
+    assert.deepEqual(reassigned.displayMetadata, { comment: "Organizer note", guestName: "Alex Example" });
+    assert.equal(reassigned.metadataRevision, 2);
+    assert.equal(reassigned.path, attributed.path);
+    assert.equal((await call("guest_edit_photographer", changePhotographer)).metadataRevision, 2);
+    await call("approve", guestOperation);
+    await assert.rejects(call("guest_edit_photographer", changePhotographer), { code: "PT403" });
+    await assert.rejects(call("delete_mark", { ...guestOperation, householdId: river }), { code: "PT403" });
+    await call("delete_mark", guestOperation);
+    await call("delete_finalize", guestOperation);
+
+    const mistaken = await reserveNamed({ householdId: river, photographerId: riverFirst });
+    await call("finish", { id: mistaken.id, guest: true });
+    const guestDelete = { id: mistaken.id, token: randomUUID(), householdId: river };
+    await call("lock", guestDelete);
+    await call("delete_mark", guestDelete);
+    await assert.rejects(call("approve", guestDelete), { code: "PT409" });
+    await call("delete_finalize", guestDelete);
+    assert.equal(await call("row", { id: mistaken.id }), null);
+    await call("settings", { patch: { maxPerHousehold: 1 } });
 
     // An existing installation has only the shared legacy photo preferences set.
     await db.exec("RESET ROLE");

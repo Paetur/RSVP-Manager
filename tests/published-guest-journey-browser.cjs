@@ -3,13 +3,17 @@ const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const { dirname, join, resolve } = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 const { createGuestJourneyFixture } = require("./helpers/published-guest-journey.cjs");
 
 const origin = "https://published-guest.example.invalid";
 const photoRoute = "/functions/v1/photo-sharing";
+const signedPhotoPath = /^\/storage\/v1\/object\/upload\/sign\/rsvp-photos\/(guest-\d+)\.(png|jpg)$/;
+const signedPhotoToken = "test-signed-token";
 const approvedMedia = photoRoute + "?media=synthetic-approved-photo";
-const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j+xkAAAAASUVORK5CYII=", "base64");
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGYAAAKKAQTVKY8NAAAAAElFTkSuQmCC", "base64",
+);
 const sdkPackage = require.resolve("@supabase/supabase-js/package.json");
 const { version: sdkVersion } = require(sdkPackage);
 const sdkUrl = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@" + sdkVersion + "/dist/umd/supabase.min.js";
@@ -55,8 +59,9 @@ async function main() {
   );
   let browser;
   try {
-    browser = await chromium.launch();
-    async function guestPage(width, photoResponse) {
+    const engine = process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium;
+    browser = await engine.launch();
+    async function guestPage(width, photoResponse, photoUploads, { preparesPhotos = false } = {}) {
       const context = await browser.newContext({
         viewport: { width, height: 1060 },
         serviceWorkers: "block",
@@ -64,6 +69,30 @@ async function main() {
       await context.addInitScript(() =>
         localStorage.setItem("rsvp-interface-language", "en"),
       );
+      if (photoUploads) await context.addInitScript(({ origin, pathPattern, token }) => {
+        // Capture the native XHR body before route interception, which can omit WebKit's File bytes.
+        const signedPath = new RegExp(pathPattern);
+        const requests = new WeakMap();
+        const xhr = window.XMLHttpRequest.prototype;
+        const { open, send } = xhr;
+        window.fixturePhotoTransfers = [];
+        xhr.open = function (...args) {
+          const [method, target] = args;
+          const url = new URL(target, window.location.href);
+          const match = signedPath.exec(url.pathname);
+          if (method === "PUT" && url.origin === origin && match && url.searchParams.size === 1 &&
+              url.searchParams.get("token") === token) requests.set(this, match[1]);
+          else requests.delete(this);
+          return open.apply(this, args);
+        };
+        xhr.send = function (body) {
+          const id = requests.get(this);
+          if (id) window.fixturePhotoTransfers.push({
+            id, bytes: body instanceof Blob ? body.arrayBuffer().then(bytes => [...new Uint8Array(bytes)]) : null,
+          });
+          return send.call(this, body);
+        };
+      }, { origin, pathPattern: signedPhotoPath.source, token: signedPhotoToken });
       // Fulfill all requests in-process. Never continue to a live connection.
       await context.route("**/*", async route => {
         const request = route.request();
@@ -78,6 +107,7 @@ async function main() {
             });
           }
           assert.equal(url.origin, origin, "Unexpected browser origin");
+          if (method === "GET" && url.protocol === "blob:") return route.continue();
           if (method === "GET" && url.pathname === "/") {
             return route.fulfill({
               contentType: "text/html",
@@ -95,6 +125,10 @@ async function main() {
           if (method === "GET" && /^\/(?:js\/[\w.-]+\.js|css\/[\w.-]+\.css|locales\/[\w/-]+\.json)$/.test(url.pathname)) {
             return route.fulfill({ path: join(site, url.pathname) });
           }
+          if (method === "GET" && /^\/js\/vendor\/photo-preparation\/[\w.-]+\/[\w.-]+\.(js|wasm)$/.test(url.pathname)) {
+            return route.fulfill({ path: join(site, url.pathname),
+              contentType: url.pathname.endsWith(".wasm") ? "application/wasm" : "application/javascript" });
+          }
           if (method === "GET" && url.pathname === "/favicon.ico")
             return route.fulfill({ status: 204 });
           if (method === "POST" && url.pathname === "/rest/v1/rpc/get_language_configuration") {
@@ -104,13 +138,47 @@ async function main() {
           if (method === "GET" && url.pathname + url.search === approvedMedia) {
             return route.fulfill({ contentType: "image/png", body: pixel });
           }
+          const signedUpload = url.pathname.match(signedPhotoPath);
+          if (method === "PUT" && signedUpload && photoUploads) {
+            const photo = photoUploads.get(signedUpload[1]);
+            assert(photo, "the browser uses a reservation's signed path");
+            assert.deepEqual([...url.searchParams], [["token", signedPhotoToken]]);
+            const headers = await request.allHeaders();
+            assert.equal(headers["content-type"], photo.type);
+            assert.equal(headers.apikey, "sb_publishable_synthetic");
+            assert.equal(headers.authorization, undefined);
+            photo.transfers++;
+            if (photo.failFirst && photo.transfers === 1)
+              return route.fulfill({ status: 502, json: { message: "Synthetic transfer failure" } });
+            return route.fulfill({ json: { Key: `rsvp-photos/${signedUpload[1]}.${signedUpload[2]}` } });
+          }
           if (method === "POST" && url.pathname === photoRoute) {
             const body = request.postDataJSON();
             const headers = await request.allHeaders();
             assert(fixture.households.some(household => household.code === body.code), "Photo state uses the current fixture invitation");
-            assert.deepEqual(body, { action: "state", code: body.code });
             assert.equal(headers.apikey, "sb_publishable_synthetic");
             assert.equal(headers.authorization, undefined);
+            if (photoUploads && body.action === "reserve") {
+              assert.match(body.name, preparesPhotos ? /^photo-\d+\.jpg$/ : /^photo-\d+\.png$/);
+              assert.equal(body.type, preparesPhotos ? "image/jpeg" : "image/png");
+              if (preparesPhotos) assert(body.size > 12 && body.size <= 2 * 1024 * 1024);
+              else assert.equal(body.size, pixel.length);
+              const id = `guest-${photoUploads.size + 1}`;
+              photoUploads.set(id, { transfers: 0, finishes: 0, type: body.type, size: body.size,
+                failFirst: !preparesPhotos && photoUploads.size === 1 });
+              return route.fulfill({ json: {
+                id, uploadType: "supabase", bucket: "rsvp-photos", path: `${id}.${preparesPhotos ? "jpg" : "png"}`, token: signedPhotoToken,
+              } });
+            }
+            if (photoUploads && body.action === "finish") {
+              const photo = photoUploads.get(body.id);
+              assert(photo && photo.transfers > Number(photo.failFirst), "the selected bytes arrive before the receipt");
+              photo.finishes++;
+              if (!preparesPhotos && body.id === "guest-3" && photo.finishes === 1)
+                return route.fulfill({ status: 429, json: { error: "rate_limited" }, headers: { "Retry-After": "2" } });
+              return route.fulfill({ json: { ok: true } });
+            }
+            assert.deepEqual(body, { action: "state", code: body.code });
             return route.fulfill(await photoResponse?.() || { json: {
               settings: { mode: "supabase", uploadsOpen: true, guestAlbumVisible: false, maxPerHousehold: 20 },
               photos: [], remaining: 20,
@@ -149,19 +217,27 @@ async function main() {
 
     const [primary, competing, bringingFood, decliningFood, answeredFoodFirst] = fixture.households;
     let photoSettings = "disabled";
+    let pauseQuotaReads = false;
+    let blockedQuotaReads = 0;
+    const photoUploads = new Map();
     const guest = await guestPage(390, async () => {
       if (photoSettings === "unavailable") return { status: 503, body: "Temporarily unavailable" };
       if (photoSettings === "forbidden") return { status: 403, body: "Forbidden" };
+      if (pauseQuotaReads) {
+        blockedQuotaReads++;
+        return { status: 429, json: { error: "rate_limited" }, headers: { "Retry-After": "2" } };
+      }
       const enabled = photoSettings === "enabled" || photoSettings === "before-only";
       const uploadsOpen = enabled && (photoSettings !== "before-only" || (await fixture.responseState(primary)).submissions === 0);
       return { json: {
-        settings: { mode: "drive-copy", uploadsOpen, guestAlbumVisible: enabled, maxPerHousehold: 20 },
+        settings: { mode: "drive-copy", uploadsOpen, guestAlbumVisible: enabled, maxPerHousehold: 20,
+          uploadPreferences: { guestConcurrency: 2, maxBytes: 8388608, convertHeic: false, resizeOversized: false } },
         photos: enabled ? [{ id: "approved-photo", name: "approved.png", type: "image/png", size: pixel.length,
           mode: "drive-copy", status: "approved", uploadedAt: "2026-12-11T12:00:00Z",
           source: "local", url: approvedMedia, thumbnailUrl: approvedMedia }] : [],
-        remaining: 20,
+        remaining: 20 - photoUploads.size,
       } };
-    });
+    }, photoUploads);
     const otherGuest = await guestPage(1160);
     const confirmRsvp = guest.locator("#confirmRsvp");
     const comment = "Synthetic review note";
@@ -169,7 +245,11 @@ async function main() {
     await openInvite(guest, primary);
     const choosePhotos = guest.getByRole("button", { name: "Choose photos" });
     const guestAlbum = guest.getByRole("region", { name: "Guest album" });
-    await guest.locator("#guestPhotoSharingUsage").waitFor();
+    const closedUploads = guest.getByRole("heading", { name: "Uploads are closed", exact: true });
+    const allowance = guest.locator(".guest-photo-allowance");
+    await closedUploads.waitFor();
+    assert.equal(await guest.locator("#guestPhotoSharingHelp").innerText(), "Your household shared 0 photos.");
+    assert.equal(await allowance.isHidden(), true);
     assert.equal(await choosePhotos.isHidden(), true);
     assert.equal(await guestAlbum.isHidden(), true);
     photoSettings = "before-only";
@@ -184,10 +264,56 @@ async function main() {
     await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
     await choosePhotos.waitFor({ state: "hidden" });
     await guestAlbum.waitFor({ state: "hidden" });
+    assert.equal(await guest.locator("#guestPhotoSharing").isHidden(), true, "a revoked invitation shows no quota");
     photoSettings = "before-only";
     await guest.evaluate(() => window.dispatchEvent(new Event("focus")));
     await choosePhotos.waitFor();
     await guestAlbum.waitFor();
+    const photoInput = guest.locator("#guestPhotoSharing input[type=file]");
+    const sessionPhotos = guest.locator("[data-guest-photo-upload]");
+    const sessionHeading = guest.getByRole("heading", { name: "Uploads this session", exact: true });
+    const received = sessionPhotos.getByText("Received for review", { exact: true });
+    const pickerReady = () => choosePhotos.and(guest.locator(":enabled")).waitFor();
+    const samplePhoto = name => ({ name, mimeType: "image/png", buffer: pixel });
+    pauseQuotaReads = true;
+    const [picker] = await Promise.all([guest.waitForEvent("filechooser"), choosePhotos.click()]);
+    await picker.setFiles([samplePhoto("first.png"), samplePhoto("second.png"),
+      { ...samplePhoto("oversized.png"), buffer: Buffer.alloc(8 * 1024 * 1024 + 1) }]);
+    await sessionHeading.waitFor();
+    await received.waitFor();
+    const retryUpload = sessionPhotos.getByRole("button", { name: /^Retry upload/ });
+    await retryUpload.waitFor();
+    await pickerReady();
+    assert(blockedQuotaReads > 0, "the post-upload allowance read was throttled");
+    await allowance.getByText("1 of 20 photos shared by your household", { exact: true }).waitFor({ timeout: 5000 });
+    await allowance.getByText("19 photos left to share", { exact: true }).waitFor();
+    assert.equal(photoUploads.size, 2, "oversized files never reserve a household slot");
+    await guest.waitForFunction(() => [...document.querySelectorAll("[data-guest-photo-upload] img")]
+      .filter(image => image.src.startsWith("blob:") && image.naturalWidth > 0).length === 2);
+    await photoInput.setInputFiles(samplePhoto("third.png"));
+    const waitingPhoto = sessionPhotos.nth(2);
+    await waitingPhoto.getByText("Waiting to retry automatically…", { exact: true }).waitFor();
+    assert.equal(await waitingPhoto.getByRole("button", { name: /^Retry upload/ }).count(), 0);
+    await received.nth(1).waitFor();
+    await pickerReady();
+    await retryUpload.click();
+    await received.nth(2).waitFor();
+    await allowance.getByText("3 of 20 photos shared by your household", { exact: true }).waitFor();
+    assert.equal(await allowance.locator("progress").evaluate(meter => meter.value), 3);
+    pauseQuotaReads = false;
+    await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    assert.equal(await allowance.getByText("3 of 20 photos shared by your household", { exact: true }).isVisible(), true,
+      "an authoritative refresh does not count confirmed receipts twice");
+    assert.equal(await sessionPhotos.count(), 3, "each selection leaves a receipt in the current invitation session");
+    assert.deepEqual([...photoUploads.values()].map(photo => [photo.transfers, photo.finishes]), [[1, 1], [2, 1], [1, 2]],
+      "the failed transfer retries after a later upload, and the throttled finish retries without resending bytes");
+    const transfers = await guest.evaluate(() => Promise.all(window.fixturePhotoTransfers.map(async ({ id, bytes }) =>
+      [id, await bytes],
+    )));
+    assert.deepEqual(transfers.sort(([left], [right]) => left.localeCompare(right)),
+      [...photoUploads].flatMap(([id, photo]) => Array.from({ length: photo.transfers }, () => [id, [...pixel]])),
+      "every signed transfer sends the selected raw image bytes to its reserved path");
+    assert.equal(await guestAlbum.locator(".guest-photo-album-entry").count(), 1, "pending receipts are separate from the approved album");
     await choice(guest, 0, "attending").check();
     await guest.locator("#saveRsvp").click();
     await guest.locator("#guestStatus.warning").waitFor();
@@ -248,6 +374,10 @@ async function main() {
     assert.equal(await confirmRsvp.isVisible(), false);
     await choosePhotos.waitFor({ state: "hidden" });
     await guestAlbum.locator('[data-photo-id="approved-photo"]').waitFor();
+    await closedUploads.waitFor();
+    assert.equal(await guest.locator("#guestPhotoSharingHelp").innerText(), "Your household shared 3 photos.");
+    assert.equal(await allowance.isHidden(), true, "a closed collection stops offering remaining slots");
+    assert.equal(await received.count(), 3, "receipts stay visible when the new RSVP stage closes collection");
 
     photoSettings = "enabled";
     await guest.reload();
@@ -256,6 +386,7 @@ async function main() {
     await guest.locator("#inviteCode").fill(primary.code);
     await guest.locator("#codeForm button").click();
     await openCompletedResponse(completedRsvp(guest));
+    assert.equal(await sessionHeading.isHidden(), true, "reloading clears the session list");
     const savedComment = guest.locator("#rsvpCommentPreview p");
     await savedComment.waitFor();
     assert.equal(await savedComment.textContent(), comment);
@@ -648,6 +779,38 @@ async function main() {
     await noFood.locator("#foodReview [role=status]").waitFor();
     assert.equal(await completedResponses(noFood).isHidden(), true, "the event can keep completed answers expanded");
 
+    const preparedUploads = new Map();
+    const photoGuest = await guestPage(390, async () => ({ json: {
+      settings: { mode: "supabase", uploadsOpen: true, guestAlbumVisible: false, maxPerHousehold: 20,
+        uploadPreferences: { guestConcurrency: 1, maxBytes: 2 * 1024 * 1024, convertHeic: true, resizeOversized: true } },
+      photos: [], remaining: 20 - preparedUploads.size,
+    } }), preparedUploads, { preparesPhotos: true });
+    await openInvite(photoGuest, winner);
+    const preparationPicker = photoGuest.locator("#guestPhotoSharing input[type=file]");
+    assert.match(await preparationPicker.getAttribute("accept"), /image\/heic/);
+    const smallJpeg = readFileSync(join(__dirname, "fixtures/progressive-photo.jpg"));
+    // Valid APP15 padding simulates an oversized JPEG while keeping the test fixture small.
+    const padding = Buffer.alloc(65534);
+    padding.writeUInt16BE(0xffef);
+    padding.writeUInt16BE(padding.length - 2, 2);
+    const largeJpeg = Buffer.concat([smallJpeg.subarray(0, 2), ...Array(33).fill(padding), smallJpeg.subarray(2)]);
+    assert(largeJpeg.length > 2 * 1024 * 1024);
+    await preparationPicker.setInputFiles([
+      { name: "Phone.heic", mimeType: "image/heic", buffer: readFileSync(join(__dirname, "fixtures/guest-preparation.heic")) },
+      { name: "Landscape.jpg", mimeType: "image/jpeg", buffer: largeJpeg },
+    ]);
+    const preparedReceipts = photoGuest.locator("[data-guest-photo-upload]");
+    await preparedReceipts.getByText("Received for review", { exact: true }).nth(1).waitFor();
+    await preparedReceipts.getByText("Converted to JPEG", { exact: true }).waitFor();
+    await preparedReceipts.getByText("Resized to fit", { exact: true }).waitFor();
+    const preparedBytes = await photoGuest.evaluate(() =>
+      Promise.all(window.fixturePhotoTransfers.map(async ({ id, bytes }) => [id, await bytes])));
+    assert.equal(preparedBytes.length, 2);
+    for (const [id, bytes] of preparedBytes) {
+      assert.deepEqual(bytes.slice(0, 3), [0xff, 0xd8, 0xff], "the browser sends the converted JPEG payload");
+      assert.equal(bytes.length, preparedUploads.get(id).size, "verification uses the prepared byte count");
+      assert.equal(preparedUploads.get(id).finishes, 1);
+    }
     await fixture.startNextVisit();
     await fixture.setPublished(false);
     await noFood.goto(invite(decliningFood));

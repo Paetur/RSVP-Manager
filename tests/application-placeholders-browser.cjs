@@ -2,6 +2,45 @@
 const assert = require("node:assert/strict"), { chromium, webkit } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("application-placeholders");
+async function checkMobileNavigation(browser, base, language) {
+  const page = await browser.newPage({ viewport: { width: 320, height: 844 }, locale: language });
+  await page.addInitScript(lang => localStorage.setItem("rsvp-interface-language", lang), language);
+  await routeSyntheticSdk(page, [mock, extra, `window.__personalProfile={rsvp_interface_language:'${language}'};`].join("\n"));
+  await page.goto(base + "/admin/");
+  await page.locator("#inviteOverviewCounts .invite-stat-row").first().waitFor();
+  const focused = () => page.evaluate(() => document.activeElement.id);
+  await page.locator("#mainSectionToggle").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(), "contentLanguagesToggle");
+  await page.keyboard.press("Enter");
+  const tabs = page.locator("#contentTranslationTabs");
+  await tabs.locator('[role="tab"][aria-selected="true"]').focus();
+  for (const [key, target] of [["ArrowRight", "venue"], ["Home", "welcome"]]) {
+    await page.keyboard.press(key);
+    await tabs.locator(`[data-translation-tab="${target}"][aria-selected="true"]:focus`).waitFor({ timeout: 3000 });
+  }
+  await page.locator("#contentLanguagesToggle").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(), "settingsToggle");
+  await page.keyboard.press("Enter");
+  await page.locator("#publicationBadge").waitFor();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.locator(".publication-card").evaluate(card => {
+      const { left, right } = card.getBoundingClientRect();
+      return left >= 0 && right <= document.documentElement.clientWidth &&
+        [...card.querySelectorAll("#publicationBadge, dt, dd")].every(node => {
+          const rect = node.getBoundingClientRect();
+          return rect.left >= left && rect.right <= right && node.scrollWidth <= node.clientWidth;
+        });
+    }), `${language} publication fields fit at ${width}px`);
+  }
+  await page.locator("#settingsToggle").focus();
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focused(), "contentLanguagesToggle");
+  await page.close();
+}
+
 (async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await (process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium).launch();
@@ -36,6 +75,7 @@ client.from=function(name){
 };`;
     await routeSyntheticSdk(page, mock + "\n" + extra + "\n" + publicationSeed);
     const base = "http://127.0.0.1:" + server.address().port;
+    for (const lang of ["en", "de", "fo"]) await checkMobileNavigation(browser, base, lang);
     await page.goto(base + "/admin/");
     await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
     await page.locator("#settingsToggle").click();

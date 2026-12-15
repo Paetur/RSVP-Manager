@@ -1,5 +1,7 @@
 # Isolated iPhone HTTPS test website
 
+This guide requires the separate development tools for the test website. The release ZIP omits these tools.
+
 Use this local preview only with a dedicated synthetic test installation. It copies reviewed website assets into a fresh directory, creates a temporary local certificate authority (CA), and prepares a separate unprivileged Nginx instance. It does not release the application, install it over an existing website, configure the system Nginx service, migrate a backend or publish an event.
 
 The website and bootstrap ports must be reachable from the iPhone on the same trusted LAN. The hostname supplied below must already resolve to the test VM from the phone. A `.local` name can use the VM's existing mDNS hostname; the tool does not create DNS records or configure a firewall. No tunnel provider, public hosting account or paid service is required.
@@ -50,7 +52,7 @@ Install the downloaded profile in Settings. Then enable full trust for **RSVP sy
 
 Open the printed HTTPS origin in Safari. It must load without a certificate warning and show the dedicated synthetic application. Check the admin page and the actual Shortcut's HTTPS requests on the physical phone; desktop certificate validation is not iPhone acceptance. If the hostname does not resolve, the port is blocked, or the CA is not trusted, fix that condition before proceeding. Do not bypass certificate validation.
 
-The [Shortcuts test helper](../shortcuts-test.html) is at `/shortcuts-test.html` on this isolated origin. Prepare the export after final source/template changes; `run` rejects changes to exported files after preparation. Supply short-lived batch authorization only through the helper's supported memory/clipboard workflow, never by adding a public file to the export.
+Open `/shortcuts-test.html` on the isolated test website to use the generated Shortcuts helper. Prepare the export after final source/template changes; `run` rejects changes to exported files after preparation. Supply short-lived batch authorization only through the helper's supported memory/clipboard workflow, never by adding a public file to the export.
 
 To prepare a batch on the helper, sign in normally with an existing confirmed test administrator. The page clears the entered password immediately and retains its access token only in memory. Its protected data read must verify the exact synthetic event, six named households with linked guests/phone contacts, two approved recipients and twelve existing Ready WhatsApp drafts across the two test modes. Select a mode, review all six messages/recipients and the shared labeled JPEG, then check the explicit review box before creating that batch. Creation uses the existing protected batch API and rechecks the reviewed revisions. The page has no account creation, access-granting, seeding, publication or Sent action. Existing batch authorization can also be entered directly; native launch input includes its verified mode and two-recipient allowlist.
 

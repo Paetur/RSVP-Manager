@@ -1932,7 +1932,18 @@ async function checkManualInvitations(page) {
     };
   });
   await page.locator('.admin-main-tabs [data-tab="photos"]').click();
-  await page.locator("#photoReviewHost").getByRole("button", { name: "Approve", exact: true }).click();
+  const photos = page.locator("#photoReviewHost");
+  await photos.getByRole("button", { name: "Approve", exact: true }).click();
+  const inlineActivity = photos.locator(".admin-activity-photo-panel");
+  await inlineActivity.locator(".admin-activity-summary").getByText("1 working", { exact: true }).waitFor();
+  await activityCount("3 working").waitFor();
+  await activity.click();
+  await details.getByRole("button", { name: /Invites.*3 working/ }).waitFor();
+  assert.equal(await details.getByRole("button", { name: /Photos.*1 working/ }).isVisible(), false,
+    "the header counts invitation work while Photos shows its own activity");
+  await details.getByRole("button", { name: /Invites.*3 working/ }).click();
+  await page.waitForURL(/#invites$/);
+  await inlineActivity.waitFor({ state: "hidden" });
   await activityCount("4 working").waitFor();
   await page.setViewportSize({ width: 320, height: viewport.height });
   const [refreshBox, activityBox] = await Promise.all([
@@ -1983,6 +1994,12 @@ async function checkManualInvitations(page) {
   await row(failed.id).locator('[data-invite-send-state="retry"]').waitFor();
   await row(failed.id).locator("[data-retry-mark-sent]").click();
   await row(failed.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
+  // The invitation retry is resolved, but the completed photo batch stays in Activity until cleared.
+  await activityCount("All caught up").waitFor();
+  await activity.click();
+  assert.equal(await details.getByRole("button", { name: /^Invites/ }).isVisible(), false);
+  await details.locator('[data-activity-job="approve"]').getByText("1/1 photos", { exact: true }).waitFor();
+  await details.getByRole("button", { name: "Clear completed", exact: true }).click();
   await activity.waitFor({ state: "hidden" });
   assert.equal(await attempts(), attemptsBeforeReconcile, "retry checks the record before submitting another confirmation");
   assert.deepEqual(await page.evaluate(before => window.__sentReads.slice(before).map(({table,key,value}) => [table,key,value]), readsBeforeReconcile),

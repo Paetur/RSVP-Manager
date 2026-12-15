@@ -16,10 +16,9 @@ stage. The separate [supervised picture-and-caption path](#supervised-picture-an
 uses the system share sheet and explicit operator confirmations instead of
 binding a recipient into an app action.
 
-[shortcut-native-blueprint.json](../tools/shortcut-native-blueprint.json) is a
-machine-readable build checklist. It contains display names and protocol rules,
-not undocumented Apple action identifiers. It is **not an importable .shortcut
-file**. [shortcut-device-runner.js](../js/shortcut-device-runner.js) and its
+The optional development checklist `tools/shortcut-native-blueprint.json`
+lists display names and protocol rules. The release ZIP omits this checklist.
+You can build the shortcut directly from the steps below. [shortcut-device-runner.js](../js/shortcut-device-runner.js) and its
 acceptance helpers are reference/test programs; Shortcuts cannot execute them as native actions merely
 by downloading or renaming them. This guide builds the actions inside the
 Shortcuts app instead. Apple documents creating and testing native actions in

@@ -7,7 +7,6 @@
     T,
     getStore,
     can,
-    renderFoodGroups,
     creationState,
     foodCategoryOptions,
     foodCategoriesSorted,
@@ -82,7 +81,6 @@
           ? creationState.readVenues()
           : null;
       $("foodCreateStaging").append(creation);
-      renderFoodGroups();
       let archiveToggle = $("foodShowArchived");
       if (!archiveToggle) {
         const label = R.dom("label", {

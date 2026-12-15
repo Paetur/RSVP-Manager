@@ -1249,18 +1249,25 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   margin-bottom: 0;
 }
 .settings-interface-tabs {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-.settings-interface-tabs button {
+  min-width: 0;
   max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  scroll-padding-inline: 14px;
+  scrollbar-width: thin;
+  /* Local layers cover each shadow when that edge is in view. */
+  background:
+    linear-gradient(to right, var(--paper) 50%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--paper) 50%, transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to right, var(--line), transparent) left / 14px 100% no-repeat scroll,
+    linear-gradient(to left, var(--line), transparent) right / 14px 100% no-repeat scroll;
 }
 :is(.database-tabs, .venue-tabs, .settings-language-tabs, .settings-interface-tabs, .interface-edit-tabs) button {
   min-height: 44px;
   padding-inline: 14px;
   border-radius: 7px 7px 0 0;
+}
+@media (max-width: 700px) {
+  .settings-interface-tabs { gap: 4px; }
+  .settings-interface-tabs button { padding-inline: 10px; font-size: .83rem; }
 }
 :is(.database-tabs, .venue-tabs, .interface-edit-tabs) button.active {
   background: var(--light);
@@ -1349,7 +1356,7 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   display: grid;
   grid-template-columns:
     minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1fr)
-    minmax(0, 0.75fr) 32px;
+    minmax(0, 0.75fr) 44px;
   gap: 12px;
   align-items: start;
 }
@@ -1432,19 +1439,6 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   .other-line {
     min-width: 0;
   }
-  .other-line-summary {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px;
-  }
-  .other-line-summary > .other-line-value:nth-child(3) {
-    grid-column: 1;
-  }
-  .other-line-summary > .other-line-value:nth-child(4) {
-    grid-column: 2;
-  }
-  .other-line-summary > button {
-    grid-column: 3;
-    grid-row: 1/3;
-  }
   .other-edit-form {
     grid-template-columns: 1fr;
   }
@@ -1501,15 +1495,14 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   .wording-summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
   }
-  .other-line-summary {
-    grid-template-columns:
-      minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1fr)
-      minmax(0, 0.75fr) 44px;
-  }
 }
-@media (pointer: coarse) and (max-width: 650px) {
+@media (max-width: 650px) {
   .other-line-summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+  }
+  .other-line-summary > button {
+    grid-column: 3;
+    grid-row: 1/3;
   }
 }
 #adminApp #addFoodForm {
@@ -1596,10 +1589,16 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   justify-content: flex-end;
   margin-top: 4px;
 }
-@media (max-width: 600px) {
+@media (max-width: 650px) {
+  .other-category > summary {
+    flex-wrap: wrap;
+  }
   .other-category-actions {
+    flex-basis: 100%;
     gap: 3px;
   }
+}
+@media (max-width: 600px) {
   .food-type-manager .type-manager-add {
     grid-template-columns: 1fr;
   }

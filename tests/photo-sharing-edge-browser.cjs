@@ -10,14 +10,17 @@ const html = `<!DOCTYPE html>
     <div id="adminActivity" class="admin-activity" hidden></div>
     <div class="topbar-actions admin-topbar-actions"></div>
   </div></header>
-  <main id="adminApp" class="site-width"><div id="settings"></div><div id="photoGuestSettings"></div>
+  <main id="adminApp" class="site-width"><div id="settings"></div><div id="photoGuestSettings">
+      <p class="muted">Photo sharing is unavailable.</p>
+    </div>
     <section id="photoReviewHost"></section></main>`;
 const site = "https://pages.example/";
 const api = "https://db.example/functions/v1/photo-sharing";
+const signedUploads = "https://db.example/storage/v1/object/upload/sign/rsvp-photos/";
 const drivePhoto = {
   id: "synthetic-drive-photo", name: "Drive upload.png", mode: "drive-only", status: "pending",
   householdId: "household-rowan", householdName: "Rowan household", guestName: "Iris Rowan",
-  takenAt: "2026-06-12T12:40:00", metadataRevision: 0, comment: "",
+  takenAt: "2026-06-12T12:40:00", metadataRevision: 0, comment: "", width: 1200, height: 800, size: 1536,
   url: "/functions/v1/photo-sharing?media=synthetic-signed-drive-photo",
   thumbnailUrl: "/functions/v1/photo-sharing?media=synthetic-signed-drive-thumbnail",
 };
@@ -35,6 +38,7 @@ const extraPhotos = [
   {
     ...drivePhoto, id: "synthetic-arch", name: "Arch.png", mode: "supabase",
     storageLocation: "local", householdId: null, householdName: undefined, guestName: undefined, takenAt: undefined,
+    width: undefined, height: undefined, size: undefined,
   },
 ];
 const mediaUrl = new URL(drivePhoto.url, api).href;
@@ -42,6 +46,9 @@ const thumbnailUrl = new URL(drivePhoto.thumbnailUrl, api).href;
 const mediaBody = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGYAAAKKAQTVKY8NAAAAAElFTkSuQmCC", "base64",
 );
+const partialBytes = Math.floor(mediaBody.length / 2);
+const partialPercent = Math.floor(partialBytes * 100 / mediaBody.length);
+const partialReadout = `${partialBytes} / ${mediaBody.length} B`;
 const clientsUrl = "https://console.cloud.google.com/auth/clients";
 const consentUrl = "https://www.google.com/device";
 const usageUrl = "https://supabase.com/dashboard/org/_/usage";
@@ -50,6 +57,64 @@ const messages = require("../locales/en/interface.json").messages;
 const state = { mode: "supabase", uploadsOpen: false, guestAlbumVisible: false, maxPerHousehold: 10, driveFolder: null,
   manualOrder: [] };
 const calls = [];
+
+async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
+  await page.evaluate(({ hold, diskUploadUrl, signedUploads }) => {
+    const xhr = window.XMLHttpRequest.prototype;
+    const { open, send } = xhr;
+    const urls = new WeakMap();
+    window.holdPhotoTransfers = hold;
+    window.fixtureTransfers = [];
+    window.pendingFixtureTransfers = new Map();
+    window.fixtureDiskUploads = [];
+    window.fixtureJpegTransfers = new Map();
+    xhr.open = function (...args) {
+      urls.set(this, String(args[1]));
+      return open.apply(this, args);
+    };
+    xhr.send = function (body) {
+      const url = urls.get(this);
+      if (url === diskUploadUrl) {
+        return void body.arrayBuffer().then(bytes => {
+          window.fixtureDiskUploads.push(Array.from(new Uint8Array(bytes)));
+          send.call(this, body);
+        });
+      }
+      if (!window.holdPhotoTransfers || !url?.startsWith(signedUploads)) return send.call(this, body);
+      const path = decodeURIComponent(new URL(url).pathname.slice(new URL(signedUploads).pathname.length));
+      const progress = loaded => this.upload.dispatchEvent(new ProgressEvent("progress", {
+        loaded, total: body.size, lengthComputable: true,
+      }));
+      window.fixtureTransfers.push(path);
+      window.pendingFixtureTransfers.set(path, {
+        progress,
+        finish(fail) {
+          if (fail) this.request.dispatchEvent(new Event("error"));
+          else {
+            progress(body.size);
+            const request = this.request;
+            if (body.type === "image/jpeg") {
+              return void body.arrayBuffer().then(bytes => {
+                const data = new Uint8Array(bytes);
+                window.fixtureJpegTransfers.set(path, { size: data.length, signature: [...data.slice(0, 3)] });
+                send.call(request, body);
+              });
+            }
+            send.call(request, body);
+          }
+        },
+        request: this,
+      });
+    };
+    window.advanceFixtureTransfer = (path, loaded) => window.pendingFixtureTransfers.get(path).progress(loaded);
+    window.completeFixtureTransfer = (path, fail) => {
+      const transfer = window.pendingFixtureTransfers.get(path);
+      if (!transfer) throw new Error("No active transfer for " + path);
+      window.pendingFixtureTransfers.delete(path);
+      transfer.finish(fail);
+    };
+  }, { hold, diskUploadUrl, signedUploads });
+}
 
 (async () => {
   const engine = process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium;
@@ -86,6 +151,8 @@ const calls = [];
     const firstSync = Promise.withResolvers();
     const firstMove = Promise.withResolvers();
     const firstSettingsSave = Promise.withResolvers();
+    const heldApprovals = new Map();
+    const approvalsToDisk = new Set();
     const driveFolder = { id: "synthetic-folder", name: "Event photos" };
     const backupDriveFolder = { id: "synthetic-backup-folder", name: "Backup photos" };
     const driveFolders = [driveFolder, backupDriveFolder];
@@ -110,6 +177,33 @@ const calls = [];
     let photoEndpointAvailable = true;
     page.on("pageerror", error => errors.push(error));
     await page.route(site, route => route.fulfill({ body: html, contentType: "text/html" }));
+    await context.route(url => url.href.startsWith(signedUploads), route => {
+      const headers = {
+        "access-control-allow-origin": "https://pages.example",
+        "access-control-allow-methods": "PUT",
+        "access-control-allow-headers": "apikey, content-type, cache-control, x-upsert",
+      };
+      const request = route.request();
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      assert.equal(request.method(), "PUT");
+      assert.equal(request.headers().apikey, "sb_publishable_test_key");
+      assert.equal(request.headers().authorization, undefined);
+      const uploadUrl = new URL(request.url());
+      assert.equal(uploadUrl.searchParams.get("token"), "fixture-upload");
+      const name = decodeURIComponent(uploadUrl.pathname.split("/").at(-1));
+      const bytes = request.postDataBuffer();
+      const reservation = request.frame().page() === page
+        ? calls.find(({ body }) => body.action === "reserve" && body.name === name)?.body
+        : { type: "image/png", size: mediaBody.length };
+      assert(reservation, "each organizer transfer uses a reservation");
+      assert.equal(request.headers()["content-type"], reservation.type);
+      if (bytes) {
+        assert.equal(bytes.length, reservation.size);
+        if (reservation.type === "image/jpeg") assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+        else assert.deepEqual(bytes, mediaBody);
+      }
+      return route.fulfill({ json: { Key: "rsvp-photos/fixture" }, headers });
+    });
     for (const url of [clientsUrl, consentUrl]) {
       await context.route(url, route => {
         googleVisits.push(url);
@@ -180,12 +274,17 @@ const calls = [];
         }
       }
       if (body.action === "settings") {
-        if (++settingsSaveAttempts === 1) {
+        if (body.settings.uploadPreferences) {
+          state.uploadPreferences = { guestConcurrency: 2, maxBytes: 8 * 1024 ** 2, convertHeic: true,
+            resizeOversized: true, ...state.uploadPreferences, ...body.settings.uploadPreferences };
+          result = { ok: true, settings: { ...state } };
+        } else if (++settingsSaveAttempts === 1) {
           await firstSettingsSave.promise;
           return route.fulfill({ status: 503, json: { error: "unavailable" }, headers });
+        } else {
+          Object.assign(state, body.settings);
+          result = { ok: true, settings: { ...state } };
         }
-        Object.assign(state, body.settings);
-        result = { ok: true, settings: { ...state } };
       }
       if (body.action === "reserve") {
         if (body.name === "organizer-one.png") await firstReservation.promise;
@@ -198,12 +297,27 @@ const calls = [];
         reviewPhotos = [...reviewPhotos, { ...drivePhoto, id: body.id, name: body.id, mode: "supabase" }];
         result = { ok: true };
       }
+      if (body.action === "recover-upload") {
+        if (body.cursor) {
+          assert.equal(body.cursor, "next-repair-page");
+          reviewPhotos = [...reviewPhotos, { ...drivePhoto, id: "synthetic-repaired-upload", mode: "supabase" }];
+          result = { recovered: 1, skipped: 0, failed: 0, cursor: null };
+        } else result = { recovered: 0, skipped: 1, failed: 0, cursor: "next-repair-page" };
+      }
       if (body.action === "approve") {
         if (body.id === "synthetic-arch" && ++archApprovalAttempts === 1) {
           await firstApproval.promise;
           return route.fulfill({ status: 503, json: { error: "unavailable" }, headers });
         }
-        reviewPhotos = reviewPhotos.map(photo => photo.id === body.id ? { ...photo, status: "approved" } : photo);
+        const held = heldApprovals.get(body.id);
+        if (held) {
+          heldApprovals.delete(body.id);
+          if (!await held.promise) return route.fulfill({ status: 503, json: { error: "unavailable" }, headers });
+        }
+        reviewPhotos = reviewPhotos.map(photo => photo.id === body.id ? {
+          ...photo, status: "approved",
+          ...(approvalsToDisk.has(photo.id) && { storageLocation: "local", storageProviders: ["disk"] }),
+        } : photo);
         result = { ok: true };
       }
       if (body.action === "hide" || body.action === "unhide") {
@@ -290,7 +404,7 @@ const calls = [];
         const pendingCleanup = toDrive && ++gardenMoveAttempts === 1;
         reviewPhotos = reviewPhotos.map(photo => photo.id === body.id ? {
           ...photo, mode: toDrive ? "drive-only" : "supabase",
-          storageLocation: body.provider, movePendingCleanup: pendingCleanup,
+          storageLocation: body.provider, storageProviders: [body.provider], movePendingCleanup: pendingCleanup,
         } : photo);
         result = { ok: true, pendingCleanup };
       }
@@ -305,27 +419,21 @@ const calls = [];
       await route.fulfill({ json: result, headers });
     });
     await page.goto(site);
+    await instrumentPhotoTransfers(page, { hold: true });
     await page.addStyleTag({ path: path.join(siteRoot, "css/app.css") });
     await page.addScriptTag({ content: `
       window.RSVP_CONFIG = {
         supabaseUrl: "https://db.example", supabaseKey: "sb_publishable_test_key",
       };
       window.RSVP_I18N = { t: value => value, language: "en" };
-      window.fixtureTransfers = [];
       window.supabase = {
         createClient: () => ({
           auth: { getSession: async () => ({ data: { session: { access_token: "test-token" } } }) },
-          storage: { from: () => ({
-            uploadToSignedUrl: path => new Promise(resolve => {
-              window.fixtureTransfers.push(path);
-              window.completeFixtureTransfer = (fail = false) => resolve({ error: fail ? new Error("Fixture storage unavailable") : null });
-            }),
-          }) },
         }),
       };
     ` });
     for (const name of ["core.js", "inline-ui.js", "admin-search.js", "photo-album.js", "photo-sharing-edge.js",
-      "admin-activity.js", "admin-photo-review.js", "admin-photo-sharing.js"])
+      "admin-activity.js", "admin-personal-preferences.js", "admin-photo-review.js", "admin-photo-sharing.js"])
       await page.addScriptTag({ content: source(name) });
     // Start the same DOM-ready decoration used by the real page.
     await page.evaluate(() => document.dispatchEvent(new Event("DOMContentLoaded")));
@@ -337,11 +445,20 @@ const calls = [];
       const reviewHost = document.getElementById("photoReviewHost");
       const T = (value, params = {}) => (messages[value.replace(/^interface\.messages\./, "")] || value)
         .replace(/\{(\w+)\}/g, (match, key) => params[key] ?? match);
+      const photoHost = R.dom("div");
       const activity = window.RSVP_ADMIN_ACTIVITY.create({
-        R, T, host: document.getElementById("adminActivity"),
-        navigate(source) { if (source === "photos") reviewHost.hidden = false; },
+        R, T, photoHost, host: document.getElementById("adminActivity"),
+        onClearCompleted: () => view.clearCompletedActivity(),
+        navigate(source) {
+          if (source !== "photos") return;
+          reviewHost.hidden = false;
+          activity.setPhotosActive(true);
+        },
       });
       let canEditPhotoSettings = true;
+      const settingsPhotoSharing = Object.create(photoSharing, {
+        testBandwidth: { value: (...args) => (window.testFixtureBandwidth || photoSharing.testBandwidth)(...args) },
+      });
       const view = window.RSVP_ADMIN_PHOTO_SHARING.create({
         R,
         T,
@@ -357,7 +474,7 @@ const calls = [];
           button.disabled = Boolean(disabled);
           return button;
         },
-        photoSharing, settingsHost, guestOptionsHost, reviewHost,
+        photoSharing: settingsPhotoSharing, settingsHost, guestOptionsHost, reviewHost, activityHost: photoHost,
         getHouseholdName: id => id === "household-rowan" ? "Canonical Rowan household" : "",
         onQueueChange: counts => activity.update("photos", counts),
       });
@@ -367,6 +484,7 @@ const calls = [];
       };
       window.openFixturePhotoProvider = { disk: view.openLocalSetup, drive: view.openDrive };
       window.renderFixtureReview = () => view.render({ review: true });
+      window.setFixtureActivityInline = active => activity.setPhotosActive(active);
       view.render({ settings: true, guestOptions: true, review: true });
       await photoSharing.refresh();
     }, messages);
@@ -374,9 +492,38 @@ const calls = [];
     const review = page.locator("#photoReviewHost");
     const headerActivity = page.locator("#adminActivityToggle");
     const headerCount = label => headerActivity.getByText(label, { exact: true });
-    const activityMessage = message => review.locator(".photo-review-notice")
-      .and(page.getByText(message, { exact: true }));
+    const activityPanel = page.locator("#adminActivityDetails");
+    const photoActivity = page.locator(".admin-activity-photo-panel");
+    const photoBatch = type => photoActivity.locator(`[data-activity-job="${type}"]`);
+    async function showPhotoActivity() {
+      if (!await photoActivity.isVisible()) await headerActivity.click();
+      await photoActivity.waitFor();
+    }
+    async function openPhotoJob(name) {
+      await showPhotoActivity();
+      const job = photoActivity.getByRole("button", { name });
+      await job.waitFor();
+      if (await job.getAttribute("aria-expanded") !== "true") await job.click();
+      const target = await job.getAttribute("aria-controls");
+      assert(target);
+      return photoActivity.locator(`[id="${target}"]`);
+    }
+    async function closePhotoActivity() {
+      if (await activityPanel.isVisible()) await headerActivity.press("Escape");
+      await activityPanel.waitFor({ state: "hidden" });
+    }
+    async function waitForPhotoProgress(batch, complete, total) {
+      await showPhotoActivity();
+      await batch.locator(`progress.admin-activity-job-progress[value="${complete}"][max="${total}"]`).waitFor();
+      await batch.getByText(`${complete}/${total} photos`, { exact: true }).waitFor();
+    }
+    const clearCompleted = photoActivity.getByRole("button", { name: "Clear completed", exact: true });
+    async function clearPhotoHistory() {
+      await showPhotoActivity();
+      await clearCompleted.click();
+    }
     const upload = review.getByRole("button", { name: "Upload photos", exact: true });
+    const repair = review.getByRole("button", { name: "Repair", exact: true });
     await upload.waitFor();
     assert.equal(await headerActivity.isVisible(), false, "the header stays hidden when there is no photo work");
     reviewPhotos = [drivePhoto];
@@ -449,12 +596,74 @@ const calls = [];
     await pendingCell.getByText("Pending", { exact: true }).waitFor();
     assert.equal(await pendingCell.getByRole("button", approveName).count(), 0);
     await assertReviewIcon(row.locator('[data-label="Action"]').getByRole("button", approveName));
+    const phonePhotoHeaders = ["Thumb", "Household", "Status", "Action"];
+    const tabletPhotoHeaders = ["Thumb", "Household", "Guest", "Date taken", "Storage", "Status", "Action"];
+    const desktopPhotoHeaders = ["Thumb", "Household", "Guest", "Date taken", "Resolution", "Size", "Storage", "Status", "Action"];
+    const viewMenu = review.locator(".photo-review-column-menu");
+    const viewSummary = viewMenu.locator("summary");
+    const photoHeaders = () => review.getByRole("columnheader").allTextContents();
+    const photoColumn = (key) => viewMenu.locator(`button[data-value="${key}"]`);
+    const photoPreset = (key) => viewMenu.locator(`input[name="photoReviewProfile"][value="${key}"]`);
+    async function choosePhotoPreset(key) {
+      await viewSummary.click();
+      await photoPreset(key).check();
+      if (await viewMenu.evaluate(node => node.open)) await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(await photoHeaders(), phonePhotoHeaders);
+    await viewSummary.click();
+    assert.equal(await photoPreset("phone").isChecked(), true);
+    const originalListThumb = await thumbnail.elementHandle();
+    await photoColumn("guest").click();
+    assert.equal(await photoColumn("guest").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await photoHeaders(), ["Thumb", "Household", "Guest", "Status", "Action"]);
+    assert.equal(await thumbnail.evaluate((node, original) => node === original, originalListThumb), true,
+      "customizing columns keeps the mounted thumbnail");
+    await page.keyboard.press("Escape");
+    assert.equal(await viewSummary.evaluate(node => document.activeElement === node), true);
+    await page.setViewportSize({ width: 768, height: 900 });
+    await row.locator('[data-photo-column="storage"]').waitFor();
+    assert.deepEqual(await photoHeaders(), tabletPhotoHeaders);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await row.locator('[data-photo-column="resolution"]').getByText("1,200 × 800", { exact: true }).waitFor();
+    await row.locator('[data-photo-column="size"]').getByText("1.5 KiB", { exact: true }).waitFor();
+    assert.deepEqual(await photoHeaders(), desktopPhotoHeaders);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await row.locator('[data-photo-column="resolution"]').waitFor({ state: "hidden" });
+    assert.deepEqual(await photoHeaders(), ["Thumb", "Household", "Guest", "Status", "Action"],
+      "returning to the phone preset restores its temporary choices");
+    await choosePhotoPreset("desktop");
+    assert.deepEqual(await photoHeaders(), desktopPhotoHeaders, "the Desktop preset can be selected on a phone");
+    await viewSummary.click();
+    await photoColumn("action").click();
+    if (await viewMenu.evaluate(node => node.open)) await page.keyboard.press("Escape");
+    await review.getByRole("button", { name: "Select", exact: true }).click();
+    await row.getByRole("checkbox", { name: `Select · ${drivePhoto.name}` }).waitFor();
+    assert.deepEqual(await photoHeaders(), [...desktopPhotoHeaders.slice(0, -1), "Select"],
+      "bulk selection remains usable when Action is hidden");
+    await review.getByRole("button", { name: "Done", exact: true }).click();
+    await viewSummary.click();
+    await photoColumn("action").click();
+    await page.keyboard.press("Escape");
+    await viewSummary.click();
+    await photoColumn("thumb").click();
+    await page.keyboard.press("Escape");
+    assert.equal(await thumbnail.count(), 0);
+    await row.locator('[data-photo-column="action"]').getByRole("button", { name: `Preview · ${drivePhoto.name}` }).click();
+    await preview.getByRole("img", { name: "Preview" }).waitFor();
+    await preview.getByRole("button", { name: "Close" }).click();
+    await viewSummary.click();
+    await photoColumn("thumb").click();
+    await page.keyboard.press("Escape");
     await layoutButton("Grid view").click();
+    assert.equal(await viewSummary.isVisible(), false, "column choices apply to the list only");
 
     const picker = review.locator("input[type=file]");
     const uploadRows = review.locator("[data-photo-upload]");
-    const files = ["organizer-one.png", "organizer-two.png"]
+    const files = ["one", "two", "three", "four", "five"].map(number => `organizer-${number}.png`)
       .map(name => ({ name, mimeType: "image/png", buffer: mediaBody }));
+    const completeTransfer = (name, fail = false) => page.evaluate(
+      ({ name, fail }) => window.completeFixtureTransfer(name, fail), { name, fail },
+    );
     async function selectPhotos(chosen) {
       const nextChooser = page.waitForEvent("filechooser");
       await upload.click();
@@ -593,8 +802,39 @@ const calls = [];
     const rowanGroup = review.locator('[data-photo-group="household-rowan"]');
     assert.equal(await rowanGroup.locator("[data-photo-id]").count(), 2);
     await review.getByRole("button", { name: "Select", exact: true }).click();
+    const selection = photosBox.locator(".photo-sharing-bulk-bar");
+    const selectAll = selection.getByRole("checkbox", { name: "Select all", exact: true });
+    const clearPhotos = selection.getByRole("button", { name: "Clear selection", exact: true });
+    const selectionOrder = await selection.locator('button, input[type="checkbox"]').evaluateAll(controls =>
+      controls.map(control => control.getAttribute("aria-label") || control.textContent.trim()));
+    assert.deepEqual(selectionOrder, ["Approve", "Hide from album", "Unhide", "Move…", "Delete…", "Clear selection", "Select all"]);
+    assert.equal(await selection.getByText("Select all", { exact: true }).isVisible(), false,
+      "the select-all checkbox has an accessible name without visible text");
+    const selectionViewport = page.viewportSize();
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ ...selectionViewport, width });
+      assert.equal(await withinViewport(selection), true, `the selection toolbar fits at ${width}px`);
+      assert.equal(await withinViewport(repair), true, `Repair fits in the photo toolbar at ${width}px`);
+      assert.equal(await selection.evaluate(toolbar => {
+        const checkbox = toolbar.querySelector('input[type="checkbox"]');
+        const target = (checkbox.closest("label") || checkbox).getBoundingClientRect();
+        const clear = toolbar.querySelector(".photo-storage-clear").getBoundingClientRect();
+        const toolbarStyle = getComputedStyle(toolbar);
+        const inset = parseFloat(toolbarStyle.paddingRight) + parseFloat(toolbarStyle.borderRightWidth);
+        return clear.right <= target.left && clear.top < target.bottom && clear.bottom > target.top &&
+          Math.abs(toolbar.getBoundingClientRect().right - inset - target.right) < 2;
+      }), true, `Clear sits directly left of the right-aligned checkbox at ${width}px`);
+    }
+    await page.setViewportSize(selectionViewport);
+    await selectAll.press("Space");
+    assert.equal(await selectAll.isChecked(), true);
+    assert.equal(await review.locator("[data-photo-id] input:checked").count(), 4);
+    await clearPhotos.press("Enter");
+    assert.equal(await review.locator("[data-photo-id] input:checked").count(), 0);
+    assert.equal(await selectAll.evaluate(input => input === document.activeElement), true, "Clear returns focus to Select all");
     await rowanGroup.getByRole("checkbox", { name: "Select all photos in Rowan household" }).check();
     assert.equal(await rowanGroup.locator("[data-photo-id] input:checked").count(), 2);
+    assert.equal(await selectAll.evaluate(input => input.indeterminate), true);
     const layoutToggle = photosBox.getByRole("button", { name: "List view", exact: true });
     assert.equal(await layoutToggle.locator("svg").count(), 1);
     assert.equal((await layoutToggle.textContent()).trim(), "", "the view switch is an icon-only toggle");
@@ -603,7 +843,9 @@ const calls = [];
     await photosBox.getByRole("button", { name: "Grid view", exact: true }).waitFor();
     assert.equal(await layoutToggle.count(), 0, "one switch renames itself for the other layout");
     assert.deepEqual(await rowanGroup.getByRole("columnheader").allTextContents(),
-      ["Thumb", "Household", "Guest", "Date taken", "Storage", "Status", "Select"]);
+      [...desktopPhotoHeaders.slice(0, -1), "Select"]);
+    for (const column of ["resolution", "size"])
+      await rowFor("synthetic-arch").locator(`[data-photo-column="${column}"]`).getByText("—", { exact: true }).waitFor();
     const thumb = rowFor(drivePhoto.id).getByRole("cell").first()
       .getByRole("button", { name: `Preview · ${drivePhoto.name}` });
     assert.equal(await thumb.getAttribute("title"), "Preview");
@@ -641,7 +883,6 @@ const calls = [];
     assert.equal(await review.locator("[data-photo-group]").count(), 2);
     assert.equal(await review.locator("[data-photo-id] input:checked").count(), 2,
       "changing layout and group retains the selected photos");
-    const selection = photosBox.locator(".photo-sharing-bulk-bar");
     await searchButton.click();
     await search.fill("Iris Rowan");
     assert.equal(await review.locator("[data-photo-id] input:checked").count(), 1);
@@ -680,15 +921,33 @@ const calls = [];
     assert.equal(calls.some(call => call.body.action === "delete" || call.body.action === "remove-copy"), false);
     await deleteSelected.click();
     await confirmDelete.click();
-    await activityMessage("Deleting photo 1 of 1…").waitFor();
+    await headerCount("1 working").waitFor();
+    const deleteBatch = photoBatch("delete");
+    await waitForPhotoProgress(deleteBatch, 0, 1);
+    const deletionJob = await openPhotoJob(/^Deleting photos/);
+    await deletionJob.getByText("Deleting", { exact: true }).waitFor();
+    const activityNode = await photoActivity.elementHandle();
+    await page.evaluate(() => window.setFixtureActivityInline(true));
+    await review.locator(".admin-activity-photo-panel").waitFor();
+    await headerActivity.waitFor({ state: "hidden" });
+    await deletionJob.getByText("Deleting", { exact: true }).waitFor();
+    await page.evaluate(() => window.setFixtureActivityInline(false));
+    await headerCount("1 working").waitFor();
+    await showPhotoActivity();
+    assert.equal(await activityPanel.locator(".admin-activity-photo-panel").evaluate(
+      (panel, original) => panel === original, activityNode), true, "the same activity moves between Photos and the header");
+    await deletionJob.getByText("Deleting", { exact: true }).waitFor();
     firstDelete.resolve();
     await rowFor("synthetic-arch").waitFor({ state: "detached" });
-    await activityMessage("Photos deleted (1).").waitFor();
+    await waitForPhotoProgress(deleteBatch, 1, 1);
+    await closePhotoActivity();
+    await headerCount("All caught up").waitFor();
+    assert.equal(await review.getByText("Photos deleted (1).", { exact: true }).count(), 0,
+      "compact activity replaces the separate deletion notice");
     assert.deepEqual(deleteCalls(), ["synthetic-arch"]);
     await photosBox.getByRole("button", { name: "Done", exact: true }).click();
     const approvedGroup = photosBox.locator('[data-photo-group="approved"]');
-    assert.deepEqual(await approvedGroup.getByRole("columnheader").allTextContents(),
-      ["Thumb", "Household", "Guest", "Date taken", "Storage", "Status", "Action"]);
+    assert.deepEqual(await approvedGroup.getByRole("columnheader").allTextContents(), desktopPhotoHeaders);
     const approvedPhoto = rowFor("synthetic-flowers");
     const hide = approvedPhoto.getByRole("button", { name: "Hide from album", exact: true });
     const trash = approvedPhoto.getByRole("button", { name: "Delete", exact: true });
@@ -698,9 +957,13 @@ const calls = [];
       assert.equal((await control.boundingBox()).width, 44, "photo icons retain a phone-sized touch target");
     }
     await page.setViewportSize({ width: 1280, height: 920 });
-    for (const control of [hide, trash])
-      assert.equal((await control.boundingBox()).width <= 32, true,
-        "photo row icons use compact invitation control dimensions");
+    await page.waitForFunction(id => {
+      const controls = [...document.querySelectorAll(`[data-photo-id="${id}"] [data-photo-column="action"] button`)];
+      return controls.length === 2 && controls.every(button => {
+        const width = button.getBoundingClientRect().width;
+        return width > 0 && width <= 32;
+      });
+    }, "synthetic-flowers");
     await trash.click();
     await cancelDelete.waitFor();
     assert.deepEqual(await deletePosition(), { modal: true, centered: true, footer: false });
@@ -724,7 +987,9 @@ const calls = [];
     await preview.getByRole("button", { name: "Close" }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
+    await approvedPhoto.locator('[data-photo-column="resolution"]').waitFor({ state: "hidden" });
     await assertTrashBox(trash);
+    await choosePhotoPreset("desktop");
     await openFlowers.click();
     await preview.getByRole("button", { name: "Hide from album", exact: true }).click();
     const hiddenGroup = photosBox.locator('[data-photo-group="hidden"]');
@@ -755,7 +1020,6 @@ const calls = [];
     const pendingGroup = photosBox.locator('[data-photo-group="delete-pending"]');
     await pendingGroup.getByRole("heading", { name: "Deletion pending", exact: true }).waitFor();
     await approvedPhoto.locator('.photo-review-status[data-status="delete-pending"]').waitFor();
-    await activityMessage("Deletion pending (1). Retry the deletion from Photos.").waitFor();
     await preview.getByText(/Iris Rowan|Ellis Rowan/).waitFor();
     assert.deepEqual(deleteCalls(), ["synthetic-arch", "synthetic-flowers"]);
     await preview.getByRole("button", { name: "Close" }).click();
@@ -774,63 +1038,158 @@ const calls = [];
     await review.getByRole("button", { name: "Done", exact: true }).click();
     await retryDelete.click();
     assert.equal(await deleteConfirmation.getByRole("radio", { name: /^Remove a storage copy/ }).isDisabled(), true);
-    await confirmDelete.click();
+    await cancelDelete.click();
+    const deletionRetry = await openPhotoJob(/^Deleting photos.*needs retry/);
+    await deletionRetry.getByText("Deletion pending", { exact: true }).waitFor();
+    await deletionRetry.getByText("Photo deletion still needs to finish.", { exact: true }).waitFor();
+    await clearPhotoHistory();
+    assert.equal(await deleteBatch.count(), 1, "clearing completed keeps the failed deletion");
+    assert.equal(await clearCompleted.isVisible(), false);
+    await page.evaluate(() => {
+      window.setFixtureActivityInline(true);
+      window.renderFixtureReview();
+    });
+    await review.locator(".admin-activity-photo-panel").waitFor();
+    await waitForPhotoProgress(deleteBatch, 0, 1);
+    assert.equal(await deleteBatch.count(), 1, "changing tabs and refreshing does not restore a cleared job");
+    await deletionRetry.getByRole("button", { name: /^Retry deletion/ }).click();
     await approvedPhoto.waitFor({ state: "detached" });
-    await activityMessage("Photos deleted (1).").waitFor();
+    await waitForPhotoProgress(deleteBatch, 1, 1);
+    await deletionRetry.getByText("Deleted", { exact: true }).waitFor();
+    await page.evaluate(() => window.setFixtureActivityInline(false));
+    await closePhotoActivity();
     assert.deepEqual(deleteCalls(), ["synthetic-arch", "synthetic-flowers", "synthetic-flowers"]);
-    await layoutToggle.click();
+    await layoutToggle.waitFor();
+    await page.evaluate(() => window.RSVP_PHOTO_SHARING.setUploadConcurrency(3, "supabase"));
     await selectPhotos(files);
-    const firstUpload = uploadRows.nth(0);
-    const secondUpload = uploadRows.nth(1);
-    await firstUpload.getByText("Preparing photo 1 of 2…", { exact: true }).waitFor();
-    await secondUpload.getByText("Photo 2 of 2 queued", { exact: true }).waitFor();
-    await headerCount("2 working").waitFor();
-    assert.equal(await uploadRows.count(), 2, "every selected file has its own upload row");
+    await layoutButton("Grid view").waitFor();
+    const firstUpload = uploadRows.first();
+    const uploadStage = label => uploadRows.getByText(label, { exact: true });
+    const uploading = index => uploadStage(`Uploading photo ${index + 1} of 5…`);
+    const reserveCalls = () => calls.filter(call => call.body.action === "reserve").map(call => call.body.name);
+    const finishCalls = () => calls.filter(call => call.body.action === "finish").map(call => call.body.id);
+    await uploadStage("Preparing photo 1 of 5…").waitFor();
+    await uploading(1).waitFor();
+    await uploading(2).waitFor();
+    await uploadStage("Photo 4 of 5 queued").waitFor();
+    await uploadStage("Photo 5 of 5 queued").waitFor();
+    assert.deepEqual(reserveCalls().sort(), files.slice(0, 3).map(file => file.name).sort());
+    await headerCount("5 working").waitFor();
+    const uploadBatch = photoBatch("upload");
+    await waitForPhotoProgress(uploadBatch, 0, 5);
+    await clearPhotoHistory();
+    assert.equal(await deleteBatch.count(), 0);
+    await waitForPhotoProgress(uploadBatch, 0, 5);
+    await closePhotoActivity();
+    assert.equal(await uploadRows.count(), 5, "every selected file has its own upload row");
     assert.equal(await firstUpload.evaluate(item => item.classList.contains("photo-review-upload-row")), true,
       "uploads use rows in List view");
     assert.equal(await firstUpload.getByRole("checkbox", { name: /Select/ }).count(), 0,
       "an unfinished upload cannot be selected for moderation");
+    const existingUploadThumbnail = rowFor(drivePhoto.id).locator("img");
+    const existingImage = await existingUploadThumbnail.elementHandle();
+    const provisionalImage = await firstUpload.locator("img").elementHandle();
+    await page.evaluate(({ existing, provisional }) => {
+      window.fixtureThumbnailDetachments = { existing: 0, provisional: 0 };
+      const observer = new MutationObserver(records => {
+        for (const record of records) {
+          for (const removed of record.removedNodes) {
+            if (removed.contains(existing)) window.fixtureThumbnailDetachments.existing++;
+            if (removed.contains(provisional)) window.fixtureThumbnailDetachments.provisional++;
+          }
+        }
+      });
+      observer.observe(existing.closest(".photo-review-results"), { childList: true, subtree: true });
+    }, { existing: existingImage, provisional: provisionalImage });
     await review.evaluate(host => { host.hidden = true; });
-    await headerCount("2 working").waitFor();
-    await headerActivity.click();
-    await page.locator("#adminActivityDetails").getByRole("button", { name: /Photos.*2 working/ }).click();
+    await headerCount("5 working").waitFor();
+    const uploadJob = await openPhotoJob(/^Uploading photos/);
+    await uploadJob.getByText("Preparing", { exact: true }).waitFor();
+    await uploadJob.getByRole("progressbar").first().waitFor();
+    assert.equal(await withinViewport(activityPanel), true, "expanded photo activity fits the mobile viewport");
+    await activityPanel.getByRole("button", { name: /Photos.*5 working/, exact: false }).first().click();
     await review.waitFor();
     firstReservation.resolve();
-    await firstUpload.getByText("Uploading photo 1 of 2…", { exact: true }).waitFor();
-    const progress = firstUpload.getByRole("progressbar");
-    await progress.waitFor();
-    assert.equal(await progress.getAttribute("value"), null, "the mocked transfer reports indeterminate progress");
+    await uploading(0).waitFor();
+    const organizerProgress = firstUpload.getByRole("progressbar");
+    await organizerProgress.waitFor();
+    assert.equal(await organizerProgress.getAttribute("value"), null, "a transfer waits for a measurable byte event");
+    await page.evaluate(({ names, loaded }) => {
+      for (const name of names) window.advanceFixtureTransfer(name, loaded);
+    }, { names: files.slice(0, 2).map(file => file.name), loaded: partialBytes });
+    await firstUpload.getByText(`${partialPercent}%`, { exact: true }).waitFor();
+    assert.equal(await firstUpload.locator(".photo-review-upload-bytes").textContent(), partialReadout);
+    assert.equal(await organizerProgress.evaluate(bar => bar.value), partialPercent);
+    const measuredJob = await openPhotoJob(/^Uploading photos/);
+    await measuredJob.getByText(partialReadout, { exact: true }).first().waitFor();
+    assert.equal(await measuredJob.getByText(`${partialPercent}%`, { exact: true }).count(), 2);
+    await page.evaluate(() => window.setFixtureActivityInline(false));
+    await closePhotoActivity();
     await page.evaluate(() => window.renderFixtureReview());
-    assert.equal(await progress.isVisible(), true, "the per-photo progress bar survives a review rerender");
+    assert.equal(await organizerProgress.isVisible(), true, "the per-photo progress bar survives a review rerender");
+    const activeTransfers = () => page.evaluate(() => window.pendingFixtureTransfers.size);
+    assert.equal(await activeTransfers(), 3, "three transfers are active before a worker is freed");
     assert.equal(await upload.isDisabled(), true);
     await picker.setInputFiles(files[0]);
-    assert.equal(calls.filter(call => call.body.action === "reserve").length, 1, "a second selection cannot start another batch");
-    assert.equal(calls.some(call => call.body.action === "finish"), false);
-    await page.evaluate(() => window.completeFixtureTransfer());
-    await firstUpload.getByText("Verifying photo 1 of 2…", { exact: true }).waitFor();
+    assert.equal(reserveCalls().length, 3, "a second selection cannot start another batch");
+    assert.equal(finishCalls().length, 0);
+
+    await completeTransfer(files[1].name, true);
+    await uploading(3).waitFor();
+    assert.equal(await activeTransfers(), 3, "the worker that reported a failure continues with the next queued photo");
+    await completeTransfer(files[3].name);
+    await uploadStage("Photo 4 of 5 uploaded").waitFor();
+    await uploading(4).waitFor();
+    await waitForPhotoProgress(uploadBatch, 1, 5);
+    await closePhotoActivity();
+    await completeTransfer(files[4].name, true);
+    await completeTransfer(files[2].name);
+    await completeTransfer(files[0].name);
+    await uploadStage("Verifying photo 1 of 5…").waitFor();
+    assert.equal(await firstUpload.locator(".photo-review-upload-bytes").textContent(),
+      `${mediaBody.length} / ${mediaBody.length} B`);
+    assert.equal(await organizerProgress.evaluate(bar => bar.value), 100);
+    assert.equal(await firstUpload.getByText("100%", { exact: true }).count(), 0, "full bytes are still verifying");
+    assert.equal(await firstUpload.locator("img").evaluate((image, original) => image === original, provisionalImage), true,
+      "upload phase changes keep the same local thumbnail");
+    assert.deepEqual(await page.evaluate(() => window.fixtureThumbnailDetachments), { existing: 0, provisional: 0 },
+      "progress updates keep both local and existing thumbnails attached");
     firstVerification.resolve();
-    const uploadingSecond = review.getByText("Uploading photo 2 of 2…", { exact: true });
-    await uploadingSecond.waitFor();
-    await headerCount("1 working").waitFor();
-    await page.evaluate(() => window.completeFixtureTransfer(true));
-    const failedUpload = uploadRows.filter({ hasText: "Photo 2 of 2 failed" });
-    const retry = failedUpload.getByRole("button", { name: /^Retry upload/ });
-    await retry.waitFor();
-    await headerCount("1 needs retry").waitFor();
-    await rowFor("organizer-one.png").waitFor();
+
+    const retryFor = index => uploadRows.filter({ hasText: `Photo ${index + 1} of 5 failed` })
+      .getByRole("button", { name: /^Retry upload/ });
+    const retry = retryFor(1);
+    await headerCount("2 needs retry").waitFor();
+    for (const index of [0, 2, 3]) await rowFor(files[index].name).waitFor();
+    assert.equal(await existingUploadThumbnail.evaluate((image, original) => image === original, existingImage), true,
+      "upload confirmation keeps the same existing thumbnail");
+    assert.equal(await page.evaluate(() => window.fixtureThumbnailDetachments.existing), 0,
+      "adding verified photos keeps existing thumbnails attached");
     await retry.click();
-    await uploadingSecond.waitFor();
-    assert.deepEqual(await page.evaluate(() => window.fixtureTransfers), ["organizer-one.png", "organizer-two.png", "organizer-two.png"]);
-    await page.evaluate(() => window.completeFixtureTransfer());
-    await rowFor("organizer-two.png").waitFor();
+    await uploading(1).waitFor();
+    const retryProgress = uploadRows.filter({ hasText: "Uploading photo 2 of 5…" }).getByRole("progressbar");
+    assert.equal(await retryProgress.getAttribute("value"), null, "retry clears prior bytes");
+    await uploadStage("Photo 5 of 5 failed").waitFor();
+    assert.equal(await activeTransfers(), 1, "retry starts only the selected failed transfer");
+    await completeTransfer(files[1].name);
+    await rowFor(files[1].name).waitFor();
+    await headerCount("1 needs retry").waitFor();
+    await retryFor(4).click();
+    await uploading(4).waitFor();
+    await completeTransfer(files[4].name);
+    await rowFor(files[4].name).waitFor();
     await uploadRows.first().waitFor({ state: "detached" });
+    await waitForPhotoProgress(uploadBatch, 5, 5);
+    await clearPhotoHistory();
     await headerActivity.waitFor({ state: "hidden" });
     await upload.and(page.locator(":enabled")).waitFor();
     assert.equal(await retry.isVisible(), false);
-    assert.deepEqual(calls.filter(call => call.body.action === "reserve").map(call => call.body.name),
-      ["organizer-one.png", "organizer-two.png"], "retry uses the same reservations");
-    assert.deepEqual(calls.filter(call => call.body.action === "finish").map(call => call.body.id),
-      ["organizer-one.png", "organizer-two.png"], "retry skips the photo that already finished");
+    const originalNames = files.map(file => file.name).sort();
+    const attempts = [...originalNames, files[1].name, files[4].name].sort();
+    const organizerTransfers = await page.evaluate(() => window.fixtureTransfers);
+    assert.deepEqual(organizerTransfers.sort(), attempts, "only failed photos are transferred again");
+    assert.deepEqual(reserveCalls().sort(), originalNames, "retry uses the same reservations");
+    assert.deepEqual(finishCalls().sort(), originalNames, "each photo is finalized exactly once");
 
     const garden = rowFor("synthetic-garden");
     reviewPhotos = reviewPhotos.map(photo => photo.id === "synthetic-garden" ? { ...photo, thumbnailUrl: null } : photo);
@@ -847,7 +1206,7 @@ const calls = [];
     await selectPhotos([{ ...files[0], name: concurrentUpload }]);
     await uploadRows.getByText("Uploading photo 1 of 1…", { exact: true }).waitFor();
     await headerCount("2 working").waitFor();
-    await page.evaluate(() => window.completeFixtureTransfer());
+    await completeTransfer(concurrentUpload);
     await upload.and(page.locator(":enabled")).waitFor();
     await uploadRows.getByText("Photo 1 of 1 uploaded", { exact: true }).waitFor();
     assert.equal(await rowFor(concurrentUpload).count(), 0, "the other write is holding the server refresh");
@@ -861,11 +1220,27 @@ const calls = [];
     await page.evaluate(() => window.renderFixtureReview());
     assert.deepEqual(calls.filter(call => call.body.action === "thumbnail-build").map(call => call.body.id),
       ["synthetic-garden"], "refresh schedules a missing thumbnail once without clicking");
-    await garden.getByRole("button", { name: /^Retry thumbnail/ }).click();
+    await garden.getByRole("button", { name: /^Retry thumbnail/ }).waitFor();
+    const repairDialog = page.getByRole("dialog", { name: "Repair", exact: true });
+    await repair.click();
+    await repairDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(calls.filter(call => call.body.action === "recover-upload").length, 0, "cancel leaves uploads untouched");
+    await repair.click();
+    await repairDialog.getByRole("button", { name: "Repair", exact: true }).click();
+    const repaired = rowFor("synthetic-repaired-upload");
+    await repaired.locator('.photo-review-status[data-status="pending"]').waitFor();
+    await review.getByRole("status").filter({
+      hasText: "Uploads recovered · 1 · Thumbnail retries queued · 1 · Uploads skipped · 1",
+    }).waitFor();
+    assert.deepEqual(calls.filter(call => call.body.action === "recover-upload").map(call => [call.auth, call.body.cursor]),
+      [["Bearer test-token", undefined], ["Bearer test-token", "next-repair-page"]], "Repair follows the cursor with editor auth");
+    await waitForPhotoProgress(uploadBatch, 1, 1);
+    await clearPhotoHistory();
     await headerActivity.waitFor({ state: "hidden" });
     await garden.locator(`img[src="${new URL(gardenThumb, api).href}"]`).waitFor();
     assert.deepEqual(calls.filter(call => call.body.action === "thumbnail-build").map(call => call.body.id),
       ["synthetic-garden", "synthetic-garden"], "retry builds the same photo thumbnail without starting another job");
+    reviewPhotos = reviewPhotos.filter(photo => photo.id !== "synthetic-repaired-upload");
     assert.equal(await review.locator(".photo-review-activity").count(), 0, "the obsolete Photo activity panel is gone");
     reviewPhotos = reviewPhotos.map(photo => photo.id === "synthetic-garden"
       ? { ...photo, captureChecked: false, takenAt: undefined } : photo);
@@ -893,6 +1268,7 @@ const calls = [];
     const directDiskProvider = provider("Direct Disk");
     const supabaseProvider = provider("Supabase Storage");
     const driveProvider = provider("Google Drive");
+    const setupDrive = enabledProviders.getByRole("button", { name: "Set up Google Drive", exact: true });
     const savePlanButton = storagePlanForm.getByRole("button", { name: "Save", exact: true });
     const cancelPlan = storagePlanForm.getByRole("button", { name: "Cancel", exact: true });
     const guestOptions = page.locator("#photoGuestSettings");
@@ -905,7 +1281,10 @@ const calls = [];
     const [albumBefore, albumAfter] = phaseOptions("Show approved photos in the guest album");
     const saveGuest = guestOptions.getByRole("button", { name: "Save", exact: true });
     const cancelGuest = guestOptions.getByRole("button", { name: "Cancel", exact: true });
-    const settingsWrites = () => calls.filter(call => call.body.action === "settings").map(call => call.body.settings);
+    const settingsWrites = () => calls.filter(call => call.body.action === "settings" &&
+      !call.body.settings.uploadPreferences).map(call => call.body.settings);
+    const uploadSettingsWrites = () => calls.filter(call => call.body.action === "settings" &&
+      call.body.settings.uploadPreferences).map(call => call.body.settings.uploadPreferences);
     const refreshPhotos = () => page.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
     const savedPlan = () => page.evaluate(() => window.RSVP_PHOTO_SHARING.getSettings().storagePlan);
     const supabaseOnly = { providers: ["supabase"], primary: "supabase", approach: "keep", targets: [] };
@@ -919,16 +1298,20 @@ const calls = [];
     assert.equal(settingsMenuLabel, "Storage");
     await savePlanButton.waitFor();
     assert.deepEqual(await photoTabs.getByRole("tab").allTextContents(),
-      ["Storage plan", "Google Drive", "Direct Disk", "Supabase Storage"]);
+      ["Storage plan", "Uploads", "Google Drive", "Direct Disk", "Supabase Storage"]);
     assert.equal(await photoSettings.getByRole("spinbutton", { name: "Maximum photos per household" }).count(), 0);
     assert.equal(await photoSettings.getByRole("checkbox", { name: "Allow guest uploads" }).count(), 0);
     assert.equal(await photoSettings.getByRole("group", { name: "Show approved photos in the guest album" }).count(), 0);
     await guestOptions.getByRole("heading", { name: "Guest access", exact: true }).waitFor();
+    assert.equal(await guestOptions.getByText("Photo sharing is unavailable.", { exact: true }).count(), 0,
+      "loading guest access replaces the initial unavailable message");
     assert.equal(await saveGuest.isDisabled(), true, "guest access Save is disabled with no changes");
+    assert.equal(await cancelGuest.isDisabled(), true);
     assert.equal(await guestOptions.getByRole("group", { name: "Show approved photos in the guest album" })
       .getByRole("checkbox").count(), 2);
     assert.equal(await withinViewport(guestOptions.locator(".photo-guest-access-form")), true,
       "guest access settings fit the mobile viewport");
+    assert.equal(await guestOptions.getByRole("region", { name: "Bandwidth test", exact: true }).count(), 0);
     const previewGuestAccess = guestOptions.getByText("Preview guest access", { exact: true });
     const previewStage = name => guestOptions.getByRole("heading", { name, exact: true }).locator("..");
     await previewGuestAccess.click();
@@ -936,17 +1319,20 @@ const calls = [];
     assert.equal(await previewStage("After submission").getByText("Closed", { exact: true }).isVisible(), true);
     await previewGuestAccess.click();
     assert.equal(await withinViewport(photoTabs), true, "the Storage submenu fits the mobile viewport");
+    assert.equal(await photoTabs.evaluate(nav => nav.scrollWidth > nav.clientWidth &&
+      [...nav.children].every(tab => tab.offsetTop === nav.firstElementChild.offsetTop && tab.offsetHeight >= 44)),
+    true, "Storage tabs stay on one phone-sized scrolling row");
     assert.equal(await photoPanel("Storage plan").isVisible(), true);
     assert.equal(await photoTab("Storage plan").getAttribute("aria-selected"), "true");
     assert.equal(await photoTab("Storage plan").evaluate(tab => tab.tabIndex), 0);
-    for (const name of ["Google Drive", "Direct Disk", "Supabase Storage"]) {
+    for (const name of ["Uploads", "Google Drive", "Direct Disk", "Supabase Storage"]) {
       assert.equal(await photoPanel(name).count(), 0, "only the selected submenu panel is exposed");
       assert.equal(await photoTab(name).getAttribute("aria-selected"), "false");
       assert.equal(await photoTab(name).evaluate(tab => tab.tabIndex), -1);
     }
     assert.equal(await photoSettings.getByRole("button", { name: /Edit/ }).count(), 0);
-    assert.deepEqual(await storagePlanForm.getByRole("button").allTextContents(), ["Cancel", "Save"]);
-    assert.equal(await cancelPlan.isEnabled(), true);
+    assert.deepEqual(await storagePlanForm.locator(".form-actions button").allTextContents(), ["Cancel", "Save"]);
+    assert.equal(await cancelPlan.isDisabled(), true);
     assert.equal(await storagePlanForm.locator("select").count(), 0);
     assert.equal(await enabledProviders.getByRole("checkbox").count(), 3);
     assert.equal(await storageChoices.getByRole("radio").count(), 3);
@@ -955,6 +1341,11 @@ const calls = [];
     assert.equal(await enabledProviders.locator("label").evaluateAll(cards =>
       cards.every(card => card.getBoundingClientRect().height >= 44)), true, "each storage card is a phone-sized target");
     assert.equal(await directDiskProvider.isDisabled(), true, "Direct Disk requires a configured writable disk");
+    assert.equal(await driveProvider.isDisabled(), true, "Drive requires a connection and folder");
+    assert.equal(await setupDrive.isEnabled(), true);
+    const savePosition = save => save.evaluate(button => button.getBoundingClientRect().right);
+    const planRight = await savePosition(savePlanButton);
+    assert.equal(await savePosition(saveGuest), planRight, "Photos and Storage plan align their action rows");
     assert.equal(await defaultStorage("Supabase Storage").isChecked(), true);
     assert.equal(await approach("Keep in default storage").isChecked(), true);
     assert.deepEqual(await savedPlan(), supabaseOnly);
@@ -962,12 +1353,116 @@ const calls = [];
     await page.evaluate(() => window.openFixturePhotoProvider.disk());
     assert.equal(await photoTab("Direct Disk").getAttribute("aria-selected"), "true");
     assert.equal(await photoTab("Direct Disk").evaluate(tab => tab === document.activeElement), true);
+    assert.equal(await withinViewport(photoTab("Direct Disk")), true, "a shortcut reveals the focused tab");
     await photoPanel("Direct Disk").getByText("Requires a configured writable disk.", { exact: true }).waitFor();
     assert.equal(await storagePlanForm.isVisible(), false);
     await photoTab("Storage plan").click();
 
     const supabaseStorage = photoPanel("Supabase Storage");
     const cloudUsageLink = supabaseStorage.getByRole("link", { name: "View Supabase usage", exact: true });
+    await page.evaluate(() => window.RSVP_PHOTO_SHARING.setUploadConcurrency("auto", "supabase"));
+    await photoTab("Uploads").click();
+    const uploads = photoPanel("Uploads");
+    const uploadSave = uploads.getByRole("button", { name: "Save", exact: true });
+    const uploadCancel = uploads.getByRole("button", { name: "Cancel", exact: true });
+    const guestParallel = uploads.getByRole("combobox", { name: "Guest parallel uploads", exact: true });
+    const fileCap = uploads.getByRole("combobox", { name: "Maximum file size", exact: true });
+    const convertHeic = uploads.getByRole("switch", { name: "Convert HEIC to JPEG", exact: true });
+    const resizeOversized = uploads.getByRole("switch", { name: "Resize oversized photos", exact: true });
+    const uploadProvider = uploads.getByRole("combobox", { name: "Storage provider", exact: true });
+    const bandwidth = uploads.getByRole("region", { name: "Bandwidth test", exact: true });
+    const concurrency = uploads.getByRole("combobox", { name: "Organizer parallel uploads", exact: true });
+    const runBandwidth = bandwidth.getByRole("button", { name: "Run bandwidth test", exact: true });
+    const applyBandwidth = bandwidth.getByRole("button", { name: "Use recommendation", exact: true });
+    const resultsTable = bandwidth.getByRole("table", { name: "Bandwidth test results" });
+    const showMeasurements = count => bandwidth.getByText(`Show all ${count} measurements`, { exact: true }).click();
+    assert.equal(await withinViewport(bandwidth), true, "bandwidth settings fit the mobile viewport");
+    assert.equal(await guestParallel.inputValue(), "2", "guest concurrency starts at two");
+    assert.equal(await fileCap.inputValue(), String(8 * 1024 ** 2));
+    assert.equal(await convertHeic.isChecked(), true, "HEIC conversion starts enabled");
+    assert.equal(await resizeOversized.isChecked(), true, "oversized photo preparation starts enabled");
+    assert.equal(await uploadSave.isDisabled(), true);
+    assert.equal(await uploadCancel.isDisabled(), true);
+    assert.equal(await savePosition(uploadSave), planRight, "Uploads aligns its action row with Storage plan");
+    await guestParallel.selectOption("3");
+    await convertHeic.uncheck();
+    assert.equal(await uploadSave.isEnabled(), true);
+    await uploadCancel.click();
+    assert.equal(await guestParallel.inputValue(), "2");
+    assert.equal(await convertHeic.isChecked(), true);
+    assert.equal(uploadSettingsWrites().length, 0);
+    await guestParallel.selectOption("1");
+    await fileCap.selectOption({ label: "6 MiB" });
+    await resizeOversized.uncheck();
+    await uploadSave.click();
+    await uploads.getByText("Saved", { exact: true }).waitFor();
+    assert.deepEqual(uploadSettingsWrites().at(-1), { guestConcurrency: 1, maxBytes: 6 * 1024 ** 2, resizeOversized: false },
+      "only edited event preferences are saved");
+    await photoTab("Storage plan").click();
+    await photoTab("Uploads").click();
+    assert.equal(await guestParallel.inputValue(), "1");
+    assert.equal(await resizeOversized.isChecked(), false);
+    assert.equal(await uploadProvider.inputValue(), "supabase");
+    assert.equal(await concurrency.inputValue(), "auto");
+    assert.deepEqual(await concurrency.getByRole("option").allTextContents(),
+      ["Auto · 2 at a time", ...Array.from({ length: 9 }, (_, index) => `${index + 1} at a time`)]);
+    const previousSettingsWrites = settingsWrites().length;
+    await page.evaluate(() => {
+      window.testFixtureBandwidth = (provider, { onProgress }) => {
+        window.testedBandwidthProvider = provider;
+        onProgress({ concurrency: 2 });
+        return new Promise(resolve => {
+          window.finishFixtureBandwidth = (fail = false) => {
+            const results = Array.from({ length: fail ? 2 : 9 }, (_, index) => ({
+              concurrency: index + 1, bytes: 256 * 1024 * (index + 1), durationMs: 1000,
+            }));
+            resolve(fail ? { ok: false, provider, results, reason: "bandwidth_cleanup_failed" }
+              : { ok: true, provider, recommendation: 7, results });
+          };
+        });
+      };
+    });
+    await runBandwidth.click();
+    await bandwidth.getByText("Testing 2 at a time…", { exact: true }).waitFor();
+    assert.equal(await runBandwidth.isDisabled(), true, "concurrent tests are disabled");
+    assert.equal(await page.evaluate(() => window.testedBandwidthProvider), "supabase");
+    await page.evaluate(() => window.finishFixtureBandwidth());
+    await bandwidth.getByText("For Supabase Storage on this connection, use 7 at a time.", { exact: true }).waitFor();
+    await showMeasurements(9);
+    assert.equal(await resultsTable.getByRole("row").count(), 10, "all nine settings report timing and throughput");
+    assert.deepEqual(await resultsTable.getByRole("row").nth(7).getByRole("cell").allTextContents(),
+      ["7", "1 sec", "14.68 Mbps"]);
+    assert.equal(await concurrency.inputValue(), "auto", "the test leaves the organizer in Auto");
+    await applyBandwidth.click();
+    assert.equal(await concurrency.inputValue(), "7");
+    await uploadSave.click();
+    assert.equal(await page.evaluate(() => window.RSVP_PHOTO_SHARING.getUploadConcurrency("supabase")), 7);
+    await concurrency.selectOption("9");
+    await uploadSave.click();
+    assert.equal(await page.evaluate(() => window.RSVP_PHOTO_SHARING.getUploadConcurrency("supabase")), 9);
+    await uploadProvider.selectOption("drive");
+    assert.equal(await runBandwidth.isDisabled(), true);
+    assert.equal(await concurrency.isDisabled(), true);
+    assert.equal(await concurrency.inputValue(), "auto");
+    assert.equal(await bandwidth.getByRole("table").count(), 0, "providers keep independent results");
+    await uploadProvider.selectOption("disk");
+    assert.equal(await runBandwidth.isDisabled(), true);
+    await uploadProvider.selectOption("supabase");
+    await showMeasurements(9);
+    assert.equal(await resultsTable.getByRole("row").count(), 10, "returning to a provider keeps its results");
+    assert.equal(await concurrency.inputValue(), "9");
+    await concurrency.selectOption("auto");
+    await uploadSave.click();
+    assert.equal(settingsWrites().length, previousSettingsWrites, "browser concurrency never changes event settings");
+    await runBandwidth.click();
+    await bandwidth.getByText("Testing 2 at a time…", { exact: true }).waitFor();
+    await page.evaluate(() => window.finishFixtureBandwidth(true));
+    await bandwidth.getByText("RSVP could not confirm that all test files were removed.", { exact: true }).waitFor();
+    await showMeasurements(2);
+    assert.equal(await resultsTable.getByRole("row").count(), 3, "failed cleanup keeps earlier completed results");
+    assert.equal(await applyBandwidth.count(), 0, "failed cleanup never offers the recommendation");
+    await page.evaluate(() => { delete window.testFixtureBandwidth; });
+
     await photoTab("Supabase Storage").click();
     await supabaseStorage.getByText("Photo bucket usage", { exact: true }).waitFor();
     await supabaseStorage.getByText(/14\s*MiB/).waitFor();
@@ -996,6 +1491,16 @@ const calls = [];
     assert.equal(await defaultStorage("Supabase Storage").isChecked(), true);
     assert.equal(await approach("Copy on approval").isChecked(), true);
     assert.equal(await copyTarget("Google Drive").isChecked(), true);
+    assert.equal(await copyTarget("Google Drive").isDisabled(), true);
+    assert.equal(await defaultStorage("Google Drive").isDisabled(), true);
+    assert.equal(await driveProvider.isEnabled(), true, "a saved unavailable destination can be removed");
+    await driveProvider.uncheck();
+    assert.equal(await driveProvider.isDisabled(), true);
+    assert.equal(await savePlanButton.isEnabled(), true);
+    await cancelPlan.click();
+    assert.equal(await driveProvider.isChecked(), true, "Cancel preserves the saved destination");
+    assert.equal(await cancelPlan.isDisabled(), true);
+    assert.equal(settingsWrites().length, 0);
     state.mode = "drive-only";
     await refreshPhotos();
     assert.deepEqual(await savedPlan(), { providers: ["drive"], primary: "drive", approach: "keep", targets: [] });
@@ -1079,11 +1584,9 @@ const calls = [];
       await control.uncheck();
       assert.equal(await saveGuest.isDisabled(), true);
     }
-    await driveProvider.check();
-    assert.equal(await savePlanButton.isDisabled(), true, "a Drive destination requires a selected folder");
-    await storagePlanForm.getByText("Choose a Drive folder first.").waitFor();
+    assert.equal(await driveProvider.isDisabled(), true);
+    assert.equal(await cancelPlan.isDisabled(), true);
     assert.equal(settingsWrites().length, 0);
-    await driveProvider.uncheck();
     await limit.fill("101");
     assert.equal(await saveGuest.isDisabled(), true, "an unsupported household limit cannot be saved");
     await limit.fill("20");
@@ -1115,6 +1618,7 @@ const calls = [];
     assert.deepEqual(settingsWrites(), [guestAccessChange, guestAccessChange]);
 
     await page.evaluate(() => window.setFixturePhotoSettingsEditable(false));
+    await repair.waitFor({ state: "hidden" });
     await storagePlanForm.waitFor({ state: "detached" });
     const planSummary = photoPanel("Storage plan").locator("dl");
     await planSummary.getByText("Supabase Storage", { exact: true }).first().waitFor();
@@ -1130,10 +1634,10 @@ const calls = [];
     await page.evaluate(() => window.setFixturePhotoSettingsEditable(true));
     await savePlanButton.waitFor();
     assert.equal(await savePlanButton.isDisabled(), true);
-    await driveProvider.check();
+    await directDiskProvider.check();
 
     assert.equal(await photoSettings.getByRole("button", { name: "Connect Google Drive" }).count(), 0);
-    await page.evaluate(() => window.openFixturePhotoProvider.drive());
+    await setupDrive.click();
     assert.equal(await photoTab("Google Drive").getAttribute("aria-selected"), "true");
     assert.equal(await photoTab("Google Drive").evaluate(tab => tab === document.activeElement), true);
     const googleDrive = photoPanel("Google Drive");
@@ -1182,6 +1686,10 @@ const calls = [];
     assert.ok(Math.abs(await quotaProgress.evaluate(progress => progress.value) - 56) < 1e-9);
     assert.match(await quotaProgress.getAttribute("aria-valuetext"), /^8\.4\s*GB of 15\s*GB used$/);
     assert.equal(await withinViewport(googleStorage), true, "Google storage fits the mobile viewport");
+    await photoTab("Storage plan").click();
+    assert.equal(await driveProvider.isDisabled(), true, "connecting an account still requires a folder");
+    assert.equal(await directDiskProvider.isChecked(), true);
+    await setupDrive.click();
 
     const scan = googleDrive.getByRole("button", { name: "Scan folder", exact: true });
     assert.equal(await scan.and(page.locator(":enabled")).count(), 0, "scan requires a selected folder");
@@ -1194,7 +1702,12 @@ const calls = [];
     assert.equal(await driveLink.getAttribute("target"), "_blank");
     assert.match(await driveLink.getAttribute("rel"), /noopener/);
     await photoTab("Storage plan").click();
-    assert.equal(await driveProvider.isChecked(), true, "connecting Drive and choosing a folder preserve the storage plan draft");
+    assert.equal(await directDiskProvider.isChecked(), true, "Drive setup preserves the storage plan draft");
+    assert.equal(await driveProvider.isChecked(), false, "selecting a folder does not enable Drive automatically");
+    assert.equal(await setupDrive.count(), 0);
+    assert.deepEqual(settingsWrites(), [guestAccessChange, guestAccessChange]);
+    await directDiskProvider.uncheck();
+    await driveProvider.check();
     assert.equal(await copyTarget("Google Drive").isChecked(), true);
     const savePlan = async plan => {
       assert.equal(await savePlanButton.isEnabled(), true);
@@ -1318,7 +1831,8 @@ const calls = [];
     await googleStorage.getByText(/6\.6\s*GB/).waitFor();
     driveFolderUnavailable = false;
     await photoTab("Storage plan").click();
-    await photoTab("Google Drive").click();
+    assert.equal(await driveProvider.isDisabled(), true, "an inaccessible saved folder blocks new Drive plans");
+    await setupDrive.click();
     await driveLink.waitFor();
 
     const disconnectDrive = googleDrive.getByRole("button", { name: "Disconnect Google Drive", exact: true });
@@ -1362,24 +1876,38 @@ const calls = [];
     assert.equal(await applyMove.isDisabled(), true, "moving requires an explicit destination");
     assert.equal(await moveDialog.getByRole("radio", { name: /^Direct Disk/ }).isDisabled(), true);
     assert.equal(await moveDialog.getByRole("radio", { name: /^Supabase/ }).isDisabled(), true);
+    assert.equal(await moveDialog.getByRole("radio", { name: /^Google Drive.*Disabled in Storage plan/ }).isDisabled(), true,
+      "a connected Drive folder is not a destination while its provider is disabled");
     await moveDialog.getByRole("button", { name: "Cancel" }).click();
     assert.equal(calls.some(call => call.body.action === "move-photos"), false);
+    state.storagePlan = supabaseDriveCopy;
+    await refreshPhotos();
     await move.click();
     await moveDialog.getByRole("radio", { name: /^Google Drive/ }).check();
     await applyMove.click();
-    await activityMessage("Moving photo 1 of 1 to Google Drive…").waitFor();
+    const moveBatch = photoBatch("move");
+    await waitForPhotoProgress(moveBatch, 0, 1);
     assert.equal(await move.isDisabled(), true);
     firstMove.resolve();
-    await activityMessage("Copies verified. Storage cleanup can be retried (1).").waitFor();
+    await headerCount("1 needs retry").waitFor();
+    await move.and(page.locator(":enabled")).waitFor();
     assert.equal(await move.isEnabled(), true, "the verified Drive copy can still have its original removed on a retry");
     await garden.getByText("Supabase original still present", { exact: true }).waitFor();
     assert.deepEqual(await markedStorage("synthetic-garden"), ["Supabase", "Google Drive"]);
+    state.storagePlan = supabaseOnly;
+    await refreshPhotos();
     await move.click();
     assert.equal(await moveDialog.getByRole("radio", { name: /^Supabase/ }).isDisabled(), true,
       "the reverse move waits for the pending cleanup");
-    await moveDialog.getByRole("radio", { name: /^Google Drive/ }).check();
-    await applyMove.click();
-    await activityMessage("Photos moved to Google Drive (1).").waitFor();
+    assert.equal(await moveDialog.getByRole("radio", { name: /^Google Drive/ }).isEnabled(), true,
+      "a pending move can finish cleanup of the verified Drive copy after that provider is disabled");
+    await moveDialog.getByRole("button", { name: "Cancel" }).click();
+    const moveCleanup = await openPhotoJob(/^Moving to Google Drive/);
+    await moveCleanup.getByText("Cleanup pending", { exact: true }).waitFor();
+    await moveCleanup.getByRole("button", { name: /^Retry cleanup/ }).click();
+    await waitForPhotoProgress(moveBatch, 1, 1);
+    await moveCleanup.getByText("Moved", { exact: true }).waitFor();
+    await closePhotoActivity();
     assert.deepEqual(await markedStorage("synthetic-garden"), ["Google Drive"]);
     assert.equal(await garden.locator("img").getAttribute("src"), new URL(gardenThumb, api).href);
     assert.equal(await move.isDisabled(), true);
@@ -1387,7 +1915,11 @@ const calls = [];
     await move.click();
     await moveDialog.getByRole("radio", { name: /^Supabase/ }).check();
     await applyMove.click();
-    await activityMessage("Photos moved to Supabase (1).").waitFor();
+    const supabaseMove = moveBatch.filter({
+      has: page.getByRole("button", { name: /^Moving to Supabase.*1 of 1 moved/ }),
+    });
+    await waitForPhotoProgress(supabaseMove, 1, 1);
+    await clearPhotoHistory();
     assert.deepEqual(await markedStorage("synthetic-garden"), ["Supabase"]);
     assert.deepEqual(calls.filter(call => call.body.action === "move-photos").map(call => call.body.provider),
       ["drive", "drive", "supabase"]);
@@ -1465,7 +1997,8 @@ const calls = [];
     await deleteConfirmation.getByRole("radio", { name: /^Remove a storage copy/ }).check();
     await deleteConfirmation.getByRole("radio", { name: /Google Drive Eligible photos \(1\)/ }).check();
     await deleteConfirmation.getByRole("button", { name: "Remove copy", exact: true }).click();
-    await activityMessage("Copies removed from Google Drive (1).").waitFor();
+    await waitForPhotoProgress(photoBatch("remove-copy"), 1, 1);
+    await clearPhotoHistory();
     assert.deepEqual(await markedStorage("synthetic-flowers"), ["Supabase"]);
     await approvedPhoto.getByText("Approved", { exact: true }).waitFor();
     assert.equal(await selectPending.isChecked(), true, "removing a copy leaves other selections intact");
@@ -1522,6 +2055,172 @@ const calls = [];
     await preview.getByRole("button", { name: "Close", exact: true }).click();
     assert.equal(await row.getByText(metadata.comment, { exact: true }).count(), 0, "comments stay out of the review list");
 
+    const approvalBatch = Array.from({ length: 5 }, (_, index) => ({
+      ...extraPhotos[1], id: `parallel-approval-${index + 1}`, name: `Approval ${index + 1}.png`, status: "pending",
+      storageLocation: "supabase", storageProviders: ["supabase"],
+    }));
+    const approvalGates = new Map(approvalBatch.map(({ id }) => [id, Promise.withResolvers()]));
+    for (const [id, gate] of approvalGates) {
+      heldApprovals.set(id, gate);
+      approvalsToDisk.add(id);
+    }
+    reviewPhotos = [...reviewPhotos, ...approvalBatch];
+    await page.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    const approvalIds = (await visibleIds()).filter(id => approvalGates.has(id));
+    assert.equal(approvalIds.length, approvalBatch.length);
+    const [firstApprovalId, failedApprovalId, thirdApprovalId, fourthApprovalId, fifthApprovalId] = approvalIds;
+    const waitForApproval = id => page.waitForRequest(request => request.url() === api && request.method() === "POST" &&
+      request.postDataJSON().action === "approve" && request.postDataJSON().id === id);
+    const beforeApprovalBatch = calls.length;
+    const moderationCalls = action => calls.slice(beforeApprovalBatch).map(call => call.body)
+      .filter(body => body.action === action).map(body => body.id);
+    await selectButton.click();
+    for (const id of approvalIds) await rowFor(id).getByRole("checkbox", { name: /^Select · Approval / }).check();
+    await page.evaluate(() => window.setFixtureActivityInline(true));
+    const initialApprovalRequests = Promise.all(approvalIds.slice(0, 3).map(waitForApproval));
+    await selection.getByRole("button", approveName).click();
+    await initialApprovalRequests;
+    const approvalProgress = photoBatch("approve").filter({ has: page.locator("progress.admin-activity-job-progress[max='5']") });
+    const approvalBar = approvalProgress.locator("progress.admin-activity-job-progress");
+    await approvalProgress.getByText("0/5 photos", { exact: true }).waitFor();
+    assert.equal(await approvalBar.getAttribute("value"), null, "Direct Disk approvals show activity before a transfer completes");
+    const approvalDetails = await openPhotoJob(/^Approving….*0\/5 photos/);
+    const approvalItem = id => approvalDetails.locator(`[data-activity-photo="${id}"]`);
+    await approvalItem(firstApprovalId).getByRole("progressbar").waitFor();
+    assert.equal(await approvalItem(firstApprovalId).getByRole("progressbar").getAttribute("value"), null,
+      "the server-side transfer has activity without a browser byte count");
+    await approvalItem(fourthApprovalId).getByText("Queued", { exact: true }).waitFor();
+    assert.equal(await approvalItem(fourthApprovalId).getByRole("progressbar").count(), 0);
+    const approvalNode = await approvalProgress.elementHandle();
+    await page.evaluate(() => window.setFixtureActivityInline(false));
+    await headerCount("5 working").waitFor();
+    await showPhotoActivity();
+    assert.equal(await approvalProgress.evaluate((batch, original) => batch === original, approvalNode), true,
+      "the approval batch follows the organizer into the header");
+    await photosBox.getByRole("button", { name: "Done", exact: true }).click();
+    for (const id of approvalIds) {
+      await rowFor(id).getByText("Approving…", { exact: true }).waitFor();
+      assert.equal(await rowFor(id).getByRole("button", { name: "Delete", exact: true }).isDisabled(), true);
+    }
+    assert.deepEqual(moderationCalls("approve").sort(), approvalIds.slice(0, 3).sort(),
+      "only three approval requests start while their responses are held");
+    await approvedPhoto.getByRole("button", { name: "Hide from album", exact: true }).click();
+    await headerCount("6 working").waitFor();
+    assert.deepEqual(moderationCalls("hide"), [], "a visibility change waits for the approval queue");
+
+    const fourthApprovalRequest = waitForApproval(fourthApprovalId);
+    approvalGates.get(failedApprovalId).resolve(false);
+    await fourthApprovalRequest;
+    const retryApproval = rowFor(failedApprovalId).getByRole("button", { name: "Retry photo update", exact: true });
+    await retryApproval.waitFor();
+    await headerCount("5 working · 1 needs retry").waitFor();
+    const fifthApprovalRequest = waitForApproval(fifthApprovalId);
+    approvalGates.get(fourthApprovalId).resolve(true);
+    await fifthApprovalRequest;
+    await rowFor(fourthApprovalId).getByText("Approved", { exact: true }).waitFor();
+    await waitForPhotoProgress(approvalProgress, 1, 5);
+    assert.deepEqual(await markedStorage(fourthApprovalId), ["Direct Disk"], "the completed approval transferred the photo");
+    assert.deepEqual(moderationCalls("hide"), []);
+
+    for (const id of [firstApprovalId, thirdApprovalId, fifthApprovalId]) approvalGates.get(id).resolve(true);
+    for (const id of approvalIds.filter(id => id !== failedApprovalId))
+      await rowFor(id).getByText("Approved", { exact: true }).waitFor();
+    await approvedPhoto.getByText("Hidden", { exact: true }).waitFor();
+    await headerCount("1 needs retry").waitFor();
+    assert.deepEqual(moderationCalls("hide"), ["synthetic-flowers"]);
+    assert.deepEqual(moderationCalls("approve").sort(), [...approvalIds].sort());
+    await waitForPhotoProgress(approvalProgress, 4, 5);
+    await approvalItem(failedApprovalId).getByRole("button", { name: /^Retry photo update/ }).click();
+    await rowFor(failedApprovalId).getByText("Approved", { exact: true }).waitFor();
+    await waitForPhotoProgress(approvalProgress, 5, 5);
+    await clearPhotoHistory();
+    await headerActivity.waitFor({ state: "hidden" });
+    assert.deepEqual(moderationCalls("approve").sort(), [...approvalIds, failedApprovalId].sort(),
+      "retrying an approval resends only the failed photo");
+
+    const preparationURL = new URL("js/photo-preparation.js", site);
+    await context.route(url => url.origin === preparationURL.origin && (
+      /^\/js\/photo-preparation(?:-worker)?\.js$/.test(url.pathname) ||
+      /^\/js\/vendor\/photo-preparation\/[\w.-]+\/[\w.-]+\.(js|wasm)$/.test(url.pathname)
+    ), route => {
+      const pathname = new URL(route.request().url()).pathname;
+      return route.fulfill({ path: path.join(siteRoot, pathname),
+        contentType: pathname.endsWith(".wasm") ? "application/wasm" : "application/javascript" });
+    });
+    await page.addScriptTag({ url: preparationURL.href });
+    await page.evaluate(() => {
+      const prepare = window.RSVP_PHOTO_PREPARATION.prepare;
+      const gate = new Promise(resolve => { window.releaseFixturePreparation = resolve; });
+      window.RSVP_PHOTO_PREPARATION = { async prepare(file, options) {
+        await gate;
+        return prepare(file, options);
+      } };
+    });
+
+    const smallJpeg = fs.readFileSync(path.join(__dirname, "fixtures/progressive-photo.jpg"));
+    // Valid APP15 padding exceeds the configured cap without a large binary fixture.
+    const padding = Buffer.alloc(65534);
+    padding.writeUInt16BE(0xffef);
+    padding.writeUInt16BE(padding.length - 2, 2);
+    const paddedJpeg = Buffer.concat([smallJpeg.subarray(0, 2), ...Array(33).fill(padding), smallJpeg.subarray(2)]);
+    const cap = 2 * 1024 ** 2;
+    assert(paddedJpeg.length > cap);
+    const incomingHeic = { name: "organizer-phone.heic", mimeType: "image/heic",
+      buffer: fs.readFileSync(path.join(__dirname, "fixtures/guest-preparation.heic")) };
+    const incomingJpeg = { name: "organizer-landscape.jpg", mimeType: "image/jpeg", buffer: paddedJpeg };
+    await photoTab("Uploads").click();
+    await fileCap.selectOption({ label: "2 MiB" });
+    await convertHeic.uncheck();
+    await resizeOversized.uncheck();
+    await uploadSave.click();
+    await uploads.getByText("Saved", { exact: true }).waitFor();
+    assert.doesNotMatch(await picker.getAttribute("accept"), /image\/heic/);
+    const preparedStart = calls.length;
+    await selectPhotos([incomingJpeg]);
+    await review.getByText(/(?:upload size limit|over the 2 MiB limit)/i).waitFor();
+    await selectPhotos([incomingHeic]);
+    assert.equal(await uploadRows.count(), 0);
+    assert.equal(calls.slice(preparedStart).filter(({ body }) => body.action === "reserve").length, 0,
+      "disabled preparation rejects HEIC and oversized files at the picker");
+
+    await convertHeic.check();
+    await resizeOversized.check();
+    await uploadSave.click();
+    await page.waitForFunction(() => {
+      const { convertHeic, resizeOversized } = window.RSVP_PHOTO_SHARING.getSettings().uploadPreferences;
+      return convertHeic && resizeOversized;
+    });
+    assert.match(await picker.getAttribute("accept"), /image\/heic/);
+    await selectPhotos([incomingHeic, incomingJpeg]);
+    await uploadRows.first().waitFor();
+    await review.locator('[data-upload-phase="processing"]').first().waitFor();
+    assert.equal(calls.slice(preparedStart).filter(({ body }) => body.action === "reserve").length, 0,
+      "organizer preparation is visible before any reservation");
+    await page.evaluate(() => window.releaseFixturePreparation());
+    await uploadRows.getByText("Converted to JPEG", { exact: true }).waitFor();
+    await uploadRows.getByText("Resized to fit", { exact: true }).waitFor();
+    await uploadRows.getByText("Uploading photo 1 of 2…", { exact: true }).waitFor();
+    await uploadRows.getByText("Uploading photo 2 of 2…", { exact: true }).waitFor();
+
+    const preparedNames = ["organizer-phone.jpg", incomingJpeg.name];
+    for (const name of preparedNames) await completeTransfer(name);
+    for (const name of preparedNames) await rowFor(name).waitFor();
+    await uploadRows.first().waitFor({ state: "detached" });
+    const preparedCalls = calls.slice(preparedStart).filter(({ body }) => body.action === "reserve");
+    assert.deepEqual(preparedCalls.map(({ body }) => body.name).sort(), [...preparedNames].sort());
+    for (const { auth, body } of preparedCalls) {
+      const { size, signature } = await page.evaluate(name => window.fixtureJpegTransfers.get(name), body.name);
+      assert.equal(auth, "Bearer test-token", "preparing a photo retains the organizer reservation flow");
+      assert.equal(body.type, "image/jpeg");
+      assert.equal(body.size, size, "the reservation uses the prepared payload size");
+      assert(size > 12 && size <= cap, "the actual JPEG fits the configured cap");
+      assert.deepEqual(signature, [0xff, 0xd8, 0xff]);
+    }
+
+    await photoTab("Storage plan").click();
+    await supabaseProvider.click();
+    assert.equal(await cancelPlan.isEnabled(), true);
+    await photoTab("Google Drive").click();
     photoEndpointAvailable = false;
     await page.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
     await googleDrive.getByText("Photo sharing is unavailable.", { exact: true }).waitFor();
@@ -1532,6 +2231,9 @@ const calls = [];
     await photoTab("Storage plan").click();
     await photoPanel("Storage plan").getByText("Photo sharing is unavailable.", { exact: true }).waitFor();
     assert.equal(await cancelPlan.isEnabled(), true, "an offline editor can still discard a draft");
+    assert.equal(await savePlanButton.isDisabled(), true);
+    await cancelPlan.click();
+    assert.equal(await cancelPlan.isDisabled(), true, "discarding the offline draft leaves no edits");
     await review.getByText("Photo sharing is unavailable.").waitFor();
     assert.equal(await upload.isDisabled(), true, "the organizer cannot upload while photo sharing is unavailable");
 
@@ -1543,7 +2245,15 @@ const calls = [];
     const failedThumb = "/functions/v1/photo-sharing?media=synthetic-expired-thumbnail";
     const diskUpload = "/functions/v1/photo-sharing?upload=synthetic-disk-reservation";
     const diskUploadUrl = new URL(diskUpload, api).href;
+    const guestReservations = new Set();
     const guestUploadsFinished = [];
+    const guestUploadIds = new Map();
+    const guestFinishGates = new Map();
+    const primaryGuestId = "00000000-0000-4000-8000-000000000101";
+    const otherGuestId = "00000000-0000-4000-8000-000000000102";
+    const photographers = [{ id: otherGuestId, name: "Ellis Rowan" }, { id: primaryGuestId, name: "Iris Rowan" }];
+    let guestPhotographers = photographers;
+    const createGuestReceipt = id => `fixture-receipt-${id}`;
     const albumPhoto = {
       id: "synthetic-approved-album", name: "Album photo.png", mode: "drive-only", status: "approved",
       uploadedAt: "2026-06-20T09:00:00.000Z", url: drivePhoto.url, thumbnailUrl: drivePhoto.thumbnailUrl,
@@ -1554,6 +2264,7 @@ const calls = [];
       uploadedAt: "2026-06-20T09:00:00.000Z", url: drivePhoto.url,
     };
     let guestProvider = "supabase", staleThumbnail = false, diskTransfers = 0;
+    let guestBatchName = null;
     let guestAlbumVisible = true, guestUploadsOpen = true, holdGuestState = null;
     await guestPage.route(guestUrl, route => route.fulfill({
       body: '<!DOCTYPE html><html data-guest-page><body><section id="guestPhotos"></section></body></html>',
@@ -1590,9 +2301,11 @@ const calls = [];
       assert.equal(route.request().headers().authorization, undefined);
       let result;
       if (body.action === "state") result = {
-        settings: { ...state, uploadsOpen: guestUploadsOpen, guestAlbumVisible, storagePlan: {
+        settings: { ...state, uploadsOpen: guestUploadsOpen, guestAlbumVisible,
+          uploadPreferences: { guestConcurrency: 3, maxBytes: 8388608, convertHeic: true, resizeOversized: true },
+          storagePlan: {
           providers: [guestProvider], primary: guestProvider, approach: "keep", targets: [],
-        } }, remaining: 9,
+        } }, remaining: 7 - guestReservations.size, primaryGuestId, photographers: guestPhotographers,
         photos: guestAlbumVisible ? [{ ...albumPhoto, thumbnailUrl: staleThumbnail ? failedThumb : albumPhoto.thumbnailUrl },
           legacyAlbumPhoto,
           { ...extraPhotos[1], deletePending: true },
@@ -1604,36 +2317,46 @@ const calls = [];
         hold.requested.resolve();
         await hold.release.promise;
       }
-      if (body.action === "reserve") result = guestProvider === "disk"
-        ? { id: "guest-disk-upload", uploadType: "disk", uploadUrl: diskUpload, method: "PUT" }
-        : { id: "guest-upload", uploadType: "supabase", bucket: "rsvp-photos", path: "guest/upload.png", token: "fixture-upload" };
+      if (body.action === "reserve") {
+        assert.match(body.name, /^photo-\d+\.png$/, "guest requests hide local filenames");
+        const name = guestProvider === "disk" ? "guest-disk-upload" :
+          guestBatchName ? `guest-${guestBatchName}-${body.name}` : "guest-upload";
+        const number = body.name.match(/(\d+)\.png$/)[1];
+        const id = `00000000-0000-4000-8000-${number.padStart(12, "0")}`;
+        assert.equal(guestReservations.has(id), false, `unexpected second reservation for ${id}`);
+        guestUploadIds.set(`guest/${name}`, id);
+        guestReservations.add(id);
+        const receiptToken = createGuestReceipt(id);
+        result = guestProvider === "disk"
+          ? { id, receiptToken, uploadType: "disk", uploadUrl: diskUpload, method: "PUT" }
+          : { id, receiptToken, uploadType: "supabase", bucket: "rsvp-photos", path: `guest/${name}`, token: "fixture-upload" };
+      }
       if (body.action === "finish") {
-        assert.equal(body.id, guestProvider === "disk" ? "guest-disk-upload" : "guest-upload");
-        if (guestProvider === "disk") assert.equal(diskTransfers, 1);
+        assert.equal(guestReservations.has(body.id), true);
+        if (body.id === guestUploadIds.get("guest/guest-disk-upload")) assert.equal(diskTransfers, 1);
+        if (guestFinishGates.has(body.id)) await guestFinishGates.get(body.id).promise;
         guestUploadsFinished.push(body.id);
+        result = { ok: true };
+      }
+      if (["guest-edit-photographer", "guest-delete"].includes(body.action)) {
+        assert.equal(guestUploadsFinished.includes(body.id), true);
+        assert.equal(body.receiptToken, createGuestReceipt(body.id));
+        if (body.action === "guest-delete") {
+          assert.equal(body.permanent, true);
+          assert.equal(guestReservations.delete(body.id), true);
+        }
         result = { ok: true };
       }
       assert(result, JSON.stringify(body));
       return route.fulfill({ json: result, headers });
     });
     await guestPage.goto(guestUrl);
-    // Playwright WebKit does not expose the intercepted PUT body for a File.
-    await guestPage.evaluate(url => {
-      const fetch = window.fetch.bind(window);
-      window.fixtureDiskUploads = [];
-      window.fetch = async (target, options) => {
-        if (String(target) === url)
-          window.fixtureDiskUploads.push(Array.from(new Uint8Array(await options.body.arrayBuffer())));
-        return fetch(target, options);
-      };
-    }, diskUploadUrl);
+    await instrumentPhotoTransfers(guestPage, { hold: false, diskUploadUrl });
     await guestPage.addStyleTag({ path: path.join(siteRoot, "css/app.css") });
     await guestPage.addScriptTag({ content: `
       window.RSVP_CONFIG = { supabaseUrl: "https://db.example", supabaseKey: "sb_publishable_test_key" };
       window.RSVP_I18N = { t: value => value, language: "en" };
-      window.supabase = { createClient: () => ({ storage: { from: () => ({
-        uploadToSignedUrl: async () => ({ error: null }),
-      }) } }) };
+      window.supabase = { createClient: () => ({}) };
     ` });
     for (const name of ["core.js", "inline-ui.js", "photo-album.js", "photo-sharing-edge.js", "guest-photo-sharing.js"])
       await guestPage.addScriptTag({ content: source(name) });
@@ -1709,22 +2432,196 @@ const calls = [];
     assert.equal(await guestPage.getByRole("button", { name: "Choose photos", exact: true }).isEnabled(), true,
       "guest uploads can reopen independently of the album");
     assert.equal(await guestTile.count(), 0);
-    await guestPage.locator("input[type=file]").setInputFiles(files[0]);
-    await guestPage.getByRole("button", { name: "Share selected photos" }).click();
-    await guestPage.getByText("Photos shared with the organizers (1).", { exact: true }).waitFor();
-    assert.deepEqual(guestUploadsFinished, ["guest-upload"]);
+    const sessionHeading = guestPage.getByRole("heading", { name: "Uploads this session", exact: true });
+    const guestRows = guestPage.locator("[data-guest-photo-upload]");
+    const guestRow = index => guestRows.nth(index);
+    const receipt = index => guestRow(index).getByText("Received for review", { exact: true });
+    const batchLabel = "Photographer for next upload";
+    const batchPhotographer = guestPage.getByRole("combobox", { name: batchLabel, exact: true });
+    const photoPhotographer = number => guestPage.getByRole("combobox", { name: `Taken by · Photo ${number}`, exact: true });
+    const guestPicker = guestPage.locator("input[type=file]");
+    const chooseWhenReady = () => choosePhotos.and(guestPage.locator(":enabled")).waitFor();
+    assert.equal(await batchPhotographer.inputValue(), primaryGuestId, "the primary contact defaults even if not first");
+    assert.equal(await guestPage.getByText("Taken by", { exact: true }).count(), 0);
+    const chooseBounds = await choosePhotos.boundingBox();
+    const photographerBounds = await batchPhotographer.boundingBox();
+    const labelBounds = await guestPage.getByText(batchLabel, { exact: true }).boundingBox();
+    assert(labelBounds.y + labelBounds.height <= photographerBounds.y, "the batch label sits above the picker");
+    assert(photographerBounds.y + photographerBounds.height <= chooseBounds.y, "the phone picker precedes Choose photos");
+    assert.equal(Math.round(photographerBounds.width), Math.round(chooseBounds.width), "the phone controls align");
+    assert(await batchPhotographer.evaluate(select => select.parentElement.nextElementSibling?.tagName === "BUTTON"),
+      "the photographer also comes first in keyboard order");
+    const [chooser] = await Promise.all([guestPage.waitForEvent("filechooser"), choosePhotos.click()]);
+    await chooser.setFiles(files[0]);
+    await sessionHeading.waitFor();
+    await receipt(0).waitFor();
+    await chooseWhenReady();
+    assert.equal(await guestPage.getByRole("button", { name: "Share selected photos" }).count(), 0,
+      "a real invitation uploads on file selection");
+    const firstGuestThumbnail = await guestRow(0).locator("img").getAttribute("src");
+    assert.match(firstGuestThumbnail, /^blob:/, "the upload list uses a local preview");
+    await guestPage.waitForFunction(() =>
+      document.querySelector("[data-guest-photo-upload] img")?.naturalWidth > 0);
+    const firstGuestUpload = guestUploadIds.get("guest/guest-upload");
+    assert.deepEqual(guestUploadsFinished, [firstGuestUpload]);
+    assert.equal(await photoPhotographer(1).inputValue(), primaryGuestId);
+    await batchPhotographer.selectOption(otherGuestId);
     guestProvider = "disk";
     await guestPage.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
-    await guestPage.locator("input[type=file]").setInputFiles(files[0]);
-    await guestPage.getByRole("button", { name: "Share selected photos" }).click();
-    await guestPage.getByText("Photos shared with the organizers (1).", { exact: true }).waitFor();
-    assert.deepEqual(guestUploadsFinished, ["guest-upload", "guest-disk-upload"]);
+    await guestPicker.setInputFiles(files[0]);
+    await receipt(1).waitFor();
+    await chooseWhenReady();
+    const diskGuestUpload = guestUploadIds.get("guest/guest-disk-upload");
+    assert.deepEqual(guestUploadsFinished, [firstGuestUpload, diskGuestUpload]);
+    assert.deepEqual(guestCalls.filter(call => call.action === "reserve").map(call => call.photographerId),
+      [primaryGuestId, otherGuestId]);
+    assert.equal(await photoPhotographer(1).inputValue(), primaryGuestId, "a new batch leaves the earlier credit intact");
+    assert.equal(await photoPhotographer(2).inputValue(), otherGuestId);
     assert.deepEqual(await guestPage.evaluate(() => window.fixtureDiskUploads), [[...mediaBody]]);
     assert.deepEqual(guestCalls.filter(call => call.action !== "state").map(call => call.action),
       ["reserve", "finish", "reserve", "finish"]);
 
+    guestProvider = "supabase";
+    guestBatchName = "parallel";
+    const parallelStart = guestCalls.length;
+    await guestPage.evaluate(() => {
+      window.holdPhotoTransfers = true;
+      return window.RSVP_PHOTO_SHARING.refresh();
+    });
+    const transfers = () => guestPage.evaluate(() => window.pendingFixtureTransfers.size);
+    const progress = index => guestRow(index).getByRole("progressbar");
+    const failed = index => guestRow(index).getByRole("button", { name: /^Retry upload/ });
+    const completeGuestTransfer = (path, fail = false) => guestPage.evaluate(
+      ({ path, fail }) => window.completeFixtureTransfer(path, fail), { path, fail },
+    );
+    await guestPicker.setInputFiles(files.slice(0, 4));
+    for (const index of [2, 3, 4]) {
+      await guestRow(index).and(guestPage.locator('[data-upload-phase="uploading"]')).waitFor();
+      await progress(index).waitFor();
+    }
+    await guestRow(5).and(guestPage.locator('[data-upload-phase="queued"]')).waitFor();
+    assert.equal(await transfers(), 3);
+    const startedPaths = await guestPage.evaluate(() => window.fixtureTransfers);
+    const orderByPhotoNumber = (first, second) =>
+      Number(first.match(/(\d+)\.png$/)[1]) - Number(second.match(/(\d+)\.png$/)[1]);
+    const [firstPath, failedPath, thirdPath] = startedPaths.sort(orderByPhotoNumber);
+    await guestPage.evaluate(({ path, loaded }) => window.advanceFixtureTransfer(path, loaded),
+      { path: firstPath, loaded: partialBytes });
+    await guestRow(2).getByText(`Uploading… · ${partialPercent}%`, { exact: true }).waitFor();
+    assert.equal(await guestRow(2).locator(".guest-photo-transfer-bytes").textContent(), partialReadout);
+    assert.equal(await progress(2).evaluate(bar => bar.value), 100 * partialBytes / mediaBody.length);
+    assert.equal(await progress(4).getAttribute("value"), null, "each guest photo has independent byte progress");
+    await completeGuestTransfer(failedPath, true);
+    await guestRow(3).and(guestPage.locator('[data-upload-phase="failed"]')).waitFor();
+    await guestRow(5).and(guestPage.locator('[data-upload-phase="uploading"]')).waitFor();
+    const fourthPath = await guestPage.evaluate(() => window.fixtureTransfers.at(-1));
+    await completeGuestTransfer(fourthPath);
+    await receipt(5).waitFor();
+    const guestVerification = Promise.withResolvers();
+    guestFinishGates.set(guestUploadIds.get(firstPath), guestVerification);
+    await completeGuestTransfer(firstPath);
+    await guestRow(2).getByText("Verifying…", { exact: true }).waitFor();
+    assert.equal(await progress(2).evaluate(bar => bar.value), 100);
+    assert.equal(await guestRow(2).getByText("Received for review").count(), 0, "sent is distinct from received");
+    guestVerification.resolve();
+    await completeGuestTransfer(thirdPath);
+    await chooseWhenReady();
+
+    guestBatchName = "later";
+    await batchPhotographer.selectOption(primaryGuestId);
+    await guestPicker.setInputFiles(files[4]);
+    await guestRow(6).and(guestPage.locator('[data-upload-phase="uploading"]')).waitFor();
+    const laterPath = await guestPage.evaluate(() => window.fixtureTransfers.at(-1));
+    await completeGuestTransfer(laterPath);
+    await receipt(6).waitFor();
+    await choosePhotos.waitFor({ state: "hidden" });
+    assert(await guestPage.getByRole("heading", { name: "Your household has reached its photo limit." }).isVisible());
+    assert(await guestPage.locator(".guest-photo-allowance").isHidden());
+    assert.equal(await guestRows.count(), 7, "the household allowance keeps the existing session list visible");
+    assert.equal(await guestRow(0).locator("img").getAttribute("src"), firstGuestThumbnail,
+      "later uploads retain the original receipt and its local preview");
+    await guestPage.setViewportSize({ width: 320, height: 844 });
+    assert.equal(await guestPage.evaluate(() => document.documentElement.scrollWidth), 320,
+      "a receipt with a thumbnail and Retry fits a narrow phone");
+
+    await failed(3).press("Enter");
+    await progress(3).waitFor();
+    assert.equal(await guestRow(3).evaluate(row => row.contains(document.activeElement)), true,
+      "keyboard Retry keeps focus in the affected receipt while the button is hidden");
+    assert.equal(await transfers(), 1);
+    await completeGuestTransfer(failedPath);
+    await receipt(3).waitFor();
+    await guestPage.getByText("Photos shared with the organizers (1).", { exact: true }).waitFor();
+    const expectedGuestPaths = [firstPath, failedPath, thirdPath, fourthPath, laterPath].sort();
+    const expectedGuestIds = expectedGuestPaths.map(path => guestUploadIds.get(path)).sort();
+    const parallelCalls = guestCalls.slice(parallelStart);
+    assert.equal(parallelCalls.filter(call => call.action === "reserve").length,
+      expectedGuestIds.length, "the earlier failed photo retries its existing reservation after a later batch");
+    assert.deepEqual(parallelCalls.filter(call => call.action === "finish").map(call => call.id).sort(),
+      expectedGuestIds, "each guest photo is finalized exactly once");
+    const guestAttempts = await guestPage.evaluate(() => window.fixtureTransfers);
+    assert.deepEqual(guestAttempts.sort(), [...expectedGuestPaths, failedPath].sort(),
+      "only the failed guest photo is transferred again");
+    assert.equal(await photoPhotographer(4).inputValue(), otherGuestId, "retry uses the original batch credit");
+    assert.equal(await photoPhotographer(7).inputValue(), primaryGuestId, "the later batch uses the updated batch credit");
+    await guestPage.getByText("Photos shared with the organizers (1).", { exact: true }).waitFor({ state: "hidden", timeout: 6500 });
+    assert.equal(await receipt(3).isVisible(), true, "the success message disappears without clearing the receipt");
+
+    await photoPhotographer(1).selectOption(otherGuestId);
+    await photoPhotographer(1).and(guestPage.locator(":enabled")).waitFor();
+    assert.equal(await photoPhotographer(1).inputValue(), otherGuestId);
+    assert.equal(await photoPhotographer(7).inputValue(), primaryGuestId);
+    assert.deepEqual(guestCalls.filter(call => call.action === "guest-edit-photographer").map(call => [call.id, call.photographerId]),
+      [[firstGuestUpload, otherGuestId]], "changing a single receipt edits that photo only");
+
+    const deletePhoto = guestPage.getByRole("button", { name: "Delete photo · Photo 1", exact: true });
+    const deleteDialog = guestPage.getByRole("dialog", { name: "Delete Photo 1?", exact: true });
+    await deletePhoto.click();
+    await deleteDialog.waitFor();
+    const mobileDeleteBounds = await deleteDialog.boundingBox();
+    assert(mobileDeleteBounds.y + mobileDeleteBounds.height > 820, "the phone confirmation sits near the bottom");
+    await deleteDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await deletePhoto.isVisible(), true);
+    assert.equal(guestCalls.filter(call => call.action === "guest-delete").length, 0, "cancel keeps the original");
+    await guestPage.setViewportSize({ width: 1040, height: 844 });
+    await deletePhoto.click();
+    await deleteDialog.waitFor();
+    const desktopDeleteBounds = await deleteDialog.boundingBox();
+    assert(desktopDeleteBounds.y > 200 && desktopDeleteBounds.y < 425, "the desktop confirmation is centered");
+    await deleteDialog.getByRole("button", { name: "Delete photo", exact: true }).click();
+    await deletePhoto.waitFor({ state: "hidden" });
+    await chooseWhenReady();
+    await guestPage.getByText("1 photo left to share", { exact: true }).waitFor();
+    const desktopPicker = await batchPhotographer.boundingBox();
+    const desktopChoose = await choosePhotos.boundingBox();
+    assert(desktopPicker.x + desktopPicker.width <= desktopChoose.x, "the desktop picker precedes Choose photos");
+    assert.equal(await guestRows.count(), 6, "only the deleted receipt disappears");
+    assert.equal(await photoPhotographer(2).inputValue(), otherGuestId);
+    assert.deepEqual(guestCalls.filter(call => call.action === "guest-delete").map(call => call.id), [firstGuestUpload]);
+    guestAlbumVisible = true;
+    await guestPage.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    assert.equal(await guestPage.locator(".guest-photo-album-entry").count(), 2,
+      "the guest album remains separate from this session's uploads");
+    guestPhotographers = [photographers[0]];
+    guestBatchName = "single";
+    await guestPage.evaluate(async () => {
+      window.holdPhotoTransfers = false;
+      await window.RSVP_PHOTO_SHARING.refresh();
+    });
+    assert.equal(await guestPage.getByRole("combobox").count(), 0, "one guest needs no photographer selectors");
+    assert.equal(await guestPage.getByText(batchLabel).isVisible(), false);
+    await guestPicker.setInputFiles(files[0]);
+    await receipt(6).waitFor();
+    assert.equal(guestCalls.filter(call => call.action === "reserve").at(-1).photographerId, otherGuestId,
+      "the sole guest is credited automatically even if the earlier primary guest differs");
+    assert.equal(await guestPage.getByRole("combobox").count(), 0);
+    assert.equal(await guestPage.getByRole("button", { name: "Delete photo · Photo 8", exact: true }).count(), 1);
+    await guestPage.evaluate(() => window.RSVP_PHOTO_SHARING.activateInvitation());
+    await sessionHeading.waitFor({ state: "hidden" });
+    assert.equal(await guestRows.count(), 0, "leaving the invitation clears its local receipts");
+
     assert.deepEqual(errors, []);
-    console.log("PASS Edge photos: Storage provider panels, bucket and Google storage usage, disk checks, Drive connection and scan, guest access and storage plan settings, uploads, thumbnails, media review and bulk actions.");
+    console.log("PASS Edge photos: Storage provider panels, bucket and Google storage usage, disk checks, Drive connection and scan, guest access and storage plan settings, uploads, organizer photo preparation, thumbnails, media review and bulk actions.");
   } finally {
     await browser.close();
   }

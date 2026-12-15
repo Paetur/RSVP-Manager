@@ -2,18 +2,18 @@
 
 Choose the page that matches what you want to do.
 
-- [Getting started](GettingStarted.md) — navigation, per-box editing and preparing an event.
-- [Guests](Guests.md) — invitation links, replies and food contributions.
+- [Getting started](GettingStarted.md) — keyboard and phone navigation, publication, editing and event planning.
+- [Guests](Guests.md) — invitation links, replies, food contributions, photographer credit, upload receipts and the guest album.
 - [Households and invitations](HouseholdsAndInvites.md) — people, sessions, delivery and reminders.
 - [Food and recipes](FoodAndRecipes.md) — categories, quantities, household commitments and recipes.
 - [Other](Other.md) — practical jobs and things to bring.
 - [Languages](Languages.md) — your interface language and translated event content.
 - [Administrators](Administrators.md) — invitations, access and sessions.
 - [Database and backups](Backups.md) — keeping/restoring backups and guarded application-data wiping.
-- [Photo Sharing](PhotoSharing.md) — optional setup, RSVP-stage guest collection and albums, Photo Review, and storage providers.
+- [Photo Sharing](PhotoSharing.md) — guest access, Drive setup, storage plans, upload limits, photo preparation, review and recovery.
 - [Frequently asked questions](FAQ.md).
 
-[Back to the project overview](../README.md)
+## Setup and maintenance
 
 - [Encrypted backups](BackupEncryption.md) — optional password protection, browser requirements and file format.
 
@@ -25,4 +25,6 @@ Choose the page that matches what you want to do.
 
 ## Existing installations
 
-Use the current baseline or generated installer for an empty application database. Beta.8 uses backup format 3. For an existing installation, follow the reviewed update process. [Installation instructions](../INSTALL.md#existing-installations)
+Use the current baseline or generated installer for an empty application database. See [current backup format and recovery](Backups.md#current-format-and-infrastructure-recovery) for compatibility requirements. For an existing installation, follow the reviewed update process. [Installation instructions](../INSTALL.md#existing-installations)
+
+[Back to the project overview](../README.md)

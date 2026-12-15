@@ -54,16 +54,35 @@ If the organizer enables it, use the light/dark toggle. Otherwise their chosen a
 
 If your link fails, check that it is complete. The event may be unpublished or your invitation may need review. Ask the organizer rather than using someone else’s link.
 
-[All user guides](README.md)
-
-
 ## Photo Sharing
 
-If your invitation includes **Photo Sharing**, use **Choose photos** to pick photos from your device, then use **Share selected photos** to send them for review. You can reopen the picker to add more to the selection. Your organizer decides whether you can upload before or after your household submits its RSVP. The household’s upload limit applies across both stages.
+1. If several guests share your invitation, check **Photographer for next upload**. The selected guest gets credit for every photo in the batch. If the primary contact is a guest, you’ll see their name first. A single guest gets credit automatically.
+2. Tap **Choose photos** and select one or more files. Uploads start when you confirm your selection on your device.
+3. For photos by someone else, select that guest before choosing the next batch.
 
-The organizer can also enable the **Guest album** before or after RSVP submission. Open an approved photo to see its household, guest and capture date when available. Use **Previous** or **Next** to browse the album, or **Download** to save the original.
+![A household invitation with separate RSVP and Food answers, the photographer selector above Choose photos and a Guest album](images/phone-guest-responses-photos.png)
 
-![Mobile invitation with independent confirmed responses, the photo upload picker and the guest album](images/phone-guest-responses-photos.png)
+When your organizer enables photo preparation, your device converts supported HEIC photos to JPEG and makes smaller copies of oversized photos before upload. The file on your device stays intact.
+
+**Uploads this session** shows a thumbnail and progress for each photo. Keep the invitation open while your photos upload.
+
+- **Verifying…** means the file has transferred and RSVP is checking it. If uploads pause because the service is busy, RSVP waits and retries automatically.
+- **Received for review** means the organizer can review the photo. The household counter updates as photos are confirmed. The confirmation notice closes after five seconds.
+- **Retry** lets you try an individual failed photo again. If the photo is too large to prepare, choose a smaller JPEG.
+
+For up to an hour after starting an upload, you can delete your own pending photo and free a household slot, or correct the photographer if your household has several guests. Reloading or leaving the invitation clears the session list and its controls. Your confirmed uploads stay with the organizer.
+
+![Two photos received for review, with the household counter, photographer controls and conversion or resizing receipt](images/phone-guest-photo-uploads.png)
+
+The organizer can also enable the **Guest album** before or after RSVP submission. Open an approved photo to see its household, guest and capture date when available. Use **Previous** or **Next** to browse the album, or **Download** to save the uploaded copy.
+
+### When uploads close
+
+Your organizer can allow uploads before your household submits its RSVP, afterward or both. The same household limit covers both stages. When uploads close or you reach the limit, the invitation shows your household total in place of **Choose photos**. Receipts from this visit stay visible until you leave or reload.
+
+The organizer controls the album separately. You can still browse approved photos if the album is open.
+
+![Uploads are closed for a household that shared two photos. The guest album is still open.](images/phone-guest-uploads-closed.png)
 
 ## Invitation appearance for organizers
 
@@ -76,3 +95,5 @@ Save does not publish the event. Reset appearance keeps the photo; Remove photo 
 **Landing page → Invitation appearance** keeps independent **Phone** and **Wide** settings and drafts. Phone applies below 512 CSS pixels and Wide starts at 512 CSS pixels. The read view shows five compact summary rows. Photo dimensions, file size and crop are under **Details**. A collapsible **Preview** shows the selected mode. In **Guest appearance**, **Show titles** sits below **Show repeated surname beside each guest**. Turn on **Show titles** to choose the invitation languages that display titles. Titles use the language the guest is viewing. A guest’s **Name display** override takes precedence.
 
 Organizers can adjust temporary notices under **Settings → Interface → Event messages**, with independent **Phone** and **Wide** settings. [Event messages guide](GettingStarted.md#temporary-status-messages)
+
+[All user guides](README.md)

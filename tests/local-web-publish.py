@@ -26,16 +26,39 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
     }
     for screenshot in (
         'ipad-database-connection.png',
+        'ipad-event-messages.png',
+        'ipad-food-group-editor.png',
+        'ipad-food-groups.png',
+        'ipad-interface-settings.png',
+        'ipad-languages.png',
+        'ipad-other.png',
+        'ipad-photo-activity.png',
+        'ipad-photo-appearance.png',
         'ipad-photo-direct-disk.png',
         'ipad-photo-google-drive.png',
         'ipad-photo-guest-access.png',
         'ipad-photo-review.png',
         'ipad-photo-storage.png',
         'ipad-photo-supabase.png',
+        'ipad-photo-uploads.png',
         'ipad-restore-rehearsal.png',
+        'phone-guest-photo-uploads.png',
         'phone-guest-responses-photos.png',
+        'phone-guest-uploads-closed.png',
+        'phone-interface.png',
+        'phone-other-category.png',
+        'phone-publication.png',
+        'phone-storage-drive-setup.png',
     ):
         public[f'docs/images/{screenshot}'] = 'approved synthetic guide image'
+    photo_assets = pathlib.Path('js/vendor/photo-preparation')
+    manifest = json.loads((root / photo_assets / 'manifest.json').read_text())
+    for package, metadata in manifest.items():
+        for filename in metadata['sha256']:
+            public[photo_assets / package / filename] = 'browser photo dependency'
+    public[photo_assets / 'README.md'] = 'photo dependency notices'
+    public[photo_assets / 'manifest.json'] = json.dumps(manifest)
+    put(source, photo_assets / 'other/private.wasm', 'unlisted file')
     for name, text in public.items():
         put(source, name, text)
     pilot_scripts = ['js/shortcut-device-runner.js', 'js/shortcuts-test-installer.js', 'js/shortcuts-test-page.js']
@@ -71,6 +94,7 @@ with tempfile.TemporaryDirectory(prefix='rsvp-publisher-') as tmp:
     assert json.loads((target / 'version.json').read_text())['version'] == '0.9.0-alpha.2'
     assert not (target / 'internal').exists()
     assert not (target / 'docs/images/raw-photo.png').exists()
+    assert not (target / photo_assets / 'other/private.wasm').exists()
     assert not (target / 'supabase/functions').exists()
     assert not (target / 'supabase/upgrades/legacy.sql').exists()
     for name in retired_files:

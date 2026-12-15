@@ -42,7 +42,23 @@ No. It saves willingness immediately. Eligible households can then select items 
 
 **Why do confirmed replies remain visible?**
 
-Attendance and food selections stay as read-only lists. Contact the organizer if you need a correction.
+Open **Your responses** to review confirmed RSVP and Food answers separately. If the organizer turns off **Collapse completed responses**, your saved answers stay in the RSVP and Food sections. Contact the organizer if you need a correction. [Review your responses](Guests.md#your-responses)
+
+**Why can I see the album but no longer choose photos?**
+
+Your household may have reached its limit, or the organizer may have closed uploads at this RSVP stage. Your household total remains visible. The organizer can keep the album open separately. [When uploads close](Guests.md#when-uploads-close)
+
+**Why is Google Drive disabled in Storage plan?**
+
+Choose **Set up Google Drive**, connect the account and select an accessible folder. Return to **Storage plan** to enable Drive. Your other edits stay in place while you set it up. [Google Drive setup](PhotoSharing.md#if-google-drive-is-unavailable)
+
+**Why does a photo show 100% without a receipt?**
+
+The browser has sent the file. Keep the invitation open while RSVP verifies it. **Received for review** confirms that the organizer can see it. If a temporary limit pauses verification, RSVP retries automatically. [Guest photo guide](Guests.md#photo-sharing)
+
+**Can I share a large phone photo?**
+
+By default, RSVP converts supported HEIC photos to JPEG and resizes oversized photos on your device. If preparation fails, try a smaller JPEG. Organizers can adjust these options in **Settings → Storage → Uploads**. [Upload limits](PhotoSharing.md#set-upload-limits-and-test-bandwidth)
 
 **Can someone see the event without an invitation?**
 

@@ -50,6 +50,8 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("admin-personal
     await openInterfaceSettings(page, "overview");
     return page.locator("#overviewAppearanceForm");
   }
+  const selectedPhotoColumns = (page) => page.locator("#photoColumnChoices input:checked")
+    .evaluateAll(inputs => inputs.map(input => input.value));
   async function device(account, storage, hasTouch = false) {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -117,7 +119,15 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     ), "the Interface editor fits a phone");
     const interfaceTabs = page.locator("#settingsInterfaceTabs");
     assert.deepEqual(await interfaceTabs.getByRole("tab").allTextContents(),
-      ["Interface", "Invites appearance", "Overview appearance", "Event messages"]);
+      ["Interface", "Invites appearance", "Photo appearance", "Overview appearance", "Event messages"]);
+    assert(await interfaceTabs.evaluate(nav => nav.scrollWidth > nav.clientWidth &&
+      [...nav.children].every(tab => tab.offsetTop === nav.firstElementChild.offsetTop && tab.offsetHeight >= 44)),
+    "the Interface tabs fit a single horizontally scrolling row on phones");
+    const tabRevealed = tab => tab.evaluate(button => {
+      const row = button.parentElement.getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      return bounds.left >= row.left - 1 && bounds.right <= row.right + 1;
+    });
     const interfacePanel = page.locator("#settingsInterfaceGeneral");
     for (const card of ["personal-preferences", "transport-security", "experimental-shortcuts"])
       assert.equal(await interfacePanel.locator('[data-settings-card="' + card + '"]').isVisible(), true);
@@ -131,9 +141,11 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     await invitesAppearanceTab.and(page.locator('[aria-selected="true"]:focus')).waitFor();
     await invitesAppearanceTab.press("End");
     await eventMessagesTab.and(page.locator('[aria-selected="true"]:focus')).waitFor();
+    assert(await tabRevealed(eventMessagesTab), "End reveals the selected tab");
     assert.equal(await page.locator("#settingsEventMessages #notificationSettingsHost").isVisible(), true);
     await eventMessagesTab.press("Home");
     await interfaceTab.and(page.locator('[aria-selected="true"]:focus')).waitFor();
+    assert(await tabRevealed(interfaceTab), "Home reveals the first tab");
     await selectInterfaceEditorTab(page, "date");
     assert.equal(await sample.getAttribute("type"), "date");
     assert.equal(await sample.inputValue(), "2026-11-24");
@@ -270,6 +282,37 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     });
     assert.equal(profiles.a.user_metadata.rsvp_invites_grouped, false);
 
+    const photoAppearanceTab = interfaceTabs.getByRole("tab", { name: "Photo appearance", exact: true });
+    await invitesAppearanceTab.press("ArrowRight");
+    await photoAppearanceTab.and(page.locator('[aria-selected="true"]:focus')).waitFor();
+    const phoneColumns = ["thumb", "household", "status", "action"];
+    const tabletColumns = ["thumb", "household", "guest", "dateTaken", "storage", "status", "action"];
+    const desktopColumns = ["thumb", "household", "guest", "dateTaken", "resolution", "size", "storage", "status", "action"];
+    const photoSave = page.locator("#savePhotoAppearance");
+    assert(await photoSave.isDisabled());
+    assert.deepEqual(await selectedPhotoColumns(page), phoneColumns);
+    await page.locator('#photoColumnChoices input[value="dateTaken"]').check();
+    await page.locator("#photoScreenTablet").click();
+    assert.deepEqual(await selectedPhotoColumns(page), tabletColumns);
+    await page.locator('#photoColumnChoices input[value="storage"]').uncheck();
+    await page.locator("#photoScreenDesktop").click();
+    assert.deepEqual(await selectedPhotoColumns(page), desktopColumns);
+    await page.locator("#photoScreenPhone").click();
+    const savedPhotoProfiles = {
+      phone: ["thumb", "household", "dateTaken", "status", "action"],
+      tablet: tabletColumns.filter(key => key !== "storage"),
+      desktop: desktopColumns,
+    };
+    assert.deepEqual(await selectedPhotoColumns(page), savedPhotoProfiles.phone, "profile drafts survive switching tabs");
+    await photoSave.click();
+    await page.locator("#photoAppearanceStatus[data-state=saved]").waitFor({ state: "attached" });
+    assert.deepEqual(writes.at(-1), { rsvp_photo_profiles: savedPhotoProfiles });
+    await page.locator("#resetPhotoAppearance").click();
+    assert.deepEqual(await selectedPhotoColumns(page), phoneColumns);
+    await page.locator("#cancelPhotoAppearance").click();
+    assert.deepEqual(await selectedPhotoColumns(page), savedPhotoProfiles.phone);
+    assert(await photoSave.isDisabled());
+
     // The real Overview and its editor share one saved order per account.
     await openOverview(page);
     assert.deepEqual(await cardOrder(page), defaultCards);
@@ -357,6 +400,8 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     const second = await device("a");
     assert.deepEqual(await cardOrder(second.page), savedCards, "the Overview layout follows the signed-in account");
     assert.equal(await second.page.locator('#inviteGroupBy input[data-invite-grouping="none"]').isChecked(), true, "grouping follows the account to another device");
+    await second.page.locator("#settingsTabPhotoAppearance").click();
+    assert.deepEqual(await selectedPhotoColumns(second.page), savedPhotoProfiles.phone, "photo defaults follow the account");
     assert.equal(
       await second.page.locator("#themePreference").inputValue(),
       "light",
@@ -387,6 +432,8 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
       "rsvp-time-format": "12",
       "rsvp-interface-language": "de",
     }, true);
+    await b.page.locator("#settingsTabPhotoAppearance").click();
+    assert.deepEqual(await selectedPhotoColumns(b.page), phoneColumns, "another account keeps its own photo defaults");
     assert.deepEqual(await cardOrder(b.page), ["food", "households", "services", "language", "invites"],
       "legacy preferences keep the prior visual order and saved Households choice");
     await b.page.evaluate(() => { window.__accessPermissions.sections.food = "none"; });
@@ -528,6 +575,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
       "PASS personal Interface: grouped reading, live date and time examples, native date picker formatting, single Save/Cancel, account/device isolation, pending locks, retry, immediate header toggle and safe language reload.",
     );
     console.log("PASS Overview appearance: keyboard, mouse, and touch ordering, visibility and filter clearing, legacy layout compatibility, per-account persistence, failed save retry, Reset and Cancel.");
+    console.log("PASS Photo appearance: responsive preset defaults, multi-profile drafts, Save, Reset, Cancel and account isolation.");
   } finally {
     await browser.close();
     await new Promise((r) => server.close(r));

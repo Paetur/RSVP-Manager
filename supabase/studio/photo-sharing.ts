@@ -1,4 +1,4 @@
-// Generated Studio entrypoint for RSVP Manager 0.14.0.
+// Generated Studio entrypoint for RSVP Manager 0.15.0.
 // Paste the COMPLETE file into index.ts for photo-sharing.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
@@ -100,6 +100,7 @@ const fileScope = "https://www.googleapis.com/auth/drive.file";
 const folderType = "application/vnd.google-apps.folder";
 const folderMarker = "rsvpPhotoFolder";
 const photoMarker = "rsvpPhotoId";
+const bandwidthMarker = "rsvpBandwidthProbeId";
 const folderFields = "id,name,mimeType,appProperties,ownedByMe,shared,trashed,capabilities(canAddChildren)";
 const photoFields = "id,parents,mimeType,appProperties,ownedByMe,shared,trashed,size,md5Checksum,sha256Checksum";
 const trashFields = photoFields + ",capabilities(canTrash)";
@@ -306,9 +307,9 @@ function uploadName(name) {
   return name;
 }
 
-function photoReceipt(file, photo, trashed = false) {
+function photoReceipt(file, photo, trashed = false, marker = photoMarker) {
   if (!file || file.id !== photo.id || file.ownedByMe !== true || file.shared !== false ||
-      file.trashed !== trashed || file.mimeType !== photo.type || file.appProperties?.[photoMarker] !== photo.photoId ||
+      file.trashed !== trashed || file.mimeType !== photo.type || file.appProperties?.[marker] !== photo.photoId ||
       !Array.isArray(file.parents) || file.parents.length !== 1 || file.parents[0] !== photo.folderId ||
       String(file.size) !== String(photo.size) ||
       (photo.sha256Checksum && photo.sha256Checksum !== file.sha256Checksum) ||
@@ -480,17 +481,17 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
     return null;
   }
 
-  async function verifyPhoto(photo) {
+  async function verifyPhoto(photo, marker = photoMarker) {
     validPhoto(photo);
-    return photoReceipt(await photoMetadata(photo.id), photo);
+    return photoReceipt(await photoMetadata(photo.id), photo, false, marker);
   }
 
-  async function createUploadSession(photo) {
+  async function createUploadSession(photo, marker = photoMarker) {
     validPhoto(photo);
     const name = uploadName(photo.name);
     await getFolder(photo.folderId);
     const recorded = await photoMetadata(photo.id);
-    if (recorded) return { url: null, receipt: photoReceipt(recorded, photo) };
+    if (recorded) return { url: null, receipt: photoReceipt(recorded, photo, false, marker) };
     const response = await authorized(endpoint(uploadPath, { uploadType: "resumable", fields: photoFields }), {
       method: "POST",
       headers: {
@@ -499,12 +500,12 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
       },
       body: JSON.stringify({
         id: photo.id, name, mimeType: photo.type, parents: [photo.folderId],
-        appProperties: { [photoMarker]: photo.photoId },
+        appProperties: { [marker]: photo.photoId },
       }),
     });
     if (response.status === 409) {
       await discard(response);
-      return { url: null, receipt: await verifyPhoto(photo) };
+      return { url: null, receipt: await verifyPhoto(photo, marker) };
     }
     if (!response.ok) await expectJson(response);
     const location = response.headers.get("location");
@@ -517,8 +518,8 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
     return { url: url.href, receipt: null };
   }
 
-  async function putPhoto(photo) {
-    const { url, receipt } = await createUploadSession(photo);
+  async function putPhoto(photo, marker = photoMarker) {
+    const { url, receipt } = await createUploadSession(photo, marker);
     if (receipt) {
       if (photo.body instanceof ReadableStream) await photo.body.cancel().catch(() => {});
       return receipt;
@@ -529,7 +530,26 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
       body: uploadBody(photo.body, photo.size),
       duplex: "half",
     }, 70_000);
-    return photoReceipt(await expectJson(response), photo);
+    return photoReceipt(await expectJson(response), photo, false, marker);
+  }
+
+  async function bandwidthTarget({ folderId, photoId, type, body }) {
+    const photo = { id: await reserveFileId(), folderId, photoId,
+      name: "RSVP bandwidth test " + photoId + ".png", type, body, size: body.byteLength };
+    validPhoto(photo);
+    return {
+      write: () => putPhoto(photo, bandwidthMarker),
+      async remove() {
+        const recorded = await photoMetadata(photo.id);
+        if (!recorded) return;
+        // Only permanently remove the private, marked object generated for this test.
+        if (typeof recorded.trashed !== "boolean") throw verificationFailed();
+        photoReceipt(recorded, photo, recorded.trashed, bandwidthMarker);
+        const response = await authorized(fileEndpoint(photo.id), { method: "DELETE" });
+        await discard(response);
+        if (!response.ok && response.status !== 404) throw driveUnavailable();
+      },
+    };
   }
 
   async function photoContent(photo) {
@@ -608,12 +628,13 @@ export function createPhotoDrive(credentials, { fetcher = fetch, clock = Date.no
     return { ...result, trashed: true };
   }
 
-  return { checkConnection, getStorageQuota, listFolders, createFolder, getFolder, scanFolder, reserveFileId, putPhoto, putVerifiedCopy,
+  return { checkConnection, getStorageQuota, listFolders, createFolder, getFolder, scanFolder, reserveFileId, putPhoto, putVerifiedCopy, bandwidthTarget,
     createUploadSession, verifyPhoto, verifyCopy, readPhoto, trashPhoto };
 }
 
 // Source: supabase/functions/photo-sharing/disk.mjs
 const diskKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/(?:[A-Za-z0-9][A-Za-z0-9._-]{0,249}|thumbnail\/preview\.webp)$/;
+const diskProbeKey = /^probe\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const diskLimit = 8 * 1024 * 1024;
 const capacityMaxAge = 600000;
 
@@ -666,7 +687,7 @@ export function createPhotoDisk({ url, token, label, host, folder, fetcher = fet
   }
 
   function checkKey(key) {
-    if (typeof key !== "string" || !diskKey.test(key)) throw new Error("Invalid photo disk object");
+    if (typeof key !== "string" || !(diskKey.test(key) || diskProbeKey.test(key))) throw new Error("Invalid photo disk object");
   }
 
   async function checked(method, key, body, timeout) {
@@ -743,7 +764,8 @@ export function createPhotoDisk({ url, token, label, host, folder, fetcher = fet
 const thumbnailMaxOriginalBytes = 8 * 1024 * 1024;
 // Bound the decoded raster independently of the compressed upload size.
 const thumbnailMaxPixels = 13 * 1024 * 1024;
-// Larger interleaved baseline JPEGs use libjpeg's scaled scanline decoder.
+// Use libjpeg's scaled decoder for camera-size baseline and progressive JPEGs.
+const thumbnailMinScaledJpegPixels = 8 * 1024 * 1024;
 const thumbnailMaxScaledJpegPixels = 24 * 1024 * 1024;
 const thumbnailMaxDimension = 8192;
 const thumbnailSide = 480;
@@ -832,18 +854,21 @@ function thumbnailExif(data, start, end) {
 
 function thumbnailJpeg(data, bytes) {
   if (data.getUint16(0) !== 0xffd8) throw invalidThumbnailSource();
-  let offset = 2, dimensions, baselineComponents = 0;
+  let offset = 2, dimensions, baselineComponents = 0, progressive = false;
   const metadata = {};
   for (let index = 0; index < 1024 && offset < bytes.length; index++) {
     if (bytes[offset++] !== 0xff) break;
     while (bytes[offset] === 0xff) offset++;
     const marker = bytes[offset++];
     if (marker === 0xda && dimensions) {
-      if (dimensions.width * dimensions.height > thumbnailMaxPixels &&
-          (offset + 6 + 2 * baselineComponents > bytes.length ||
-           data.getUint16(offset) !== 6 + 2 * baselineComponents ||
-           bytes[offset + 2] !== baselineComponents)) throw invalidThumbnailSource();
-      return { ...dimensions, ...metadata };
+      const scanLength = 6 + 2 * baselineComponents;
+      const interleavedBaseline = baselineComponents > 0 && offset + scanLength <= bytes.length &&
+        data.getUint16(offset) === scanLength && bytes[offset + 2] === baselineComponents;
+      const pixels = dimensions.width * dimensions.height;
+      if (pixels > thumbnailMaxPixels && !interleavedBaseline) throw invalidThumbnailSource();
+      const scaledJpeg = interleavedBaseline && pixels >= thumbnailMinScaledJpegPixels ||
+        progressive && Math.max(dimensions.width, dimensions.height) > thumbnailSide;
+      return { ...dimensions, ...metadata, scaledJpeg };
     }
     if (marker === 0xd9 || offset + 2 > bytes.length) break;
     const length = data.getUint16(offset), end = offset + length;
@@ -853,6 +878,7 @@ function thumbnailJpeg(data, bytes) {
       const components = bytes[offset + 7];
       if (marker === 0xc0 && bytes[offset + 2] === 8 && (components === 1 || components === 3))
         baselineComponents = components;
+      progressive = marker === 0xc2 && bytes[offset + 2] === 8 && (components === 1 || components === 3);
       dimensions = thumbnailDimensions(data.getUint16(offset + 5), data.getUint16(offset + 3),
         baselineComponents ? thumbnailMaxScaledJpegPixels : thumbnailMaxPixels);
     } else if (marker === 0xe1) {
@@ -965,13 +991,17 @@ async function decodeCameraJpeg(bytes) {
   return new Uint8Array(data);
 }
 
+function photoMetadata({ width, height, orientation = 1, takenAt = null }) {
+  return orientation >= 5 ? { width: height, height: width, takenAt } : { width, height, takenAt };
+}
+
 export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thumbnailCodec) {
   const bytes = await readThumbnailOriginal(stream, size);
-  const { width, height, orientation = 1, takenAt = null, encoded = bytes } = thumbnailSource(bytes, type);
+  const source = thumbnailSource(bytes, type);
+  const { width, height, orientation = 1, encoded = bytes, scaledJpeg = false } = source;
   const scale = Math.min(1, thumbnailSide / Math.max(width, height));
   const scaledWidth = Math.max(1, Math.round(width * scale));
   const scaledHeight = Math.max(1, Math.round(height * scale));
-  const scaledJpeg = width * height > thumbnailMaxPixels;
   const input = scaledJpeg ? await decodeCameraJpeg(encoded) : encoded;
   const { PhotonImage, SamplingFilter, resize } = await loadCodec();
   let original, scaled, oriented;
@@ -983,7 +1013,7 @@ export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thu
     if (orientation !== 1) oriented = orientThumbnail(scaled || original, scaledWidth, scaledHeight, orientation, PhotonImage);
     const thumbnail = (oriented || scaled || original).get_bytes_webp();
     if (thumbnail.byteLength > thumbnailMaxBytes) throw invalidThumbnailSource();
-    return { bytes: thumbnail, takenAt };
+    return { bytes: thumbnail, ...photoMetadata(source) };
   } finally {
     oriented?.free();
     scaled?.free();
@@ -991,14 +1021,29 @@ export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thu
   }
 }
 
-export async function readPhotoTakenAt(stream, { type, size }) {
+export async function readPhotoMetadata(stream, { type, size }) {
   const bytes = await readThumbnailOriginal(stream, size);
-  return thumbnailSource(bytes, type).takenAt ?? null;
+  return photoMetadata(thumbnailSource(bytes, type));
 }
 
 // Source: supabase/functions/photo-sharing/handler.mjs
 const bucketName = "rsvp-photos";
-const maxBytes = 8 * 1024 * 1024;
+const mib = 1024 * 1024;
+const uploadByteLimits = [2, 4, 6, 8].map(value => value * mib);
+const maxBytes = uploadByteLimits.at(-1);
+const defaultUploadPreferences = Object.freeze({ guestConcurrency: 2, maxBytes, convertHeic: true, resizeOversized: true });
+const uploadPreferenceValidators = {
+  guestConcurrency: value => [1, 2, 3].includes(value),
+  maxBytes: value => uploadByteLimits.includes(value),
+  convertHeic: value => typeof value === "boolean",
+  resizeOversized: value => typeof value === "boolean",
+};
+const bandwidthSampleSize = 256 * 1024;
+const guestReceiptSeconds = 60 * 60;
+const requestWindowMs = 60 * 1000;
+const repairBatchSize = 5;
+const repairMinAgeMs = 60 * 1000;
+const reservationLifetimeMs = 24 * 60 * 60 * 1000;
 const types = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const providers = ["disk", "supabase", "drive"];
 const approaches = ["keep", "copy-approval", "copy-upload", "move-approval"];
@@ -1024,6 +1069,7 @@ const missing = () => new PhotoError(404, "photo_not_found");
 const unavailable = () => new PhotoError(503, "unavailable");
 const conflict = () => new PhotoError(409, "conflict");
 const thumbnailUnavailable = () => new PhotoError(422, "thumbnail_unavailable");
+const bandwidthCleanupFailed = () => new PhotoError(503, "bandwidth_cleanup_failed");
 const thumbnailPath = id => `${id}/thumbnail/preview.webp`;
 const displayFields = ["householdName", "guestName", "takenAt"];
 
@@ -1057,6 +1103,18 @@ function validStoragePlan(plan) {
       !plan.targets.every(provider => provider !== plan.primary && plan.providers.includes(provider))) return false;
   return approaches.includes(plan.approach) && (plan.approach === "keep" ? plan.targets.length === 0 :
     plan.approach === "move-approval" ? plan.targets.length === 1 : plan.targets.length > 0);
+}
+
+function validUploadPreferences(preferences) {
+  if (!preferences || typeof preferences !== "object" || Array.isArray(preferences)) return false;
+  const entries = Object.entries(preferences);
+  return entries.length > 0 && entries.every(([field, value]) =>
+    Object.hasOwn(uploadPreferenceValidators, field) && uploadPreferenceValidators[field](value));
+}
+
+function readUploadPreferences(settings) {
+  const preferences = settings.uploadPreferences;
+  return validUploadPreferences(preferences) ? { ...defaultUploadPreferences, ...preferences } : defaultUploadPreferences;
 }
 
 function photoMetricsEndpoint(value) {
@@ -1102,9 +1160,63 @@ export async function verifyPhotoPrefix(stream, type) {
   if (!valid) throw new PhotoError(422, "invalid_photo");
 }
 
+async function checkBandwidthSample(request) {
+  const declaredSize = request.headers.get("content-length");
+  if (request.headers.get("content-type") !== "application/octet-stream" || !request.body ||
+      (declaredSize !== null && declaredSize !== String(bandwidthSampleSize))) throw invalid();
+  const reader = request.body.getReader();
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > bandwidthSampleSize || value.some(byte => byte !== 0)) throw invalid();
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  if (size !== bandwidthSampleSize) throw invalid();
+}
+
+function makeBandwidthSample() {
+  // Pad a one-pixel PNG with a valid comment chunk for providers that accept images only.
+  const pixel = decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==");
+  const end = 12; // Empty IEND chunk.
+  const bytes = new Uint8Array(bandwidthSampleSize);
+  bytes.set(pixel.subarray(0, -end));
+  bytes.set(pixel.subarray(-end), bandwidthSampleSize - end);
+  const comment = bytes.subarray(pixel.byteLength - end, -end);
+  const header = encoder.encode("tEXtComment\0");
+  const chunk = new DataView(comment.buffer, comment.byteOffset, comment.byteLength);
+  chunk.setUint32(0, comment.byteLength - 12);
+  comment.set(header, 4);
+  comment.fill(32, 4 + header.byteLength, -4);
+  let crc = 0xffffffff;
+  for (const byte of comment.subarray(4, -4)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) && 0xedb88320);
+  }
+  chunk.setUint32(comment.byteLength - 4, crc ^ 0xffffffff);
+  return bytes;
+}
+
+async function writeAndRemoveBandwidthSample({ write, remove }) {
+  try {
+    await write();
+  } finally {
+    // A timeout can happen after the provider saves the object. Attempt removal either way.
+    try { await remove(); } catch (_) {
+      try { await remove(); } catch (_) { throw bandwidthCleanupFailed(); }
+    }
+  }
+  return { ok: true, bytes: bandwidthSampleSize };
+}
+
 export function photoSharingHandler({ createClient, url, serviceKey, origin, additionalOrigins = "",
   keyMaterial, fetcher = fetch, clock = Date.now, makeThumbnail = makePhotoThumbnail, directDisk = null,
-  supabaseMetricsUrl, supabasePublicUrl, supabaseRegion,
+  supabaseMetricsUrl, supabasePublicUrl, supabaseRegion, waitUntil = (_task) => {},
 }) {
   const baseOptions = { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetcher } };
   if (!url || !serviceKey) throw new Error("Photo Sharing backend credentials are missing");
@@ -1112,6 +1224,8 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
   const origins = new Set([primary, ...additionalOrigins.split(",").filter(Boolean).map(siteOrigin)]);
   const client = createClient(url, serviceKey, baseOptions);
   const bucket = client.storage.from(bucketName);
+  let thumbnailQueue = Promise.resolve();
+  let bandwidthSample;
   const metricsEndpoint = photoMetricsEndpoint(supabaseMetricsUrl);
   const publicEndpoint = photoMetricsEndpoint(supabasePublicUrl) || photoMetricsEndpoint(url);
   const hostedSupabase = supabaseRegion || (publicEndpoint && new URL(publicEndpoint).hostname.endsWith(".supabase.co"));
@@ -1121,6 +1235,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     .then(bytes => crypto.subtle.importKey("raw", bytes, algo, false, usages));
   const encryption = key("rsvp-photo-oauth", "AES-GCM", ["encrypt", "decrypt"]);
   const signing = key("rsvp-photo-media", { name: "HMAC", hash: "SHA-256" }, ["sign", "verify"]);
+  const receiptSigning = key("rsvp-photo-guest-receipt", { name: "HMAC", hash: "SHA-256" }, ["sign", "verify"]);
 
   async function state(action, args = {}) {
     const { data, error } = await client.rpc("rsvp_photo_state", { p_action: action, p_args: args });
@@ -1243,7 +1358,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       p_code: code, p_ip_hash: hash, p_action: "get_invitation_v2",
     });
     if (limit.error) throw unavailable();
-    if (limit.data !== true) throw new PhotoError(429, "limit_reached");
+    if (limit.data !== true) throw new PhotoError(429, "rate_limited");
     const { data, error } = await client.rpc("get_invitation_v2", { p_code: code });
     if (error) throw unavailable();
     if (!uuid.test(data?.household?.id || "")) throw forbidden();
@@ -1257,14 +1372,15 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     };
   }
 
-  async function storageFetch(row) {
+  async function storageFetch(row, { repair = false } = {}) {
     const path = row.path.split("/").map(encodeURIComponent).join("/");
     const response = await fetcher(url + "/storage/v1/object/authenticated/" + bucketName + "/" + path, {
       headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
-      redirect: "error", signal: AbortSignal.timeout(45000),
+      redirect: "error", signal: AbortSignal.timeout(repair ? 12000 : 45000),
     });
     if (!response.ok || !response.body || Number(response.headers.get("content-length")) !== row.size) {
       await response.body?.cancel().catch(() => {});
+      if (repair && response.status === 404) throw missing();
       if (response.status >= 500 || [401, 403, 429].includes(response.status)) throw unavailable();
       throw new PhotoError(422, "invalid_photo");
     }
@@ -1322,6 +1438,57 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     return directDisk;
   }
 
+  function enabledStorageProviders(settings) {
+    return settings.storagePlan?.providers ||
+      (settings.mode === "drive-only" ? ["drive"] : settings.mode === "drive-copy" ? ["supabase", "drive"] : ["supabase"]);
+  }
+
+  function isCommittedMoveCleanup(row, provider) {
+    if (row.mode === "planned") return row.storageState.cleanup?.keep === provider;
+    return provider === "drive" && Boolean(row.retiredPath) ||
+      provider === "supabase" && Boolean(row.driveCleanupChecksum);
+  }
+
+  async function testBandwidth(request, query) {
+    const provider = query.get("bandwidth");
+    if (query.size !== 1 || !providers.includes(provider)) throw invalid();
+    await getAdmin(authenticatedViewer(request), true);
+    const settings = await state("settings");
+    if (!enabledStorageProviders(settings).includes(provider)) throw conflict();
+    await checkBandwidthSample(request);
+
+    bandwidthSample ||= makeBandwidthSample();
+    const id = crypto.randomUUID();
+    const type = "image/png";
+    let target;
+    if (provider === "drive") {
+      const folderId = settings.driveFolder?.id;
+      if (!folderId) throw new PhotoError(409, "drive_folder_required");
+      target = await (await getDrive()).bandwidthTarget({ folderId, photoId: id, type, body: bandwidthSample });
+    } else if (provider === "disk") {
+      const disk = requireDisk();
+      if (!await diskReady()) throw diskUnavailable();
+      const path = "probe/" + id;
+      target = { write: () => disk.write(path, bandwidthSample), remove: () => disk.remove(path) };
+    } else {
+      const path = `bandwidth/${id}.png`;
+      target = {
+        async write() {
+          const { error } = await bucket.upload(path, bandwidthSample, { contentType: type, upsert: false });
+          if (error) throw unavailable();
+        },
+        async remove() {
+          const { error } = await bucket.remove([path]);
+          if (error) throw bandwidthCleanupFailed();
+        },
+      };
+    }
+    const job = writeAndRemoveBandwidthSample(target);
+    // Keep provider cleanup running if the browser closes after submitting the sample.
+    try { waitUntil(job.catch(() => {})); } catch (_) {}
+    return job;
+  }
+
   async function plannedRead(row, provider) {
     if (provider === "disk") return requireDisk().read(diskPath(row), row.size);
     if (provider === "supabase") return storageFetch({ path: plannedPath(row), size: row.size });
@@ -1353,7 +1520,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       storageFetch({ path, size: row.thumbnailSize });
   }
 
-  async function buildThumbnail(row, operation, readOriginal = () => media(row)) {
+  async function buildThumbnail(row, operation, { readOriginal = () => media(row), backfillDimensions = false } = {}) {
     if (row.status === "reserved") throw conflict();
     const path = thumbnailPath(row.id);
     let size;
@@ -1366,12 +1533,12 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
         // Regenerate if an existing derivative is unavailable.
       }
     }
-    if (size && row.captureChecked !== false) return;
+    if (size && row.captureChecked !== false && !(backfillDimensions && row.width === null)) return;
     const original = await readOriginal();
-    let bytes, takenAt;
+    let bytes, takenAt, width, height;
     try {
-      if (size) takenAt = await readPhotoTakenAt(original, row);
-      else ({ bytes, takenAt } = await makeThumbnail(original, row));
+      if (size) ({ takenAt, width, height } = await readPhotoMetadata(original, row));
+      else ({ bytes, takenAt, width, height } = await makeThumbnail(original, row));
     } catch (_) {
       throw thumbnailUnavailable();
     } finally {
@@ -1386,12 +1553,25 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       }
       size = bytes.byteLength;
     }
-    await state("thumbnail_ready", { ...operation, size, takenAt });
+    await state("thumbnail_ready", { ...operation, size, takenAt, width, height });
   }
 
   async function finishThumbnail(row, operation) {
     try { await buildThumbnail(row, operation); } catch (_) {
       // The verified original remains available and organizers can retry generation.
+    }
+  }
+
+  function queueThumbnail(id) {
+    // Finish requests share one decoder per worker. Each thumbnail takes a fresh
+    // lease after the verified original has been committed and unlocked.
+    thumbnailQueue = thumbnailQueue.then(() => withPhotoOperation(id, async (row, operation) => {
+      if (row.status !== "reserved" && !row.trashedAt && !row.thumbnailSize) await buildThumbnail(row, operation);
+    })).catch(() => {
+      // A missing derivative remains available for the organizer's backfill.
+    });
+    try { waitUntil(thumbnailQueue); } catch (_) {
+      // Background work cannot change the result of the completed upload.
     }
   }
 
@@ -1436,6 +1616,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     return {
       ...summary, householdId: row.householdId, storageLocation, storageProviders,
       ...attribution,
+      ...(Object.hasOwn(row, "width") && { width: row.width, height: row.height }),
       ...(Number.isInteger(row.metadataRevision) && { metadataRevision: row.metadataRevision, comment: overrides.comment || "" }),
       ...(typeof row.captureChecked === "boolean" && { captureChecked: row.captureChecked }),
       ...(row.retiredPath && { movePendingCleanup: true }),
@@ -1486,9 +1667,29 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     if (householdId && await state("upload_access", { householdId, guest: true }) !== true) throw forbidden();
   }
 
+  const receiptPayload = (id, household, code, expiry) => encoder.encode(`${id}.${household}.${code}.${expiry}`);
+
+  async function issueGuestReceipt(id, household, code) {
+    const expiry = Math.floor(clock() / 1000) + guestReceiptSeconds;
+    const signature = await crypto.subtle.sign("HMAC", await receiptSigning, receiptPayload(id, household, code, expiry));
+    return `${expiry}.${encode64(signature)}`;
+  }
+
+  async function verifyGuestReceipt(ticket, id, household, code) {
+    if (typeof ticket !== "string" || ticket.length !== 55) return false;
+    const [expiry, signature] = ticket.split(".");
+    return /^\d{10}$/.test(expiry) && Number(expiry) > clock() / 1000 &&
+      /^[A-Za-z0-9+/]{43}=$/.test(signature || "") &&
+      await crypto.subtle.verify("HMAC", await receiptSigning, decode64(signature), receiptPayload(id, household, code, expiry));
+  }
+
   async function reserve(body, householdId, adminId) {
     const photo = checkPhotoInput(body);
+    const { photographerId } = body;
+    if (Object.hasOwn(body, "photographerId") && (!householdId || typeof photographerId !== "string" || !uuid.test(photographerId)))
+      throw invalid();
     const [settings] = await Promise.all([state("settings"), requireGuestUploads(householdId)]);
+    if (photo.size > readUploadPreferences(settings).maxBytes) throw new PhotoError(413, "photo_too_large");
     const plan = settings.storagePlan;
     const id = crypto.randomUUID(), mode = plan ? "planned" : settings.mode;
     const provider = plan?.primary || (mode === "drive-only" ? "drive" : "supabase");
@@ -1496,14 +1697,15 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     const folder = usesDrive ? settings.driveFolder?.id : null;
     if (usesDrive && !folder) throw new PhotoError(409, "drive_folder_required");
     const target = { id, householdId, adminId, mode, driveId: null, driveFolder: folder, ...photo,
-      ...(plan && { storagePlan: plan }) };
+      ...(plan && { storagePlan: plan }), ...(photographerId && { photographerId }) };
+    const receipt = householdId ? { receiptToken: await issueGuestReceipt(id, householdId, body.code) } : {};
     if (provider === "drive") {
       const drive = await getDrive();
       target.driveId = await drive.reserveFileId();
       const reserved = await state("reserve_named", target);
       const session = await drive.createUploadSession(drivePhoto(reserved));
       if (!session.url) throw new PhotoError(409, "conflict");
-      return { id, uploadUrl: session.url, method: "PUT", headers: { "Content-Type": photo.type }, uploadType: "drive" };
+      return { id, uploadUrl: session.url, method: "PUT", headers: { "Content-Type": photo.type }, uploadType: "drive", ...receipt };
     }
     if (provider === "disk") {
       if (!await diskReady()) throw diskUnavailable();
@@ -1511,13 +1713,13 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       const payload = `${id}.${Math.floor(clock() / 1000) + 3600}`;
       const signature = encode64(await crypto.subtle.sign("HMAC", await signing, diskTicketPayload(payload)));
       return { id, uploadUrl: "/functions/v1/photo-sharing?upload=" + encodeURIComponent(payload + "." + signature),
-        method: "PUT", headers: { "Content-Type": photo.type }, uploadType: "disk" };
+        method: "PUT", headers: { "Content-Type": photo.type }, uploadType: "disk", ...receipt };
     }
     const reserved = await state("reserve_named", target);
     const path = plan ? plannedPath(reserved) : reserved.path;
     const { data, error } = await bucket.createSignedUploadUrl(path, { upsert: false });
     if (error || !data?.token) throw unavailable();
-    return { id, bucket: bucketName, path, token: data.token, uploadType: "supabase" };
+    return { id, bucket: bucketName, path, token: data.token, uploadType: "supabase", ...receipt };
   }
 
   const diskTicketPayload = payload => encoder.encode("rsvp-disk-upload:" + payload);
@@ -1656,7 +1858,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       return;
     }
     const bytes = await originalBytes(await media(row), row), hash = await checksum(bytes);
-    await buildThumbnail(row, operation, () => new Response(bytes).body);
+    await buildThumbnail(row, operation, { readOriginal: () => new Response(bytes).body });
     if (create) row = await copyOriginal(row, operation, keep, bytes, hash);
     else await verifyStored(row, keep, hash);
     if (!remove.length) {
@@ -1697,20 +1899,77 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     return writeStorageState(row, operation, { autoDone: true });
   }
 
-  async function plannedFinish(row, operation, recovery = {}) {
-    if (row.status === "reserved") {
-      const provider = row.storagePlan.primary;
-      if (!row.storageState.copies.includes(provider)) {
-        await originalBytes(await plannedRead(row, provider), row);
-        row = await writeStorageState(row, operation, {
-          copies: [provider], staged: row.storageState.staged.filter(id => id !== provider),
-        });
-      }
-      if (row.storagePlan.approach === "copy-upload" && !row.storageState.autoDone)
-        row = await runPlannedCopies(row, operation);
-      row = await state("finish", { ...operation, ...recovery });
+  async function plannedFinish(row, operation, recovery, { verifiedSource = false } = {}) {
+    const provider = row.storagePlan.primary;
+    if (!row.storageState.copies.includes(provider)) {
+      if (!verifiedSource) await originalBytes(await plannedRead(row, provider), row);
+      row = await writeStorageState(row, operation, {
+        copies: [provider], staged: row.storageState.staged.filter(id => id !== provider),
+      });
     }
-    if (!row.thumbnailSize) await finishThumbnail(row, operation);
+    if (row.storagePlan.approach === "copy-upload" && !row.storageState.autoDone)
+      row = await runPlannedCopies(row, operation);
+    return state("finish", { ...operation, ...recovery });
+  }
+
+  function canRecoverUpload(row) {
+    const age = clock() - Date.parse(row.uploadedAt);
+    return row.status === "reserved" && !row.trashedAt &&
+      age >= repairMinAgeMs && age < reservationLifetimeMs &&
+      (row.mode === "planned" ? row.storagePlan?.primary === "supabase" &&
+        (row.storageState?.staged.includes("supabase") || row.storageState?.copies.includes("supabase")) :
+        ["supabase", "drive-copy"].includes(row.mode) && Boolean(row.path));
+  }
+
+  async function finishUpload(row, guest, { repair = false } = {}) {
+    if (row.status !== "reserved") return repair ? { recovered: false } : { ok: true };
+    const pending = await withPhotoOperation(row.id, async (current, operation) => {
+      if (current.trashedAt) throw missing();
+      if (current.status !== "reserved") return null;
+      if (repair && !canRecoverUpload(current)) return null;
+      if (guest) await requireGuestUploads(current.householdId);
+      if (repair) {
+        const original = await storageFetch({ path: plannedPath(current), size: current.size }, { repair: true });
+        await originalBytes(original, current);
+      }
+      let verified;
+      if (current.mode === "planned")
+        verified = await plannedFinish(current, operation, { guest }, { verifiedSource: repair });
+      else {
+        if (!repair) await verifyPhotoPrefix(await media(current), current.type);
+        verified = await state("finish", { id: current.id, guest });
+      }
+      if (!verified) throw missing();
+      return verified;
+    });
+    if (pending && !pending.thumbnailSize) queueThumbnail(pending.id);
+    return repair ? { recovered: Boolean(pending) } : { ok: true };
+  }
+
+  async function recoverUploads(body) {
+    const { cursor, ids } = body;
+    if (Object.keys(body).some(key => !["action", "cursor", "ids"].includes(key)) ||
+        cursor !== undefined && (typeof cursor !== "string" || !uuid.test(cursor) || ids !== undefined) ||
+        ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.length > repairBatchSize ||
+          ids.some(id => typeof id !== "string" || !uuid.test(id)) ||
+          new Set(ids.map(id => id.toLowerCase())).size !== ids.length)) throw invalid();
+    const rows = ids ? await Promise.all(ids.map(id => state("row", { id: id.toLowerCase() }))) :
+      await state("list", { includeReserved: true });
+    const candidates = rows.filter(row => row && canRecoverUpload(row) && (!cursor || row.id > cursor.toLowerCase()))
+      .sort((first, second) => first.id < second.id ? -1 : first.id > second.id ? 1 : 0);
+    const batch = candidates.slice(0, repairBatchSize);
+    const summary = { recovered: 0, skipped: ids ? ids.length - batch.length : 0, failed: 0,
+      cursor: candidates.length > batch.length ? batch.at(-1).id : null };
+    for (const row of batch) {
+      try {
+        const { recovered } = await finishUpload(row, false, { repair: true });
+        summary[recovered ? "recovered" : "skipped"]++;
+      } catch (error) {
+        const transient = error instanceof PhotoError && ["photo_not_found", "conflict"].includes(error.code);
+        summary[transient ? "skipped" : "failed"]++;
+      }
+    }
+    return summary;
   }
 
   async function plannedApproval(row, operation) {
@@ -1738,7 +1997,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       await drive.verifyCopy(drivePhoto(row), row.moveChecksum);
     } else {
       const original = await originalBytes(await storageFetch(row), row);
-      await buildThumbnail(row, operation, () => new Response(original).body);
+      await buildThumbnail(row, operation, { readOriginal: () => new Response(original).body });
       if (!row.driveId) {
         await drive.getFolder(folder);
         row = await state("move_ref", { ...operation, driveId: await drive.reserveFileId(), driveFolder: folder });
@@ -1776,7 +2035,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       const { stream } = await drive.readPhoto(drivePhoto(row));
       const original = await originalBytes(stream, row);
       const hash = await checksum(original);
-      await buildThumbnail(row, operation, () => new Response(original).body);
+      await buildThumbnail(row, operation, { readOriginal: () => new Response(original).body });
       if (!row.path) {
         const safeName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,249}$/.test(row.name) ? row.name : `original.${types[row.type]}`;
         const path = row.stagedSupabasePath || `${row.id}/${safeName}`;
@@ -1823,10 +2082,32 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       }
       await state("delete_finalize", operation);
     } catch (_) {
-      // Keep the deletion intent and storage paths so an organizer can retry.
+      // Keep the deletion intent and storage paths so cleanup can be retried.
       return { ok: true, pendingCleanup: true };
     }
     return { ok: true };
+  }
+
+  async function guestReceiptAction(action, body, householdId) {
+    const { id, receiptToken, photographerId, permanent } = body;
+    const deleting = action === "guest-delete";
+    const keys = ["action", "code", "id", "receiptToken", deleting ? "permanent" : "photographerId"];
+    if (Object.keys(body).length !== keys.length || Object.keys(body).some(key => !keys.includes(key)) ||
+        typeof id !== "string" || !uuid.test(id) ||
+        (deleting ? permanent !== true : typeof photographerId !== "string" || !uuid.test(photographerId))) throw invalid();
+    const photoId = id.toLowerCase();
+    if (!await verifyGuestReceipt(receiptToken, photoId, householdId, body.code)) throw forbidden();
+    const row = await state("row", { id: photoId, ...(deleting && { includeDeleting: true }) });
+    if (!row && deleting) return { ok: true };
+    if (!row || row.householdId !== householdId) throw missing();
+    return withPhotoOperation(photoId, async (current, operation) => {
+      if (current.householdId !== householdId) throw missing();
+      if (current.status !== "pending" || (!deleting && current.trashedAt))
+        throw new PhotoError(409, "photo_not_pending");
+      if (deleting) return deletePhoto({ ...operation, householdId });
+      if (!await state("guest_edit_photographer", { ...operation, householdId, photographerId })) throw missing();
+      return { ok: true };
+    });
   }
 
   async function scanDriveFolder(drive, folder) {
@@ -1871,7 +2152,9 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
           row.mode !== "drive-only" && row.storagePlan?.primary !== "drive") throw conflict();
       if (row.status !== "reserved") return { ok: true };
       if (row.mode === "planned") {
-        await plannedFinish(row, operation, { driveId: row.driveId, driveFolder: folder, guest: false });
+        const pending = await plannedFinish(row, operation, { driveId: row.driveId, driveFolder: folder, guest: false });
+        if (!pending) throw missing();
+        if (!pending.thumbnailSize) await finishThumbnail(pending, operation);
         return { ok: true };
       }
       const { stream } = await drive.readPhoto(drivePhoto(row));
@@ -1963,18 +2246,21 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
 
   async function guestState(household, audience) {
     const albumViewer = { householdId: household, guest: audience === "guest" };
-    const [settings, visible, uploadAllowed, own] = await Promise.all([
+    const [settings, visible, uploadAllowed, own, roster] = await Promise.all([
       state("settings"), state("album_access", albumViewer), state("upload_access", albumViewer),
       household ? state("list", { householdId: household, includeReserved: true }) : [],
+      household ? state("guest_photographers", albumViewer) : null,
     ]);
     const album = visible === true ? await state("list", { approvedOnly: true }) : [];
     return {
       settings: {
         mode: settings.mode, uploadsOpen: uploadAllowed === true, guestAlbumVisible: visible === true,
-        maxPerHousehold: settings.maxPerHousehold,
+        maxPerHousehold: settings.maxPerHousehold, uploadPreferences: readUploadPreferences(settings),
       },
       photos: await Promise.all(album.map(row => photoSummary(row, audience, albumViewer))),
       remaining: Math.max(0, settings.maxPerHousehold - own.length),
+      photographers: roster?.photographers ?? [],
+      primaryGuestId: roster?.primaryGuestId ?? null,
     };
   }
 
@@ -1999,24 +2285,29 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     if (!body || Array.isArray(body) || typeof body.action !== "string") throw invalid();
     const action = body.action;
     const isGuest = Object.hasOwn(body, "code");
-    if (isGuest && !["state", "reserve", "finish"].includes(action)) throw forbidden();
+    const receiptAction = action === "guest-edit-photographer" || action === "guest-delete";
+    if ((isGuest && !receiptAction && !["state", "reserve", "finish"].includes(action)) || (!isGuest && receiptAction)) throw forbidden();
     if (action === "preview-state") return previewState(request, body);
     const household = isGuest ? await getHousehold(request, body.code) : null;
+    if (receiptAction) return guestReceiptAction(action, body, household);
     const user = isGuest ? null : await getAdmin(authenticatedViewer(request), !["state", "drive-folders", "provider-status"].includes(action));
+    if (action === "recover-upload") return recoverUploads(body);
     if (action === "provider-status") return providerStatus(body);
     if (action === "state") {
       if (isGuest) return guestState(household, "guest");
       const settings = await state("settings");
       const rows = await state("list", { includeDeleting: true });
       const photos = await Promise.all(rows.map(row => photoSummary(row, "admin")));
-      return { settings, photos, hasDrive: Boolean((await readCredential()).data.link),
+      return { settings: { ...settings, uploadPreferences: readUploadPreferences(settings) }, photos,
+        hasDrive: Boolean((await readCredential()).data.link),
         directDisk: await diskReady() ? { label: directDisk.label } : null };
     }
     if (action === "settings") {
       if (!body.settings || typeof body.settings !== "object" || Array.isArray(body.settings) ||
           Object.keys(body.settings).some(field => !["mode", "storagePlan", "uploadsOpen", "uploadsBeforeRsvp",
             "uploadsAfterRsvp", "guestAlbumVisible",
-            "guestAlbumBeforeRsvp", "guestAlbumAfterRsvp", "maxPerHousehold"].includes(field)) ||
+            "guestAlbumBeforeRsvp", "guestAlbumAfterRsvp", "maxPerHousehold", "uploadPreferences"].includes(field)) ||
+          Object.hasOwn(body.settings, "uploadPreferences") && !validUploadPreferences(body.settings.uploadPreferences) ||
           Object.hasOwn(body.settings, "storagePlan") && (!validStoragePlan(body.settings.storagePlan) || Object.hasOwn(body.settings, "mode")))
         throw invalid();
       const plan = body.settings.storagePlan;
@@ -2062,6 +2353,7 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     const row = await state("row", { id: body.id, ...deletionScope });
     if (!row && deleting) return { ok: true };
     if (!row || isGuest && row.householdId !== household) throw missing();
+    if (action === "finish") return finishUpload(row, isGuest);
     if (action === "hide" || action === "unhide") {
       if (!await state(action, { id: row.id })) throw missing();
       return { ok: true };
@@ -2069,6 +2361,11 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
     return withPhotoOperation(row.id, async (current, operation) => {
       if (deleting) return deletePhoto(operation);
       if (current.trashedAt) throw missing();
+      const moveProvider = action === "move-photos" ? body.provider : action === "drive-move" ? "drive" : null;
+      // Finish cleanup of an already verified destination even if its provider was disabled later.
+      if (moveProvider && !isCommittedMoveCleanup(current, moveProvider) &&
+          !enabledStorageProviders(await state("settings")).includes(moveProvider))
+        throw new PhotoError(409, "storage_provider_disabled");
       if (storageChange && (current.mode === "planned" || body.provider === "disk")) {
         if (body.provider === "disk" && !await diskReady()) throw diskUnavailable();
         if (current.mode !== "planned") current = await state("storage_adopt", operation);
@@ -2078,20 +2375,12 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
         ? moveToDrive(current, operation) : moveToSupabase(current, operation);
       if (action === "remove-copy") return body.provider === "supabase"
         ? moveToDrive(current, operation, true) : moveToSupabase(current, operation, true);
-      if (action === "finish") {
-        if (isGuest && current.status === "reserved") await requireGuestUploads(household);
-        if (current.mode === "planned") await plannedFinish(current, operation, { guest: isGuest });
-        else if (current.status === "reserved") {
-          await verifyPhotoPrefix(await media(current), current.type);
-          current = await state("finish", { id: current.id, guest: isGuest });
-        }
-        if (current.mode !== "planned" && !current.thumbnailSize) await finishThumbnail(current, operation);
-      } else if (action === "approve") {
+      if (action === "approve") {
         if (current.status === "reserved") throw conflict();
         if (current.mode === "planned") await plannedApproval(current, operation);
         else await approval(current);
       } else if (action === "thumbnail-build") {
-        await buildThumbnail(current, operation);
+        await buildThumbnail(current, operation, { backfillDimensions: true });
       } else if (action === "drive-move") {
         return current.mode === "planned" ? plannedTransfer(current, operation, "move-photos", "drive") :
           moveToDrive(current, operation);
@@ -2102,9 +2391,11 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
 
   return async (request) => {
     const requestOrigin = request.headers.get("origin");
-    const cors = { ...corsHeaders(origins.has(requestOrigin) ? requestOrigin : primary), "Access-Control-Allow-Methods": "POST, PUT, OPTIONS" };
-    const json = (body, status = 200) => new Response(JSON.stringify(body), {
-      status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    const cors = { ...corsHeaders(origins.has(requestOrigin) ? requestOrigin : primary),
+      "Access-Control-Allow-Methods": "POST, PUT, OPTIONS", "Access-Control-Expose-Headers": "Retry-After" };
+    const json = (body, status = 200, extraHeaders) => new Response(JSON.stringify(body), {
+      status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer", ...extraHeaders },
     });
     try {
       if (request.method === "GET") return await serveMedia(request);
@@ -2112,8 +2403,12 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
       if (request.method === "PUT") return json(await uploadToDisk(request));
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      const query = new URL(request.url).searchParams;
+      if (query.has("bandwidth")) return json(await testBandwidth(request, query));
       return json(await handlePost(request));
     } catch (error) {
+      if (error instanceof PhotoError && error.code === "rate_limited")
+        return json({ error: error.code }, error.status, { "Retry-After": String(Math.ceil((requestWindowMs - clock() % requestWindowMs) / 1000)) });
       if (error instanceof PhotoError) return json({ error: error.code }, error.status);
       if (error instanceof DriveError) return json({ error: "drive_unavailable" }, error.status);
       return json({ error: "unavailable" }, 503);
@@ -2123,8 +2418,11 @@ export function photoSharingHandler({ createClient, url, serviceKey, origin, add
 
 // Source: supabase/functions/photo-sharing/index.ts
 import { createClient } from "npm:@supabase/supabase-js@2.50.0";
+declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
+
 Deno.serve(photoSharingHandler({
   createClient,
+  waitUntil: task => EdgeRuntime.waitUntil(task),
   url: Deno.env.get("SUPABASE_URL"),
   serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
     Object.values(JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"))[0],

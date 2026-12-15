@@ -1,6 +1,6 @@
 # Languages
 
-There are three different language choices.
+Choose where to work based on whose language or wording you want to change.
 
 | I want to… | Where to go |
 |---|---|
@@ -9,15 +9,17 @@ There are three different language choices.
 | Enable and order languages or choose defaults | Settings → Language → Languages |
 | Edit shared interface wording | Settings → Language → Translations |
 
-Open the **Settings → Interface** pencil to change your personal administrator language under **Appearance**. Save applies the choice to your account so it loads on other devices. Event wording is managed separately under **Translations**.
+Under **Settings → Interface → Appearance**, select your language and choose **Save**. This preference follows your account across devices. To change the text invited guests read, open the **Languages** globe.
 
 ## Event content
 
-The Languages globe groups text into Welcome Message, Venues, Sessions, Food and Guests. Food includes item names/Guest notes, categories and shared types. Choose the record you need; all enabled languages are shown together.
+In the top bar, press **Tab** from **Home** to reach the **Languages** globe, then press **Enter**. You can also click the globe. The tabs are **Welcome Message**, **Venues**, **Sessions**, **Guests** and **Food**.
+
+With a tab focused, press **Left** or **Right** to switch sections. Focus stays on the selected tab. **Home** returns to Welcome Message and **End** goes to Food. Press **Tab** to continue into the controls for that section.
 
 Venues, Sessions, Food items, Categories and Units appear as expandable record cards, with their pencils consistently in the top-right of each card. Open a card to read its translations; use its pencil to edit all enabled languages. Save/Cancel are below the fields. Saving one record retains drafts still open in other records. Search/tab changes ask before discarding unsaved translations. Failed saves retain input for retry.
 
-![The Welcome Message editor with English, Faroese and German fields](images/ipad-languages.png)
+![Keyboard focus on Welcome Message above the English, Faroese and German translations and the edit pencil](images/ipad-languages.png)
 
 The magnifying glass at the top-right opens search across record names, source text and saved translations. Close search with × or Escape. Food keeps its category filter. On wider screens language columns sit side by side; on phones they stack.
 
@@ -63,8 +65,8 @@ Settings → Language → Translations lets you choose a language, browse catego
 
 CSV export downloads version 2 shared wording for the selected language (`rsvp-locales-v2-<language>.csv`). Each row identifies its format and exact catalog version. Import requires a complete export from the current catalog; older formats or a different catalog are rejected. Export a fresh file after a catalog update. This is not a backup of your guests or the complete event. Ask the installation owner to import reviewed wording.
 
-[All user guides](README.md)
-
 ## Time display
 
-Under **Settings → Interface**, open the Interface pencil and choose **Date and time**. Save the date and clock formats you previewed in the sample. **System default** uses the device’s clock convention. An explicit 12-hour or 24-hour choice also applies to the time fields in editors. Sessions use their venue timezones.
+Under **Settings → Interface**, choose **Date and time**. Preview the date and clock formats, then choose **Save**. **System default** uses the device’s clock convention. An explicit 12-hour or 24-hour choice also applies to the time fields in editors. Sessions use their venue time zones.
+
+[All user guides](README.md)

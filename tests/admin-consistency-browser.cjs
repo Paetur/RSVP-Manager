@@ -314,7 +314,19 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await page.waitForFunction(()=>document.querySelector('.other-category').dataset.otherCategory==='empty');
  assert.equal(await page.locator('.other-category').first().getAttribute('data-other-category'),'empty');
  assert.equal(await newItem.locator('input').first().inputValue(),'Bring tablecloths','reordering retains item draft');
- await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Other category controls fit mobile');await page.setViewportSize({width:1024,height:900});
+ for (const width of [320, 390]) {
+   await page.setViewportSize({ width, height: 844 });
+   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'Other category controls fit mobile');
+   const title = await category.locator('.other-category-title').boundingBox();
+   const actions = await category.locator('.other-category-actions').boundingBox();
+   assert.ok(actions.y >= title.y + title.height, 'Category actions have their own row');
+   const buttons = await category.locator('.other-category-actions button').all();
+   for (const button of [...buttons, task.locator('.other-line-summary > button')]) {
+     const box = await button.boundingBox();
+     assert.ok(box.width >= 44 && box.height >= 44 && box.x + box.width <= width, 'Other controls fit at touch size');
+   }
+ }
+ await page.setViewportSize({width:1024,height:900});
  if(preview&&type.name()==='webkit')await page.locator('[data-panel="other"]').screenshot({path:preview+'/other-category-controls.png'});
  await newItem.getByRole('button',{name:'Save',exact:true}).click();await newItem.locator('form').waitFor({state:'hidden'});
  await empty.locator(':scope > summary').getByRole('button',{name:'Edit category',exact:true}).click();await empty.locator('.other-category-name-form').getByRole('button',{name:'Delete category',exact:true}).click();await page.locator('.inline-confirmation').getByRole('button',{name:'Delete category',exact:true}).click();await empty.waitFor({state:'detached'});

@@ -9,6 +9,7 @@
     grouped: "rsvp_invites_grouped",
     showText: "rsvp_invites_show_text",
     invitesProfiles: "rsvp_invites_profiles",
+    photoProfiles: "rsvp_photo_profiles",
     shownFields: "rsvp_invites_shown_fields",
     twoRowColumns: "rsvp_invites_two_row_columns",
     narrowRows: "rsvp_invites_narrow_rows",
@@ -44,6 +45,23 @@
     ["tablet", "Tablet screen (512–1023 px)", 1, "narrowRows"],
     ["desktop", "Desktop screen (1024 px and wider)", 2, "wideRows"],
   ];
+  const photoColumns = Object.freeze([
+    ["thumb", "Thumb"],
+    ["household", "Household"],
+    ["guest", "Guest"],
+    ["dateTaken", "Date taken"],
+    ["resolution", "Resolution"],
+    ["size", "Size"],
+    ["storage", "Storage"],
+    ["status", "Status"],
+    ["action", "Action"],
+  ].map(column => Object.freeze(column)));
+  const photoColumnKeys = photoColumns.map(([key]) => key);
+  const defaultPhotoProfiles = {
+    phone: ["thumb", "household", "status", "action"],
+    tablet: ["thumb", "household", "guest", "dateTaken", "storage", "status", "action"],
+    desktop: photoColumnKeys,
+  };
   const shownFieldsWithoutRecipient = defaultInvitesShownFields.filter(key => key !== "recipient");
   const freshInvitesProfiles = {
     phone: { rows: 1, showActions: false },
@@ -90,21 +108,32 @@
     pickerPreviewId = 0,
     overviewCards = new Map(),
     draggedOverviewId = null,
-    inviteScreen = "phone";
+    inviteScreen = "phone",
+    photoScreen = "phone";
   const T = (...args) => window.RSVP_I18N.t(...args);
   const element = (id) => document.getElementById(id);
   const form = () => element("personalPreferencesForm");
   const invitesForm = () => element("invitesAppearanceForm");
+  const photoForm = () => element("photoAppearanceForm");
   const overviewForm = () => element("overviewAppearanceForm");
-  const preferenceForms = () => [form(), invitesForm(), overviewForm()].filter(Boolean);
+  const preferenceForms = () => [form(), invitesForm(), photoForm(), overviewForm()].filter(Boolean);
   const invitesKinds = ["grouped", "showText", "invitesProfiles"];
   const interfaceKinds = Object.keys(controlIds);
+  const photoKinds = ["photoProfiles"];
   const overviewKinds = ["overviewLayout"];
-  const kindsFor = node => node === overviewForm() ? overviewKinds : node === invitesForm() ? invitesKinds : interfaceKinds;
-  const formFor = kind => overviewKinds.includes(kind) ? overviewForm() : invitesKinds.includes(kind) ? invitesForm() : form();
+  const kindsFor = node => {
+    if (node === overviewForm()) return overviewKinds;
+    if (node === photoForm()) return photoKinds;
+    return node === invitesForm() ? invitesKinds : interfaceKinds;
+  };
+  const formFor = kind => {
+    if (overviewKinds.includes(kind)) return overviewForm();
+    if (photoKinds.includes(kind)) return photoForm();
+    return invitesKinds.includes(kind) ? invitesForm() : form();
+  };
   function valid(kind, value) {
     if (kind === "overviewLayout") return Array.isArray(value);
-    if (kind === "invitesProfiles") return value && typeof value === "object" && !Array.isArray(value);
+    if (kind === "invitesProfiles" || kind === "photoProfiles") return value && typeof value === "object" && !Array.isArray(value);
     if (kind === "shownFields") return Array.isArray(value) && new Set(value).size === value.length && value.every(key => inviteFieldKeys.has(key));
     if (kind === "twoRowColumns") return Array.isArray(value) && new Set(value).size === value.length && value.every(key => inviteColumnKeys.has(key));
     if (kind === "grouped") return typeof value === "boolean" || value === "service";
@@ -182,10 +211,18 @@
     return legacyGroups.size ? legacyOverviewGroups.flatMap(([tab]) =>
       order.filter(({ id }) => (legacyGroups.get(id) || legacyOverviewTabs.get(id)) === tab)) : order;
   }
+  function normalizePhotoProfiles(value) {
+    return Object.fromEntries(Object.entries(defaultPhotoProfiles).map(([screen, defaults]) => {
+      const saved = value?.[screen];
+      const columns = Array.isArray(saved) ? photoColumnKeys.filter(key => saved.includes(key)) : [];
+      return [screen, columns.length ? columns : defaults.slice()];
+    }));
+  }
   function copyValue(kind, value) {
     if (kind === "shownFields") return normalizeShownFields(value);
     if (kind === "overviewLayout") return normalizeOverviewLayout(value);
     if (kind === "invitesProfiles") return normalizeInvitesProfiles(value);
+    if (kind === "photoProfiles") return normalizePhotoProfiles(value);
     if (kind === "twoRowColumns") {
       const selected = new Set([...(valid(kind, value) ? value : defaultInvitesTwoRowColumns), ...invitesRequiredFields]);
       return invitesColumnGroups.filter(([key]) => selected.has(key)).map(([key]) => key);
@@ -198,7 +235,7 @@
   function sameValue(kind, a, b) {
     if (kind === "overviewLayout")
       return a.every(({ id, shown }, index) => id === b[index].id && shown === b[index].shown);
-    if (kind === "invitesProfiles") return JSON.stringify(a) === JSON.stringify(b);
+    if (kind === "invitesProfiles" || kind === "photoProfiles") return JSON.stringify(a) === JSON.stringify(b);
     return ["shownFields", "twoRowColumns"].includes(kind)
       ? a.length === b.length && a.every((value, index) => value === b[index])
       : a === b;
@@ -206,7 +243,7 @@
   function preferences(user) {
     const metadata = user?.user_metadata || {};
     const values = Object.fromEntries(
-      Object.keys(fields).filter(kind => kind !== "invitesProfiles").map((kind) => {
+      Object.keys(fields).filter(kind => !["invitesProfiles", "photoProfiles"].includes(kind)).map((kind) => {
         const value = metadata[fields[kind]];
         return [
           kind,
@@ -235,6 +272,7 @@
         .map(kind => [kind, values[kind]]),
     );
     values.invitesProfiles = normalizeInvitesProfiles(metadata[fields.invitesProfiles], legacy);
+    values.photoProfiles = normalizePhotoProfiles(metadata[fields.photoProfiles]);
     return values;
   }
   function copyInvitesAppearance(values) {
@@ -271,6 +309,7 @@
       "logout",
       "cancelPersonalPreferences",
       "cancelInvitesAppearance",
+      "cancelPhotoAppearance",
       "cancelOverviewAppearance",
     ]) {
       const node = element(id);
@@ -282,6 +321,10 @@
     if (invitesSave) invitesSave.disabled = busy || !account || !hasUnsaved(invitesKinds);
     if (resetInvites) resetInvites.disabled = busy || !invitesDefaults ||
       invitesKinds.every(kind => sameValue(kind, draft[kind], invitesDefaults[kind]));
+    const photoSave = element("savePhotoAppearance"), resetPhotos = element("resetPhotoAppearance");
+    if (photoSave) photoSave.disabled = busy || !account || !hasUnsaved(photoKinds);
+    if (resetPhotos) resetPhotos.disabled = busy || !account || !draft ||
+      sameValue("photoProfiles", draft.photoProfiles, defaultPhotoProfiles);
     const sample = element("interfaceSampleDate");
     if (sample) sample.disabled = busy || !account;
     const overviewSave = element("saveOverviewAppearance"), reset = element("resetOverviewAppearance");
@@ -294,11 +337,11 @@
     for (const grip of overviewForm()?.querySelectorAll("[data-overview-grip]") || [])
       grip.draggable = !busy && !!account;
     for (const button of form()?.querySelectorAll("[data-preference-choice]") || []) button.disabled = busy || !account;
-    for (const id of ["inviteGroupBy", "inviteRowsPreference", "inviteDefaultFields", "inviteExpandedPreferences"]) {
+    for (const id of ["inviteGroupBy", "inviteRowsPreference", "inviteDefaultFields", "inviteExpandedPreferences", "photoDefaultFields"]) {
       const fieldset = element(id);
       if (fieldset) fieldset.disabled = busy || !account;
     }
-    for (const tab of element("inviteScreenTabs")?.querySelectorAll("button") || []) tab.disabled = busy || !account;
+    for (const tab of document.querySelectorAll("#inviteScreenTabs button,#photoScreenTabs button")) tab.disabled = busy || !account;
   }
   function renderDraft() {
     syncDateTimeControls();
@@ -309,6 +352,7 @@
       }
     syncInviteGrouping();
     syncInviteScreen();
+    syncPhotoScreen();
     const showText = element("inviteShowText");
     if (showText) showText.checked = draft?.showText ?? true;
     renderOverviewLayout();
@@ -472,13 +516,13 @@
       input.checked = input.value === groupingMode(draft?.grouped);
     }
   }
-  function syncInviteCheckboxes(host, dataset, choices) {
+  function syncFieldCheckboxes(host, dataset, choices) {
     const R = window.RSVP;
     const signature = choices.map(([key]) => key).join(" ");
     if (host.dataset.fields !== signature) {
       host.replaceChildren(...choices.map(([key]) => {
         const label = R.dom("label", { class: "checkbox-label" });
-        const input = R.dom("input", { type: "checkbox" });
+        const input = R.dom("input", { type: "checkbox", value: key });
         input.dataset[dataset] = key;
         label.append(input, R.dom("span", { class: "invite-default-pair-label" }));
         return label;
@@ -555,19 +599,22 @@
     expandedContent.replaceChildren(expandedActions);
     if (expanded.childElementCount) expandedContent.append(expanded);
   }
+  function syncScreenTabs(tabs, key, screen, range) {
+    for (const tab of tabs.querySelectorAll("button")) {
+      const active = tab.dataset[key] === screen;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active) element(tab.getAttribute("aria-controls")).setAttribute("aria-labelledby", tab.id);
+    }
+    const [, widthLabel] = inviteScreens.find(([name]) => name === screen);
+    element(range).textContent = T(widthLabel);
+  }
   function syncInviteScreen() {
     const tabs = element("inviteScreenTabs");
     if (!tabs) return;
     const profile = draft?.invitesProfiles[inviteScreen] || normalizeInvitesProfiles()[inviteScreen];
-    for (const tab of tabs.querySelectorAll("button")) {
-      const active = tab.dataset.inviteScreen === inviteScreen;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-selected", String(active));
-      tab.tabIndex = active ? 0 : -1;
-      if (active) element("inviteScreenPreferences").setAttribute("aria-labelledby", tab.id);
-    }
-    const [, widthLabel] = inviteScreens.find(([screen]) => screen === inviteScreen);
-    element("inviteScreenRange").textContent = T(widthLabel);
+    syncScreenTabs(tabs, "inviteScreen", inviteScreen, "inviteScreenRange");
     for (const input of element("inviteRowsPreference").querySelectorAll("input")) {
       input.checked = Number(input.value) === profile.rows;
     }
@@ -577,11 +624,22 @@
       key, label, visible.includes(key), inviteFieldRequired(inviteScreen, key), columns && inviteSecondLines[key],
     ]);
     choices.unshift(["household", "Household", true, true, columns && inviteScreen !== "phone" && inviteSecondLines.household]);
-    syncInviteCheckboxes(element("inviteShownFieldChoices"), "inviteDefaultField", choices);
+    syncFieldCheckboxes(element("inviteShownFieldChoices"), "inviteDefaultField", choices);
     element("inviteExpandedPreferences").hidden = inviteScreen === "desktop";
     const expanded = inviteExpandedFields.map(([key, label]) => [key, label, profile.expandedFields.includes(key), false]);
-    syncInviteCheckboxes(element("inviteExpandedFieldChoices"), "inviteExpandedField", expanded);
+    syncFieldCheckboxes(element("inviteExpandedFieldChoices"), "inviteExpandedField", expanded);
     renderInviteAppearanceSample(profile, visible);
+  }
+  function syncPhotoScreen() {
+    const tabs = element("photoScreenTabs");
+    if (!tabs) return;
+    const visible = draft?.photoProfiles[photoScreen] ?? defaultPhotoProfiles[photoScreen];
+    syncScreenTabs(tabs, "photoScreen", photoScreen, "photoScreenRange");
+    const choices = photoColumns.map(([key, label]) => {
+      const checked = visible.includes(key);
+      return [key, label, checked, checked && visible.length === 1];
+    });
+    syncFieldCheckboxes(element("photoColumnChoices"), "photoColumn", choices);
   }
   function stageInviteScreen(patch) {
     const profiles = draft?.invitesProfiles;
@@ -876,6 +934,12 @@
       if (current.data?.user?.id !== id) throw new Error("Account changed");
       if (Object.hasOwn(patch, "invitesProfiles"))
         patch = { ...patch, invitesProfiles: mergeInvitesProfileChanges(current.data.user, patch.invitesProfiles) };
+      if (Object.hasOwn(patch, "photoProfiles")) {
+        const photoProfiles = normalizePhotoProfiles(current.data.user.user_metadata?.[fields.photoProfiles]);
+        for (const [screen, columns] of Object.entries(patch.photoProfiles))
+          if (JSON.stringify(columns) !== JSON.stringify(baseline.photoProfiles[screen])) photoProfiles[screen] = columns;
+        patch = { ...patch, photoProfiles };
+      }
       // Only changed preference fields are patched; unrelated metadata and
       // preferences changed on another device are not overwritten.
       const data = Object.fromEntries(Object.entries(patch).map(([kind, value]) => [fields[kind], copyValue(kind, value)]));
@@ -895,6 +959,7 @@
       if (Object.hasOwn(patch, "date") || Object.hasOwn(patch, "time"))
         document.dispatchEvent(new Event("rsvp:time-format"));
       if (savingInvites) document.dispatchEvent(new Event("rsvp:invites-appearance"));
+      if (Object.hasOwn(patch, "photoProfiles")) document.dispatchEvent(new Event("rsvp:photo-appearance"));
       if (overviewKinds.some(kind => Object.hasOwn(patch, kind))) document.dispatchEvent(new Event("rsvp:overview-appearance"));
       if (!hasUnsaved(kindsFor(target))) window.RSVP_I18N.markClean(target);
       status(T("Saved"), "saved", target);
@@ -963,6 +1028,11 @@
       const profile = baseline?.invitesProfiles[screen] || normalizeInvitesProfiles()[screen];
       return { ...profile, shownFields: [...profile.shownFields], twoRowColumns: [...profile.twoRowColumns], expandedFields: [...profile.expandedFields] };
     },
+    get photoColumns() { return photoColumns; },
+    getPhotoProfile(screen) {
+      const profile = Object.hasOwn(defaultPhotoProfiles, screen) ? screen : "phone";
+      return (baseline?.photoProfiles[profile] ?? defaultPhotoProfiles[profile]).slice();
+    },
     get overviewLayout() { return normalizeOverviewLayout(baseline?.overviewLayout); },
     setOverviewCards,
     hasUnsaved,
@@ -970,7 +1040,7 @@
     cancel: () => cancel(),
     async load(user) {
       const ticket = ++generation;
-      if (account?.id !== user?.id) inviteScreen = "phone";
+      if (account?.id !== user?.id) inviteScreen = photoScreen = "phone";
       account = user;
       baseline = preferences(user);
       draft = copyPreferences(baseline);
@@ -991,7 +1061,7 @@
       generation++;
       account = baseline = draft = null;
       invitesDefaults = null;
-      inviteScreen = "phone";
+      inviteScreen = photoScreen = "phone";
       overviewCards = new Map();
       draggedOverviewId = null;
       busy = false;
@@ -1074,6 +1144,23 @@
       const key = target.dataset.inviteExpandedField;
       if (key) stageInviteField(target, key, "expandedFields");
     });
+    photoForm()?.addEventListener("submit", event => { event.preventDefault(); submit(photoForm()); });
+    element("cancelPhotoAppearance")?.addEventListener("click", () => cancel(photoForm()));
+    element("resetPhotoAppearance")?.addEventListener("click", () => {
+      if (stage("photoProfiles", defaultPhotoProfiles))
+        (photoForm().querySelector("#savePhotoAppearance:enabled") || element("cancelPhotoAppearance"))?.focus();
+    });
+    for (const tab of element("photoScreenTabs")?.querySelectorAll("button") || []) {
+      tab.addEventListener("click", () => {
+        photoScreen = tab.dataset.photoScreen;
+        syncPhotoScreen();
+      });
+    }
+    element("photoColumnChoices")?.addEventListener("change", ({ currentTarget }) => {
+      const columns = [...currentTarget.querySelectorAll("input:checked")].map(input => input.value);
+      if (!columns.length || !draft || !stage("photoProfiles", { ...draft.photoProfiles, [photoScreen]: columns }))
+        syncPhotoScreen();
+    });
     overviewForm()?.addEventListener("submit", event => { event.preventDefault(); submit(overviewForm()); });
     element("cancelOverviewAppearance")?.addEventListener("click", () => cancel(overviewForm()));
     element("resetOverviewAppearance")?.addEventListener("click", () => {
@@ -1082,6 +1169,7 @@
     });
     syncInviteGrouping();
     syncInviteScreen();
+    syncPhotoScreen();
     updateControls();
     refreshDatePickers();
     for (const name of ["input", "change"]) document.addEventListener(name, event => refreshDatePicker(event.target));

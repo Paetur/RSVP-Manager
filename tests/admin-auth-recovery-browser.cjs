@@ -1,6 +1,7 @@
 // Real sign-in/recovery controls with synthetic Auth; no live accounts or emails.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const releaseVersion = fs.readFileSync(require.resolve("../VERSION"), "utf8").trim();
 const { chromium } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("admin-auth-recovery");
@@ -54,7 +55,7 @@ function recoveryToken(user = sdkUser) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch();
   try {
-    async function device(mode = "none", width = 390, query = "", options = {}) {
+    async function device(mode = "none", width = 390, query = "", options = {}, deployment = {}) {
       const context = await browser.newContext({ viewport: { width, height: 1000 }, hasTouch: width === 390 });
       const page = await context.newPage(), errors = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -64,25 +65,41 @@ function recoveryToken(user = sdkUser) {
         window.__authMode = mode;
         Object.assign(window, options);
       }, { mode, options });
-      await routeSyntheticSdk(page, mock + "\n" + extra + "\n" + auth);
-      await page.route("**/version.json", route => route.fulfill({ json: { version: "0.9.0-alpha.8" } }));
+      await routeSyntheticSdk(page, mock + "\n" + extra + "\n" + auth + `
+const fixtureFetch = window.fetch.bind(window);
+window.fetch = (url, options) => {
+  const target = new URL(url, location.href);
+  if (options?.method === 'HEAD' && target.origin === location.origin && target.pathname === '/rsvp-overview/')
+    return localeFetch(url, options);
+  return fixtureFetch(url, options);
+};
+`);
+      await page.route("**/version.json", route => route.fulfill({ json: deployment.metadata || { version: releaseVersion } }));
+      let historyResponse;
+      if (deployment.historyStatus) {
+        await page.route("**/rsvp-overview/", route => route.fulfill({ status: deployment.historyStatus }));
+        historyResponse = page.waitForResponse(response => response.request().method() === "HEAD" &&
+          new URL(response.url()).pathname === "/rsvp-overview/");
+      }
       await page.goto("http://127.0.0.1:" + server.address().port + "/admin/" + query);
       await page.waitForFunction(() => window.__setupChecks > 0);
-      return { page, context, errors };
+      return { page, context, errors, historyResponse };
     }
     const desktop = await device("none", 1160);
     const version = desktop.page.locator("#adminVersion");
     const identity = desktop.page.locator("#loggedInAs");
-    await version.filter({ hasText: "v0.9.0-alpha.8" }).waitFor({ state: "attached" });
+    await version.filter({ hasText: "v" + releaseVersion }).waitFor({ state: "attached" });
     assert.equal(await version.isVisible(), false, "release metadata alone does not show the version");
-    async function signIn(email) {
-      await desktop.page.locator("#loginEmail").fill(email);
-      await desktop.page.locator("#loginPassword").fill("Synthetic admin password!");
-      await desktop.page.locator("#loginForm button[type=submit]").click();
-      await version.waitFor({ state: "visible" });
-      assert.equal(await identity.textContent(), email);
+    async function signIn(page, email) {
+      await page.locator("#loginEmail").fill(email);
+      await page.locator("#loginPassword").fill("Synthetic admin password!");
+      await page.locator("#loginForm button[type=submit]").click();
+      await page.locator("#adminVersion").waitFor({ state: "visible" });
+      assert.equal(await page.locator("#loggedInAs").textContent(), email);
     }
-    await signIn("organizer@example.invalid");
+    await signIn(desktop.page, "organizer@example.invalid");
+    assert.equal(await version.getAttribute("href"), "https://github.com/Paetur/RSVP-Manager",
+      "public release retains its GitHub link");
     const nameBox = await identity.boundingBox(), versionBox = await version.boundingBox();
     assert.ok(versionBox.y >= nameBox.y + nameBox.height, "version sits directly below the login name");
     assert.ok(Math.abs(versionBox.x + versionBox.width - nameBox.x - nameBox.width) < 1, "version aligns with the login name");
@@ -94,12 +111,68 @@ function recoveryToken(user = sdkUser) {
     await desktop.page.evaluate(() => {
       window.__nextHeaderUser = { id: "22222222-2222-4222-8222-222222222222", email: "other@example.invalid" };
     });
-    await signIn("other@example.invalid");
+    await signIn(desktop.page, "other@example.invalid");
     await desktop.page.locator("#logout").click();
     await desktop.page.locator("#loginPanel").waitFor({ state: "visible" });
     assert.equal(await version.isVisible(), false, "signing out hides the version");
     assert.deepEqual(desktop.errors, []);
     await desktop.context.close();
+
+    const devHash = "4d31a7b9" + "0".repeat(56);
+    const build = `test-${releaseVersion}-photo-activity`;
+    const metadata = {
+      version: releaseVersion, build, devHash, sourceCommit: "2fd1e9d" + "0".repeat(33), buildHistoryURL: "/rsvp-overview/",
+    };
+    for (const historyStatus of [200, 404]) {
+      const { page, context, errors, historyResponse } = await device("none", 1160, "", {}, {
+        metadata, historyStatus,
+      });
+      const badge = page.locator("#adminVersion").filter({ hasText: "Dev · 4d31a7b9" });
+      await signIn(page, "organizer@example.invalid");
+      await badge.waitFor({ state: "visible" });
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true, value: { writeText: async value => { window.__copiedDeployment = value; } },
+        });
+      });
+      await badge.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Development build", exact: true });
+      await dialog.waitFor({ state: "visible" });
+      const deploymentId = dialog.getByRole("textbox", { name: "Deployment ID", exact: true });
+      assert.equal(await deploymentId.inputValue(), build, "details show the full deployment ID");
+      assert.equal(await dialog.getByText(devHash, { exact: true }).isVisible(), true, "details show the full fingerprint");
+      await dialog.getByRole("button", { name: "Copy deployment ID", exact: true }).click();
+      await page.waitForFunction(deployment => window.__copiedDeployment === deployment, build);
+      assert.equal((await historyResponse).status(), historyStatus);
+      const historyLink = dialog.getByRole("link", { name: "Build history", exact: true });
+      if (historyStatus === 200) {
+        await historyLink.waitFor({ state: "visible" });
+        const href = await historyLink.getAttribute("href");
+        assert.equal(new URL(href, page.url()).href, new URL(`/rsvp-overview/#build-${devHash}`, page.url()).href,
+          "the LAN history link targets the running build's entry");
+      } else {
+        assert.equal(await historyLink.count(), 0, "the Funnel details work without the LAN history link");
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await badge.evaluate(element => document.activeElement === element), true, "closing returns focus to the badge");
+
+      await page.setViewportSize({ width: 390, height: 1000 });
+      const mobileBadge = page.locator("#adminDevVersionMobile").filter({ hasText: "Dev · 4d31a7b9" });
+      await mobileBadge.waitFor({ state: "visible" });
+      await mobileBadge.click();
+      await deploymentId.waitFor({ state: "visible" });
+      assert.equal(await deploymentId.inputValue(), build);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true,
+        "the compact development header fits the phone viewport");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await page.locator("#logout").click();
+      await page.locator("#loginPanel").waitFor({ state: "visible" });
+      await mobileBadge.waitFor({ state: "hidden", timeout: 5_000 });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
 
     const examplePassword = "Synthetic new passphrase!";
     for (const width of [390, 1160]) {
@@ -372,6 +445,7 @@ function recoveryToken(user = sdkUser) {
     assert.equal(await racing.page.evaluate(() => JSON.stringify(localStorage).includes("synthetic-recovery-refresh")), false, "recovery refresh credentials remain memory-only");
     assert.deepEqual(racing.errors, []);
     await racing.context.close();
+    console.log("PASS administrator build badge: public version link, clickable dev details, copy deployment ID, exact LAN history link and Funnel fallback.");
     console.log("PASS administrator password recovery: native AutoFill fields, neutral email requests/retry, fixed same-site redirect, recovery-only gate, mismatch/failure/retry, account isolation, session cleanup, expired/used links and guarded setup link at phone/wide widths.");
     console.log("PASS pinned Supabase SDK 2.50.0: actual recovery URL parsing/PASSWORD_RECOVERY timing, verified account, password update/logout, expired callback and exact approved reset redirect with synthetic HTTP endpoints.");
     console.log("PASS real-SDK account-switch race: recovery A's queued password update/logout remain token-bound to A while shared account B signs in; B session persists and recovery credentials never enter shared storage.");
