@@ -1,0 +1,100 @@
+.photo-guest-access-form .photo-storage-choice-copy { min-width: 0; overflow-wrap: anywhere; }
+.photo-guest-access-form .photo-storage-choice-copy > small { font-weight: 400; }
+.photo-guest-access-form > .photo-storage-fieldset:last-of-type {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+#photoReviewHost .photo-review-notice:empty,
+.photo-collection-count:empty { display: none; }
+#photoReviewHost .section-workspace > .photo-review-notice { margin: 0 0 10px; }
+.photo-collection-count {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  font-size: .85em;
+  font-variant-numeric: tabular-nums;
+  color: var(--action-text);
+  background: color-mix(in srgb, var(--teal) 15%, var(--white));
+  border-radius: 6px;
+}
+#photoReviewHost .photo-storage-bar-menus { flex-wrap: wrap; justify-content: flex-end; }
+.photo-review-metadata-fields input[type="checkbox"] { width: auto; }
+.photo-viewer-comment > small { display: block; }
+.photo-viewer-comment, .photo-collection-panel, .photo-collection-dialog { overflow-wrap: anywhere; }
+.photo-card-caption {
+  display: grid;
+  gap: 3px;
+  padding: 0 10px 10px;
+  overflow-wrap: anywhere;
+  font-size: .84rem;
+}
+.photo-card-caption > * {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.photo-card-caption strong { font-weight: 650; }
+.photo-collection-panel > :is(.photo-collection-toolbar, p) { margin: 0 0 12px; }
+.photo-collection-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.photo-collection-toolbar p { margin: 0; flex: 1 1 18rem; }
+.photo-collection-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(140px, auto);
+  gap: 10px 16px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.photo-collection-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--light);
+  border-radius: 7px;
+}
+.photo-collection-info { display: grid; gap: 4px; min-width: 0; }
+.photo-collection-info :is(h3, p) { margin: 0; }
+.photo-collection-info p { white-space: pre-wrap; }
+.photo-collection-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+#adminApp .photo-collection-actions .btn { min-height: 38px; padding: 6px 10px; font-size: .85rem; }
+.photo-collection-dialog.record-popup { width: min(660px, calc(100vw - 24px)); }
+.photo-collection-dialog :is(h2, h3, p) { margin: 0; }
+.photo-collection-dialog .stacked-form { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.photo-collection-dialog .form-feedback:empty { display: none; }
+.photo-collection-dialog .form-actions { margin: 0; justify-content: flex-end; }
+.photo-collection-dialog .stacked-form > label:not(.checkbox-label) { display: grid; gap: 4px; margin: 0; }
+.photo-collection-dialog :is(input[type="text"], textarea, select) { width: 100%; margin: 0; }
+.photo-collection-dialog .checkbox-label { display: flex; align-items: center; gap: 6px; min-height: 34px; margin: 0; }
+.photo-collection-dialog input:is([type="radio"], [type="checkbox"]) { margin: 0; flex: none; }
+.photo-collection-choices { display: grid; gap: 8px; }
+.photo-collection-choices label { min-height: 44px; align-items: center; margin: 0; }
+.photo-collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 122px), 1fr));
+  align-content: start;
+  max-height: 40dvh;
+  overflow-y: auto;
+  gap: 8px;
+}
+.photo-collection-choice {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 6px;
+  font-size: .85rem;
+}
+.photo-collection-choice:has(:checked) { background: var(--light); border-color: var(--teal); }
+.photo-collection-choice .checkbox-label:first-child { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.photo-collection-choice .photo-collection-thumb { grid-column: 1 / -1; }
+.photo-collection-choice > .micro { margin-top: 6px; }
+@media (max-width: 780px) {
+  .photo-collection-row { grid-template-columns: 68px minmax(0, 1fr); gap: 10px; }
+  .photo-collection-actions { grid-column: 1 / -1; }
+  #adminApp .photo-collection-actions :is(.btn, .admin-row-icon),
+  .photo-collection-dialog .checkbox-label { min-height: 44px; }
+  #adminApp .photo-collection-actions .admin-row-icon { min-width: 44px; }
+  .photo-collection-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 106px), 1fr)); }
+}

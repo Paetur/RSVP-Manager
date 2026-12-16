@@ -70,33 +70,62 @@ Use `Dear {contact_salutation},` in Subject, Message or Short Message to address
 
 ## Invites overview
 
-**Home → Main** opens the Overview and Invites list. Cards are up to 260 CSS pixels wide. Consecutive cards stack in the same column if they fit within the height of the tallest card. The default order is Households and Guests, Invites, New RSVP submissions, Food items, Services and Language. Swipe or scroll horizontally to see more columns, or use the arrow buttons to move one column at a time.
+Open **Home → Main** and expand **Overview** above Invites. Swipe or scroll across the cards, or use the arrow buttons to move one column at a time. Choose a count to filter the household list. You can collapse Overview and keep the filters.
 
-![Main Overview with consecutive cards stacked in horizontally scrollable columns](images/ipad-overview.png)
-
-The Invites toolbar sits above the household list with **Group by**, **View**, **Select** and **Search**. Choose **Select** and check households to see **Make draft(s)**, **Make invitation(s)** and **Mark sent**.
+![Expanded Overview with household and guest totals and arrows to scroll through the cards](images/ipad-overview.png)
 
 Keep **Main** open to see qualifying invitation visits, RSVP responses, and food changes update the Overview totals. You can still click any count that filters Invites. Live updates keep the current filters, selection, and open edits in place.
 
-Active filters appear at the bottom left of Overview and continue to apply as you scroll through the cards. If all Overview cards are hidden, active searches appear above the Invites list. Use **Clear filters** to reset the filters and clear any search. Your grouping, row layout and shown fields stay as selected.
+In the **Invites** card, click **No drafts**, **Review**, **Ready**, **Sent**, **Not seen**, **Seen**, **Waiting Reply** or **Replied** to filter the list. Click the active filter again to clear it. **No drafts** shows households without a current delivery. **Review** shows drafts. A household can have a sent invitation and a new reminder draft. In **New RSVP submissions**, expand **Sessions** and select a session to scope attendance counts and the matching households. Select it again to return to all sessions. Click **Attending**, **Not attending** or **Unanswered** to filter by those responses. A household with mixed answers can match more than one attendance filter.
+
+Use the clickable **Top-level groups** and **Relational groups** in the Households card to narrow the list. **Top-level groups** starts expanded. **Relational groups** starts expanded when there are four groups or fewer. A relational parent includes its descendants. Multiple choices within a tree are combined, and the two trees can be used together. Click an active choice again to clear it. Select one or more rows in **Language** or **Services** to narrow the list. Deselect the last choice to show all households that match the other filters.
 
 Open **Settings → Interface → Overview appearance** to select which cards appear and set their left-to-right order. Drag a card’s grip to reorder it, tap the grip for move actions, or focus it and press Up or Down. Select **Save** to apply the layout to your account on every screen size. **Reset to defaults** restores the starting order and visibility after saving. Hiding a card in Settings clears its filters.
 
-In the **Invites** card, click **No drafts**, **Review**, **Ready**, **Sent**, **Not seen**, **Seen**, **Waiting Reply** or **Replied** to filter the list. Click the active filter again to clear it. **No drafts** shows households without a current delivery. **Review** shows drafts. A household can have a sent invitation and a new reminder draft. In **New RSVP submissions**, expand **Sessions** and select a session to scope attendance counts and the matching households. Select it again to return to all sessions. Click **Attending**, **Not attending** or **Unanswered** to filter by those responses. A household with mixed answers can match more than one attendance filter.
+### Choose an Invites view
 
-![The Invites toolbar above the household list](images/ipad-invites.png)
+| View | What to check |
+|---|---|
+| **Combined** | Start here for invitation and RSVP status side by side. |
+| **Delivery** | Check recipients, services, drafts, sends, visits and last activity. |
+| **Responses** | Review attendance, outstanding answers and Food. Open **Comment** under **Notes** to read a household’s message. |
 
-Use the clickable **Top-level groups** and **Relational groups** in the Households card to narrow the list. **Top-level groups** starts expanded. **Relational groups** starts expanded when there are four groups or fewer. A relational parent includes its descendants. Multiple choices within a tree are combined, and the two trees can be used together. Click an active choice again to clear it. Select one or more rows in **Language** or **Services** to narrow the list. Deselect the last choice to show all households that match the other filters. Click the **Search** icon beside **Select** to search household and recipient details. Click the icon again, choose **×**, or press **Escape** to close the field and clear the search.
+The toolbar shows the current **Group by** and **Sort by** choices. Open **View** to show or hide fields for the current view. A checkmark means that field is visible. Each change takes effect immediately, and the menu stays open for more choices. Click outside or press **Escape** to close it.
 
-Invites lists active households containing guests. Open **Group by** beside **View** to choose **Aa-Zz**, **Relational** or **Service** for the current view. Set your saved default under **Settings → Interface → Invites appearance**. **Aa-Zz** sorts households by name in a single list. Relational follows the group order in Households. Service grouping uses Messages, Email, WhatsApp, SMS and None. Messages is the default mobile route when no service was chosen. SMS retains an explicit SMS choice, and None uses templates tagged Manual.
+![Invites sorted in descending order with grouping off and Notes unchecked in the Responses View menu](images/ipad-invites.png)
 
-Open **Invites appearance** and choose **Phone** below 512 CSS pixels, **Tablet** from 512 to 1023 CSS pixels, or **Desktop** at 1024 CSS pixels and wider. Choose **Rows** and **Shown fields** for that screen. The **Preview** starts open and updates as you make changes. Choose **Save** to apply the settings or **Cancel** to discard the draft. Use **1 Row** or **2 Row** in **View** to switch the current list layout.
+### Find households to follow up with
+
+In **Combined**, choose **Seen** and then **Waiting** to find households with a recorded send and a visit but no RSVP answers. Open **Filters** (**More** on a phone) to combine invitation, visit, RSVP, Food, service and language filters. Choose **Incomplete** under **RSVP** to find households with some answers and no submitted RSVP. The quick counts update as you narrow the list.
+
+![Waiting filter in Combined view on a phone with Select active](images/phone-invites-layout.png)
+
+Choose **Search** beside **Select** to find a household or recipient. Close the field with **×** or **Escape** to clear the search. Switching views keeps your search, filters and selected households. Choose an active filter above the list to remove just that filter. **All** clears the filters and keeps your search. **Clear filters** clears both. Filtering a household out of the list removes it from the selection.
+
+In **Responses**, choose the checked square (**Select**) beside **Search** and check the households you want to work with. Available actions depend on your access and the selection.
+
+- **Prepare reminder** opens a separate draft for a household whose latest invitation is Sent and whose RSVP is still open. The event must be published. Review the wording and save the draft before [preparing it for delivery](#make-and-send-bulk-invites).
+- **Allow a late response** opens the household’s RSVP editor. Enter a new cutoff, review and confirm. For either action, choose one household at a time when several qualify.
+- **Food access** opens the [access list](FoodAndRecipes.md#check-which-households-have-food-access) for the selected households only.
+- **Export CSV** downloads `rsvp-responses.csv` for the selected visible households. It includes household names, RSVP status, attendance counts and Food status when available. Comments and contact details stay out of the file. Keep it private.
+
+### Customize the list
+
+Invites lists active households containing guests. Choose **Group by → None** for a single list, **Relational** to follow the group order in Households, or **Service** to group by delivery method. Service grouping uses Messages, Email, WhatsApp, SMS and None. Messages is the default mobile route when no service was chosen. SMS retains an explicit SMS choice, and the None service uses templates tagged Manual.
+
+Under **Sort by**, choose **Ascending** for household names from A to Z, **Descending** for Z to A, or **Last activity** for the most recent activity first. Sorting applies within each group or to the whole list when grouping is off. **Default** restores the usual order for the grouping. Neither menu changes your saved preferences. Set your default grouping under **Settings → Interface → Invites appearance**.
+
+Open **Settings → Interface → Invites appearance** and choose **Phone** below 512 CSS pixels, **Tablet** from 512 to 1023 CSS pixels, or **Desktop** at 1024 CSS pixels and wider. Choose **Rows** and **Shown fields** for that screen. The **Preview** starts open and updates as you make changes. Choose **Save** to apply the settings or **Cancel** to discard the draft. The **Combined** view uses the saved row layout for the current screen.
+
+![Tablet Invites appearance with two rows, relational grouping and a preview](images/ipad-invites-appearance.png)
 
 A new account starts with **Relational** grouping and **Show Text button** on. **Phone** starts in **1 Row** with Household, Invitation and RSVP shown. **Tablet** and **Desktop** start in **2 Row**. The **Recipient** field starts off in the alternate Tablet and Desktop **1 Row** layouts.
 
 **Reset to defaults** restores the Invites appearance saved before your first change with this feature. It restores all three screen profiles, **Group by** and **Show Text button** in the draft. Choose **Save** to apply the reset or **Cancel** to keep the current settings.
 
-Phone defaults to Household, Invitation and RSVP and offers additional fields in **Shown fields**. Tablet and Desktop include Service by default. In **2 Row**, Invitation shows the date and time of the latest qualifying visit, or the last sent time if no visit is recorded. Food appears beneath RSVP when available. In both layouts, expanding a household shows **Household**, **Invitation**, **RSVP** and **Preview** on the left, according to your access and the event’s publication status. Saved choices follow the administrator account. A failed save keeps the edit for retry.
+Tablet and Desktop include Service by default. In **2 Row**, Invitation shows the date and time of the latest qualifying visit, or the last sent time if no visit is recorded. Food appears beneath RSVP when available. In both layouts, expanding a household shows **Household**, **Invitation**, **RSVP** and **Preview** on the left, according to your access and the event’s publication status. Saved choices follow the administrator account. A failed save keeps the edit for retry.
+
+### Check delivery and replies
 
 Click the **Service** chip to copy the current recipient number or email. Click the draft’s main chip to open the household’s **Invitation → Drafts**. Check the details and use **Edit delivery** if needed. **Make invitation(s)** resolves the current RSVP link and moves an eligible draft to Ready on a published event. Click the Ready invitation’s main chip to copy it. For invitations with a picture, the chip tries to copy the picture and text together and falls back to text if necessary. Before the first qualifying visit, the **Text** button beside **Invitation** copies just the message and RSVP link. To hide it, turn off **Show Text button** under **Settings → Interface → Invites appearance** and save. Check the caption and RSVP link in the receiving app.
 
@@ -108,11 +137,11 @@ The RSVP column shows **Replied (0/4)** for a submitted household with zero atte
 
 Expand a household to see **Last sent**, its first and most recent invitation visits, and its qualifying visit count. Opening the household or returning to Main refreshes these figures and the row’s visit label. **Invitation opened** in Logs records link loads, grouped within 15 minutes. RSVP and Sent status are managed separately.
 
-Drafts can be prepared while unpublished. They use `{invitation_link}` until a link can be resolved. Preparing a Ready invitation, opening a messaging app from a delivery record and recording sending require a published event. Use Delete in an eligible saved draft’s footer or editor to retire it from the active list while keeping its audit history. A reminder is a separate draft.
+Drafts can be prepared while unpublished. They use `{invitation_link}` until a link can be resolved. Preparing a Ready invitation, opening a messaging app from a delivery record and recording sending require a published event. **Delete** removes an eligible draft’s message and recipient details while retaining its status history. See [Privacy cleanup](Backups.md#privacy-cleanup) for content left by older deletions.
 
 ## Make and send bulk invites
 
-Choose **Select** to reveal the row checkboxes along the right edge, the header checkbox and the counter. The counter shows selected households over visible eligible households. The header checkbox selects or clears the visible selection. Use **Clear** beside the batch buttons to clear the selection, or choose **Done** to exit selection mode. Hiding a row clears its selection.
+In **Combined** or **Delivery**, choose **Select** to reveal the row checkboxes, the header checkbox and the counter. The counter shows selected households over visible eligible households. The header checkbox selects or clears the visible selection. Use **Clear** beside the batch buttons to clear the selection, or choose **Done** to exit selection mode. Hiding a row clears its selection.
 
 1. Choose **Make draft(s)**. Each selected household with no current delivery and exactly one matching service and language template gets a draft. A selected Ready invitation returns to Draft with its saved details. New and returned drafts are available under **Review**. The result reports missing or ambiguous template matches.
 2. Choose **Review**, check the drafts you want to prepare and use **Make invitation(s)**. You can also open a draft and do this individually. Resolve any missing recipient, template or RSVP link details before continuing.

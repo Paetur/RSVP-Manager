@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   beginDriveDevice, pollDriveDevice, refreshDriveAccess, createPhotoDrive, maxDrivePhotoBytes,
-} from "../supabase/functions/_shared/photo-drive.mjs";
+} from "../supabase/functions/_shared/photo-drive.ts";
 
 const client = {
   clientId: "synthetic.apps.googleusercontent.com",

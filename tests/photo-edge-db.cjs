@@ -41,20 +41,28 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
       await assert.rejects(call("edit_metadata", { id: randomUUID(), expectedRevision: 0, metadata: { comment: "Test" } }),
         /permission denied/);
       await assert.rejects(call("move_photo", { id: randomUUID(), targetId: randomUUID(), after: false }), /permission denied/);
+      for (const action of ["save_album", "move_album", "delete_album", "assign_albums", "guest_edit_details", "add_comment", "moderate_comment"])
+        await assert.rejects(call(action), /permission denied/);
       await assert.rejects(call("list", { includeDeleting: true }), /permission denied/);
       for (const action of ["delete_mark", "delete_drive_done", "delete_finalize"])
         await assert.rejects(call(action, { id: randomUUID(), token: randomUUID() }), /permission denied/);
       await assert.rejects(db.query("SELECT drive_credential FROM app_private.rsvp_photo_settings"), /permission denied/);
     }
     await db.exec("SET ROLE service_role");
+    for (const table of ["rsvp_photo_albums", "rsvp_photo_album_members", "rsvp_photo_comments"])
+      await assert.rejects(db.query("SELECT * FROM app_private." + table), /permission denied/);
+    await assert.rejects(db.query("SELECT app_private.rsvp_manage_photo_albums('delete_album','{}')"), /permission denied/);
     assert.deepEqual((await db.query("SELECT public.rsvp_photo_bucket_usage() AS usage")).rows,
       [{usage:{bytes:135,objects:3}}]);
     await assert.rejects(db.query("SELECT drive_credential FROM app_private.rsvp_photo_settings"), /permission denied/);
     const defaultUploadPreferences = { guestConcurrency: 2, maxBytes: 8388608, convertHeic: true, resizeOversized: true };
+    const albumDefaults = { albumsEnabled: true, allowSuggestions: true, allowCaptions: true, allowComments: false,
+      requireCommentApproval: true, showPhotographer: false, allowDownloads: false, highlightNew: true };
     assert.deepEqual(await call("settings"), {
       mode:"supabase",uploadsOpen:false,guestAlbumVisible:false,maxPerHousehold:20,driveFolder:null,manualOrder:[],
       guestAlbumBeforeRsvp: false, guestAlbumAfterRsvp: false,
       uploadsBeforeRsvp: false, uploadsAfterRsvp: false, uploadPreferences: defaultUploadPreferences,
+      albumPreferences: albumDefaults, albums: [],
     });
     const household = randomUUID(), secondHousehold = randomUUID();
     await db.exec("RESET ROLE");
@@ -385,12 +393,12 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     await call("lock", guestOperation);
     await assert.rejects(call("guest_edit_photographer", changePhotographer), { code: "PT403" });
     await call("finish", { id: attributed.id, guest: true });
-    await call("edit_metadata", { id: attributed.id, expectedRevision: 0, metadata: { comment: "Organizer note" } });
+    await call("edit_metadata", { id: attributed.id, expectedRevision: 0, metadata: { comment: "Organizer caption" } });
     await assert.rejects(call("guest_edit_photographer", { ...changePhotographer, token: randomUUID() }), { code: "PT409" });
     await assert.rejects(call("guest_edit_photographer", { ...changePhotographer, photographerId: oakGuest }), { code: "PT400" });
     await assert.rejects(call("delete_mark", { ...guestOperation, householdId: oak }), { code: "PT403" });
     const reassigned = await call("guest_edit_photographer", changePhotographer);
-    assert.deepEqual(reassigned.displayMetadata, { comment: "Organizer note", guestName: "Alex Example" });
+    assert.deepEqual(reassigned.displayMetadata, { comment: "Organizer caption", guestName: "Alex Example" });
     assert.equal(reassigned.metadataRevision, 2);
     assert.equal(reassigned.path, attributed.path);
     assert.equal((await call("guest_edit_photographer", changePhotographer)).metadataRevision, 2);
@@ -477,6 +485,7 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     await assert.rejects(reserveNamed({ householdId: oak }), /household photo limit reached/i);
     assert.equal((await call("finish", { id: organizerRecovery.id, guest: false })).status, "pending",
       "an authorized organizer can recover an existing upload while its guest stage is closed");
+    await exerciseAlbums({ call, db, albumDefaults, oak, river, reserveNamed, otherPhoto: oakPhoto.id });
     await db.exec("RESET ROLE");
     await db.exec("UPDATE public.event_settings SET event_name = 'Different event', is_published = false WHERE id = 1");
     await db.exec("SET ROLE service_role");
@@ -603,12 +612,13 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     const photoBeforeEdit = await call("row", { id: multi.id });
     const metadata = {
       householdName: "Corrected event", guestName: "Co-organizer", takenAt: "2026-12-11T23:55:06",
-      comment: "Private follow-up",
+      comment: "Photo caption", showCaption: false,
     };
     const edit = { id: multi.id, expectedRevision: 0, metadata };
     assert.deepEqual(photoBeforeEdit.displayMetadata, {});
     for (const invalid of [{}, { path: "fake.jpg" }, { guestName: 2 }, { householdName: "a".repeat(121) },
-      { comment: "a".repeat(1001) }, { takenAt: "2026-02-30T12:00:00" }, { takenAt: "2026-12-11T23:55:06Z" }])
+      { comment: "a".repeat(1001) }, { showCaption: null }, { showCaption: "true" },
+      { takenAt: "2026-02-30T12:00:00" }, { takenAt: "2026-12-11T23:55:06Z" }])
       await assert.rejects(call("edit_metadata", { ...edit, metadata: invalid }), { code: "PT400" });
     await assert.rejects(call("edit_metadata", { ...edit, id: riverPhoto.id }), { code: "PT404" });
     const edited = await call("edit_metadata", edit);
@@ -639,8 +649,149 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     const next = await call("move_photo", { ...move, after: true });
     assert.equal(next.manualOrder[next.manualOrder.indexOf(move.targetId) + 1], move.id);
     assert.equal(next.manualOrder.at(-1), repeated.id, "new uploads are added after ranked photos");
-    console.log("PASS Photo Edge schema, role isolation, metadata overrides, manual order, limits, moderation, naming, storage plans, thumbnails, moves and deletion");
+    console.log("PASS Photo Edge schema, permissions, albums, captions, guest comments, moderation, limits, metadata, order, naming, storage plans, thumbnails, moves and deletion");
   } finally {
     await db.close();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+async function exerciseAlbums({ call, db, albumDefaults, oak, river, reserveNamed, otherPhoto }) {
+  const preferences = change => call("settings", { patch: { albumPreferences: { ...albumDefaults, ...change } } });
+  const albums = async () => (await call("settings")).albums;
+  for (const albumPreferences of [null, [], {}, { allowComments: true }, { ...albumDefaults, bad: true },
+    { ...albumDefaults, showPhotographer: 1 }, { ...albumDefaults, allowComments: null }]) {
+    await assert.rejects(call("settings", { patch: { albumPreferences } }), { code: "PT400" });
+  }
+  const album = { title: "The ceremony", description: "At the church", coverId: null, photoIds: [] };
+  for (const invalid of [{ title: " " }, { title: "x".repeat(81) }, { description: null },
+    { description: "y".repeat(501) }, { photoIds: null }, { photoIds: [null] }, { photoIds: [otherPhoto, otherPhoto] },
+    { coverId: otherPhoto }, { photoIds: ["not an ID"] }, { hidden: false }]) {
+    await assert.rejects(call("save_album", { ...album, ...invalid }), { code: "PT400" });
+  }
+  await assert.rejects(call("save_album", { ...album, photoIds: [randomUUID()] }), { code: "PT404" });
+  assert.deepEqual(await call("save_album", album), { ok: true });
+  await assert.rejects(call("save_album", { ...album, title: "THE CEREMONY" }), { code: "PT409" });
+  await call("save_album", { ...album, title: "Dinner" });
+  const [ceremony, dinner] = await albums();
+  assert.deepEqual(ceremony, { id: ceremony.id, title: album.title, description: album.description, coverId: null });
+  await assert.rejects(call("move_album", { id: ceremony.id, direction: "left" }), { code: "PT400" });
+  await call("move_album", { id: dinner.id, direction: "up" });
+  assert.deepEqual(await albums(), [dinner, ceremony]);
+  await call("move_album", { id: dinner.id, direction: "down" });
+  assert.deepEqual(await albums(), [ceremony, dinner]);
+
+  await call("settings", { patch: { maxPerHousehold: 3 } });
+  const suggestion = { householdId: oak, albumId: ceremony.id };
+  for (const settings of [{ albumsEnabled: false }, { allowSuggestions: false }]) {
+    await preferences(settings);
+    await assert.rejects(reserveNamed(suggestion), { code: "PT403" });
+  }
+  await preferences({});
+  await assert.rejects(reserveNamed({ ...suggestion, albumId: randomUUID() }), { code: "PT403" });
+  const original = await reserveNamed(suggestion);
+  const { id } = original;
+  const read = () => call("row", { id });
+  assert.deepEqual(original.albumIds, [ceremony.id]);
+  assert.equal(original.suggestedAlbumId, ceremony.id);
+  await call("save_album", { ...ceremony, photoIds: [] });
+  assert.deepEqual((await read()).albumIds, [ceremony.id], "an album edit keeps suggestions still uploading");
+  const assign = { mode: "add", ids: [id, otherPhoto], albumIds: [dinner.id] };
+  await assert.rejects(call("assign_albums", assign), { code: "PT404" });
+  assert.deepEqual((await call("row", { id: otherPhoto })).albumIds, []);
+  const lease = { id, token: randomUUID() };
+  const detail = { ...lease, householdId: oak };
+  const edit = values => call("guest_edit_details", { ...detail, ...values });
+  await call("lock", lease);
+  await assert.rejects(edit({ caption: "Still uploading" }), { code: "PT403" });
+  await call("finish", { id, guest: true });
+  await assert.rejects(edit({ token: randomUUID(), caption: "Changed" }), { code: "PT409" });
+  await assert.rejects(edit({ householdId: river, caption: "Wrong family" }), { code: "PT403" });
+  await assert.rejects(edit({ albumId: randomUUID() }), { code: "PT403" });
+  for (const change of [{}, { caption: null }, { caption: "x".repeat(1001) }, { albumId: "" },
+    { caption: "Test", showCaption: true }]) {
+    await assert.rejects(edit(change), { code: "PT400" });
+  }
+  await preferences({ allowCaptions: false, allowSuggestions: false });
+  await assert.rejects(edit({ caption: "Denied" }), { code: "PT403" });
+  await assert.rejects(edit({ albumId: null }), { code: "PT403" });
+  await preferences({});
+  const caption = { caption: "Walking in", albumId: dinner.id };
+  await edit(caption);
+  await edit(caption);
+  assert.deepEqual((await read()).displayMetadata, { comment: caption.caption });
+  assert.equal((await read()).metadataRevision, 1, "retrying a guest edit is idempotent");
+  assert.deepEqual((await read()).albumIds, [dinner.id]);
+  assert.equal((await read()).suggestedAlbumId, dinner.id);
+  await call("edit_metadata", { id, expectedRevision: 1, metadata: { showCaption: false } });
+  await call("assign_albums", { ...assign, albumIds: [ceremony.id] });
+  assert.deepEqual((await read()).albumIds, [ceremony.id, dinner.id]);
+  await edit({ albumId: null, caption: "Corrected" });
+  const revised = await read();
+  assert.deepEqual(revised.albumIds, [ceremony.id], "receipt edits preserve organizer assignments");
+  assert.equal(revised.suggestedAlbumId, null);
+  assert.deepEqual(revised.displayMetadata, { showCaption: false, comment: "Corrected" });
+  assert.equal(revised.path, original.path);
+  await assert.rejects(call("approve", { id, expectedRevision: 2 }), { code: "PT409" });
+  assert.equal((await read()).status, "pending");
+
+  const note = { id, householdId: oak, text: "I remember this!" };
+  const comment = values => call("add_comment", { ...note, ...values });
+  await preferences({ allowComments: true });
+  await assert.rejects(comment(), { code: "PT403" });
+  const approved = await call("approve", { id, expectedRevision: revised.metadataRevision });
+  assert.ok(Date.parse(approved.approvedAt) >= Date.parse(approved.uploadedAt));
+  await assert.rejects(edit({ caption: "Skip review" }), { code: "PT403" });
+  await call("save_album", { ...ceremony, title: "Our vows", photoIds: [id, otherPhoto], coverId: id });
+  assert.equal((await albums())[0].coverId, id);
+  await call("assign_albums", assign);
+  await call("assign_albums", assign);
+  assert.deepEqual((await read()).albumIds, [ceremony.id, dinner.id]);
+  await call("assign_albums", { ...assign, mode: "remove" });
+  assert.deepEqual((await read()).albumIds, [ceremony.id]);
+  await call("assign_albums", { ...assign, mode: "replace" });
+  assert.equal((await albums())[0].coverId, null);
+  for (const photoId of assign.ids) assert.deepEqual((await call("row", { id: photoId })).albumIds, [dinner.id]);
+  await assert.rejects(call("assign_albums", { ...assign, albumIds: [randomUUID()] }), { code: "PT404" });
+  await assert.rejects(call("assign_albums", { ...assign, mode: "bad" }), { code: "PT400" });
+  await call("assign_albums", { ...assign, mode: "replace", albumIds: [] });
+  assert.deepEqual((await read()).albumIds, []);
+  await call("save_album", { ...dinner, photoIds: [id], coverId: id });
+  await call("delete_album", { id: dinner.id });
+  assert.deepEqual((await read()).albumIds, []);
+  assert.equal((await read()).path, original.path);
+  await call("save_album", { ...ceremony, photoIds: [id], coverId: id });
+  await call("hide", { id });
+  await assert.rejects(comment(), { code: "PT403" });
+  await call("unhide", { id });
+  await preferences({});
+  await assert.rejects(comment(), { code: "PT403" });
+  await preferences({ allowComments: true });
+  await assert.rejects(comment({ householdId: river }), { code: "PT403" });
+  await db.exec("RESET ROLE; UPDATE public.event_settings SET is_published = false WHERE id = 1; SET ROLE service_role");
+  await assert.rejects(comment(), { code: "PT403" });
+  await db.exec("RESET ROLE; UPDATE public.event_settings SET is_published = true WHERE id = 1; SET ROLE service_role");
+  for (const input of [{ text: null }, { text: "  " }, { text: "x".repeat(501) }, { status: "approved" }]) {
+    await assert.rejects(comment(input), { code: "PT400" });
+  }
+  await call("settings", { patch: { uploadsAfterRsvp: false } });
+  assert.deepEqual(await comment(), { ok: true, status: "pending" }, "guests may comment after uploads close");
+  await assert.rejects(comment(), { code: "PT409" });
+  const [pending] = (await read()).comments;
+  assert.deepEqual(pending, { id: pending.id, createdAt: pending.createdAt, status: "pending", text: note.text });
+  await assert.rejects(call("moderate_comment", { id: pending.id, status: "invalid" }), { code: "PT400" });
+  for (const status of ["approved", "hidden", "approved"]) {
+    await call("moderate_comment", { id: pending.id, status });
+    assert.equal((await read()).comments[0].status, status);
+  }
+  await preferences({ allowComments: true, requireCommentApproval: false });
+  for (let index = 2; index <= 10; index++)
+    assert.equal((await comment({ text: "Note " + index })).status, "approved");
+  await assert.rejects(comment({ text: "Too fast" }), { code: "PT429" });
+  await call("delete_mark", lease);
+  await assert.rejects(comment(), { code: "PT403" });
+  await call("delete_finalize", lease);
+  assert.equal((await albums())[0].coverId, null);
+  await assert.rejects(call("moderate_comment", { id: pending.id, status: "hidden" }), { code: "PT404" });
+  await call("delete_album", { id: ceremony.id });
+  await call("settings", { patch: { uploadsAfterRsvp: true, maxPerHousehold: 2, albumPreferences: albumDefaults } });
+}

@@ -33,13 +33,16 @@
     const uploadRows = new Map();
     const preferences = window.RSVP_ADMIN_PREFERENCES;
     const columnOptions = preferences.photoColumns;
+    // Keep the saved column key when the section heading already identifies the household.
+    const householdGroupColumns = columnOptions.map(column => column[0] === "household" ? ["household", "Guest"] : column);
+    const statusGroupColumns = columnOptions.filter(([key]) => key !== "status");
     const screenOptions = [["phone", "Phone"], ["tablet", "Tablet"], ["desktop", "Desktop"]];
     const desktopScreen = matchMedia("(min-width: 1024px)");
     const tabletScreen = matchMedia("(min-width: 512px)");
     const screenSize = () => desktopScreen.matches ? "desktop" : tabletScreen.matches ? "tablet" : "phone";
     const photoViews = new Map();
     let automaticScreen = screenSize(), activeScreen = automaticScreen;
-    let renderedColumnView, renderedColumnLanguage, columnMenu, visibleColumnSignature = "";
+    let renderedColumnView, renderedColumnLanguage, renderedColumnOptions, columnMenu, visibleColumnSignature = "";
     let visibleColumns = [];
     let storageJobs = [], approvalBatches = [];
     let reviewWorker = null, reviewActor = null;
@@ -71,15 +74,18 @@
       return button;
     }
 
-    const selectMode = action(T("Select"), () => {
+    const selectMode = iconAction("select", T("Select"), null, false, "photo-review-toolbar-action");
+    selectMode.dataset.photoSelectionToggle = "";
+    selectMode.addEventListener("click", () => {
       if (locked() || !editable()) return;
       selecting = !selecting;
       if (!selecting) selected.clear();
       render();
     });
-    selectMode.className = "invite-selection-toggle";
-    selectMode.dataset.photoSelectionToggle = "";
-    const repair = action(tr("repair_action"), async () => {
+    const repair = iconAction("repair", tr("repair_action"), null, false, "photo-review-toolbar-action");
+    repair.dataset.photoRepair = "";
+    repair.setAttribute("aria-haspopup", "dialog");
+    repair.addEventListener("click", async () => {
       if (locked() || !canStartRepair()) return;
       const actor = getActor();
       confirming = true;
@@ -93,9 +99,6 @@
       }
       if (confirmed && actor === getActor() && !locked() && canStartRepair()) void repairPhotos();
     });
-    repair.className = "invite-selection-toggle";
-    repair.dataset.photoRepair = "";
-    repair.setAttribute("aria-haspopup", "dialog");
     const selectionBar = R.dom("div", { class: "photo-sharing-bulk-bar" });
     const selectionControls = R.dom("div", { class: "photo-sharing-bulk-selection" });
     const selectAllText = T("Select all");
@@ -126,18 +129,24 @@
     quickActions.setAttribute("aria-label", tr("storage_review_actions"));
     quickActions.append(...selectionStatusActions.map(({ button }) => button));
     const storageActions = R.dom("div", { class: "photo-storage-bar-menus" });
+    const albums = window.RSVP_ADMIN_PHOTO_ALBUMS.create({
+      R, T, photoSharing, photosHost, editable, getActor, iconAction, photoBusy,
+    });
+    const assignSelected = action(T("Albums…"), event => {
+      if (!locked()) albums.assign(chosenPhotos(), event.currentTarget);
+    });
     const moveSelected = action(tr("storage_move_menu"), event => void openStorage("move", chosenPhotos(), event.currentTarget));
     const deleteSelected = action(tr("storage_delete_menu"), event => void openStorage("delete", chosenPhotos(), event.currentTarget));
     moveSelected.setAttribute("aria-haspopup", "dialog");
     deleteSelected.setAttribute("aria-haspopup", "dialog");
-    storageActions.append(moveSelected, deleteSelected);
+    assignSelected.setAttribute("aria-haspopup", "dialog");
+    storageActions.append(assignSelected, moveSelected, deleteSelected);
     selectionActions.append(quickActions, storageActions, selectionControls);
     selectionBar.append(count, selectionActions);
-    const header = R.dom("div", { class: "panel-heading invite-box-heading photo-review-browser-heading" });
-    const headingHost = R.dom("div", { class: "invite-heading-title" });
-    headingHost.append(R.dom("h2", {}, T("Photos")));
-    const toolbar = R.dom("div", { class: "invite-heading-toolbar photo-review-toolbar" });
-    const options = R.dom("div", { class: "invite-heading-options photo-review-toolbar-options" });
+    const header = R.dom("div", { class: "panel-heading photo-review-browser-heading" });
+    const summary = R.dom("div", { class: "photo-review-count muted micro" });
+    const toolbar = R.dom("div", { class: "photo-review-toolbar" });
+    const options = R.dom("div", { class: "photo-review-toolbar-options" });
     const layoutToggle = iconAction("list", T("List view"), null, false, "photo-review-layout-toggle");
     const layoutGlyphs = {
       list: layoutToggle.firstElementChild,
@@ -146,28 +155,45 @@
     layoutToggle.addEventListener("click", () => { layout = layout === "grid" ? "list" : "grid"; render(); });
     const columnMenuHost = R.dom("div", { class: "photo-review-column-host" });
 
-    const groupMenu = window.RSVP_PHOTO_ALBUM.createGroupMenu({
-      R, T, name: "photoReviewGrouping", className: "photo-review-group-menu",
+    function reviewChoice({ name, className, heading, onChange, options }) {
+      const menu = window.RSVP_PHOTO_ALBUM.createGroupMenu({
+        R, T, name, className, heading, onChange, options, closeOnChange: true,
+        selectionLabel(label, key) {
+          // Use the direction after the date label. Custom translations without a separator stay intact.
+          const direction = (key === "date" || key === "date-asc") && label.split(" · ")[1];
+          return direction ? direction[0].toLocaleUpperCase(window.RSVP_I18N.language) + direction.slice(1) : label;
+        },
+      });
+      menu.node.setAttribute("name", "photoReviewMenu");
+      return menu;
+    }
+
+    const groupMenu = reviewChoice({
+      name: "photoReviewGrouping", className: "photo-review-group-menu",
       onChange: value => { grouping = value; render(); },
-      options: [["none", "None"], ["household", "Household"], ["status", "Status"]], closeOnChange: true,
+      options: [["none", "None"], ["household", "Household"], ["status", "Status"], ["albums", "Albums"]],
     });
-    const sortMenu = window.RSVP_PHOTO_ALBUM.createGroupMenu({
-      R, T, name: "photoReviewSorting", className: "photo-review-sort-menu",
+    const sortMenu = reviewChoice({
+      name: "photoReviewSorting", className: "photo-review-sort-menu",
       onChange: value => { sort = value; render(); }, heading: () => T("Sort by"),
-      options: [["date", "Date/time"], ["none", "None"]], closeOnChange: true,
+      options: [["date", "Date taken · newest first"], ["date-asc", "Date taken · oldest first"],
+        ["name", "Name"], ["none", "None"]],
     });
-    for (const menu of [groupMenu, sortMenu]) menu.node.setAttribute("name", "photoReviewMenu");
-    const viewTools = R.dom("div", { class: "photo-review-view-tools" });
-    viewTools.append(uploadButton, layoutToggle);
-    options.append(groupMenu.node, sortMenu.node, columnMenuHost, selectMode, repair, viewTools);
-    const searchHost = R.dom("div", { class: "invite-heading-search photo-review-search" });
+    options.append(groupMenu.node, sortMenu.node, columnMenuHost);
+    const filters = R.dom("div", { class: "photo-review-filters" });
+    filters.append(summary, options);
+    const toolbarActions = R.dom("div", { class: "photo-review-toolbar-actions" });
+    toolbarActions.append(repair);
+    const searchHost = R.dom("div", { class: "photo-review-search" });
     const searchLabel = R.dom("label", { class: "search-label" });
     const search = R.dom("input", { type: "search", id: "adminPhotoSearch", placeholder: tr("search_photos") });
     searchLabel.append(R.dom("span", { class: "sr-only" }, tr("search_photos")), search);
     searchHost.append(searchLabel);
     search.addEventListener("input", render);
-    toolbar.append(options, searchHost);
-    header.append(headingHost, toolbar, selectionBar);
+    const viewTools = R.dom("div", { class: "photo-review-view-tools" });
+    viewTools.append(uploadButton, layoutToggle, selectMode, searchHost);
+    toolbar.append(filters, toolbarActions, viewTools);
+    header.append(toolbar, selectionBar);
     const results = R.dom("div", { class: "photo-review-results" });
     results.id = "photoReviewResults";
     const uploadSection = R.dom("section");
@@ -195,9 +221,9 @@
       if (layout === "list" && screenSize() !== automaticScreen) render();
     }
 
-    function updateLastColumn(view) {
+    function updateLastColumn(choices) {
       for (const button of columnMenu.querySelectorAll("button[data-value]")) {
-        const required = view.selected.size === 1 && view.selected.has(button.dataset.value);
+        const required = choices.size === 1 && choices.has(button.dataset.value);
         button.disabled = required;
       }
     }
@@ -215,14 +241,17 @@
         view = { signature, selected: new Set(defaults) };
         photoViews.set(activeScreen, view);
       }
-      visibleColumns = layout === "list" ? columnOptions.filter(([key]) => view.selected.has(key)) : [];
+      const options = grouping === "household" ? householdGroupColumns : grouping === "status" ? statusGroupColumns : columnOptions;
+      visibleColumns = layout === "list" ? options.filter(([key]) => view.selected.has(key)) : [];
       columnMenuHost.hidden = layout !== "list";
       if (columnMenuHost.hidden) {
         if (columnMenu) columnMenu.open = false;
         return;
       }
+      // A status-only profile still needs a column when the group heading supplies the status.
+      if (!visibleColumns.length) visibleColumns = [options[0]];
       const language = window.RSVP_I18N.language;
-      if (renderedColumnView === view && renderedColumnLanguage === language) return;
+      if (renderedColumnView === view && renderedColumnLanguage === language && renderedColumnOptions === options) return;
       const wasOpen = columnMenu?.open;
       const previousFocus = columnMenu?.contains(document.activeElement) ? document.activeElement : null;
       const presets = R.dom("fieldset", { class: "invite-layout-choices photo-review-screen-choices" });
@@ -239,16 +268,28 @@
         choice.append(input, R.dom("span", {}, T(label)));
         presets.append(choice);
       }
+      const choices = new Set(visibleColumns.map(([key]) => key));
       columnMenu = window.RSVP_INLINE.multiChoice({
-        R, T, label: "View", options: columnOptions, selected: view.selected, beforeOptions: presets,
-        onChange: () => { updateLastColumn(view); render(); }, group: "photoReviewMenu",
+        R, T, label: "View", selected: choices, beforeOptions: presets,
+        options: options.map(([key, label, secondary]) =>
+          [key, secondary ? T(label) + " / " + T(secondary) : label]),
+        onChange: () => {
+          // Keep choices hidden by grouping so ungrouping restores the original preference.
+          for (const [key] of options) {
+            if (choices.has(key)) view.selected.add(key);
+            else view.selected.delete(key);
+          }
+          updateLastColumn(choices);
+          render();
+        }, group: "photoReviewMenu",
         className: "photo-review-column-menu invite-toolbar-choice",
       });
       columnMenu.open = Boolean(wasOpen);
       columnMenuHost.replaceChildren(columnMenu);
       renderedColumnView = view;
       renderedColumnLanguage = language;
-      updateLastColumn(view);
+      renderedColumnOptions = options;
+      updateLastColumn(choices);
       if (previousFocus) {
         const choice = previousFocus.dataset.value &&
           columnMenu.querySelector(`button[data-value="${CSS.escape(previousFocus.dataset.value)}"]:enabled`);
@@ -299,7 +340,8 @@
       const photos = chosenPhotos();
       selectMode.hidden = !available;
       selectMode.disabled = locked();
-      selectMode.textContent = T(selecting ? "Done" : "Select");
+      selectMode.title = T(selecting ? "Done" : "Select");
+      selectMode.setAttribute("aria-label", selectMode.title);
       selectMode.setAttribute("aria-pressed", String(selecting));
       selectionBar.hidden = !available || !selecting;
       count.textContent = T("{count} selected", { count: photos.length });
@@ -308,6 +350,8 @@
         button.disabled = locked() || !photos.some(photo => reviewEligible(photo, name) && !photoBusy(photo));
       }
       moveSelected.disabled = locked() || !photos.some(photo => !photo.deletePending && !photoBusy(photo));
+      assignSelected.disabled = locked() || !photoSharing.getSettings().albumPreferences || !photos.length ||
+        photos.some(photo => photo.deletePending || photoBusy(photo));
       deleteSelected.disabled = locked() || !photos.some(photo => !photoBusy(photo));
       updateCheck(selectAll, visiblePhotos);
       for (const { field, photos: candidates } of checks) updateCheck(field, candidates);
@@ -522,7 +566,7 @@
     function retryApproval(item) {
       if (getActor() !== reviewActor || reviewJobs.get(item.id) !== item || item.state !== "retry") return;
       const photo = photoSharing.getUploads().find(candidate => candidate.id === item.id);
-      if (photo) queueReviews("approve", [photo]);
+      if (photo && item.expectedRevision === photo.metadataRevision) queueReviews("approve", [photo]);
     }
 
     function getApprovalActivity() {
@@ -532,7 +576,8 @@
         running: batch.items.some(item => item.state === "pending" || item.state === "running"),
         items: batch.items.map(item => ({
           id: item.id, label: item.label, detail: item.detail, state: approvalStates[item.state],
-          ...(item.state === "retry" && !locked() && { retry: () => retryApproval(item) }),
+          ...(item.state === "retry" && !locked() && photoSharing.getUploads().some(photo =>
+            photo.id === item.id && item.expectedRevision === photo.metadataRevision) && { retry: () => retryApproval(item) }),
         })),
       }));
     }
@@ -565,12 +610,13 @@
         const previous = reviewJobs.get(id);
         if (previous?.actionName === actionName) {
           previous.state = "pending";
+          if (batch) previous.expectedRevision = photo.metadataRevision;
         } else {
           removeApprovalItem(previous);
           const job = { actionName, state: "pending" };
           if (batch) {
             const label = tr("guest_session_photo", { number: batch.items.length + 1 });
-            Object.assign(job, { id, batch, label, detail: household(photo) });
+            Object.assign(job, { id, batch, label, detail: household(photo), expectedRevision: photo.metadataRevision });
             batch.items.push(job);
           }
           reviewJobs.set(id, job);
@@ -613,7 +659,7 @@
       const shouldContinue = () => reviewActive(worker);
       let result;
       try {
-        result = await photoSharing.reviewPhoto(job.actionName, id, { shouldContinue });
+        result = await photoSharing.reviewPhoto(job.actionName, id, { shouldContinue, expectedRevision: job.expectedRevision });
       } catch (_) {
         // Offer a retry when the result cannot be confirmed.
       }
@@ -825,19 +871,42 @@
       return window.RSVP_PHOTO_ALBUM?.captureDateLabel(photo.takenAt, R, window.RSVP_I18N?.language) ?? "—";
     }
 
+    function albumSections(photos) {
+      const groups = new Map((photoSharing.getSettings().albums || []).map(album =>
+        [album.id, { id: "album-" + album.id, label: album.title, photos: [] }]));
+      const unassigned = { id: "unassigned", label: T("No album"), photos: [] };
+      for (const photo of photos) {
+        let assigned = false;
+        for (const id of photo.albumIds || []) {
+          const group = groups.get(id);
+          if (!group) continue;
+          group.photos.push(photo);
+          assigned = true;
+        }
+        if (!assigned) unassigned.photos.push(photo);
+      }
+      return [...groups.values(), unassigned];
+    }
+
     function sections(photos) {
       const alphabet = new Intl.Collator(window.RSVP_I18N?.language, { numeric: true, sensitivity: "base" });
       const byName = (a, b) => alphabet.compare(a.name, b.name) || a.id.localeCompare(b.id);
       const ordered = [...photos];
-      if (sort === "date") {
-        const times = new Map(photos.map(photo => [photo.id, window.RSVP_PHOTO_ALBUM?.captureDate(photo.takenAt)?.time ?? -Infinity]));
-        ordered.sort((a, b) => times.get(b.id) - times.get(a.id) || byName(a, b));
+      if (sort === "name") ordered.sort(byName);
+      else if (sort !== "none") {
+        const direction = sort === "date-asc" ? 1 : -1;
+        const times = new Map(photos.map(photo => {
+          const capture = window.RSVP_PHOTO_ALBUM?.captureDate(photo.takenAt);
+          return [photo.id, capture ? direction * capture.time : Infinity];
+        }));
+        ordered.sort((a, b) => times.get(a.id) - times.get(b.id) || byName(a, b));
       } else {
         const positions = new Map((photoSharing.getManualOrder?.() || []).map((id, index) => [id, index]));
         const rank = photo => positions.get(photo.id) ?? Number.MAX_SAFE_INTEGER;
         ordered.sort((a, b) => rank(a) - rank(b));
       }
       if (grouping === "none") return [{ id: "all", label: "", photos: ordered }];
+      if (grouping === "albums") return albumSections(ordered);
       const grouped = new Map();
       for (const photo of ordered) {
         const organizer = photo.householdId === null;
@@ -888,11 +957,13 @@
 
     function preview(photo) {
       if (!photo.thumbnailSrc && !photo.src) return R.dom("span", { class: "photo-review-preview" }, "—");
-      let previous = previewImages.get(photo.id);
-      if (!previous) {
-        previous = createPreviewImage();
-        previewImages.set(photo.id, previous);
+      // Each appearance needs its own mounted image, even when albums share a photo.
+      let cache = previewImages.get(photo.id);
+      if (!cache) {
+        cache = { views: [], used: 0 };
+        previewImages.set(photo.id, cache);
       }
+      const previous = cache.views[cache.used++] ||= createPreviewImage();
       previous.update(photo);
       if (!photo.src) {
         previous.thumbnail ||= R.dom("span", { class: "photo-review-preview" });
@@ -908,13 +979,22 @@
 
     function photoPreviewButton(id, open = R.dom("button", { type: "button", class: "photo-review-preview" })) {
       open.addEventListener("click", () => {
+        const group = open.closest("[data-photo-group]");
         const opened = window.RSVP_PHOTO_ALBUM?.openPhoto({
           R, T, photoId: id, getPhotos: () => visiblePhotos, trigger: open, key: previewKey,
           allowDownload: true, preserveAdminImage: true,
           getReviewDetails: item => {
-            const fields = columnOptions.filter(([key]) => reviewDetails.has(key))
-              .map(([key, label]) => [label, columnValues[key](item)]);
-            if (item.comment) fields.push(["Comment", R.dom("span", { class: "photo-viewer-comment" }, item.comment)]);
+            const fields = [
+              ["Household", household(item) || "—"], ["Guest", item.guestName || "—"],
+              ["Date taken", photoDate(item)], ["Storage", storageIndicators(item)], ["Status", badge(item)],
+            ];
+            if (item.comment) {
+              const caption = R.dom("span", { class: "photo-viewer-comment" }, item.comment);
+              if (item.showCaption === false || !photoSharing.getSettings().albumPreferences?.allowCaptions)
+                caption.append(R.dom("small", { class: "muted" }, T("Caption hidden")));
+              fields.push(["Caption", caption]);
+            }
+            fields.push(...albums.details(item));
             return fields;
           },
           getReviewActions: (item, popup) => actionsFor(item, popup),
@@ -924,7 +1004,8 @@
         opened.dialog.addEventListener("close", () => {
           if (viewer === opened) viewer = null;
           if (!disposed && (!open.isConnected || opened.photoId !== id)) {
-            const replacement = results.querySelector(`[data-photo-id="${CSS.escape(opened.photoId)}"] button[data-photo-preview]`);
+            const selector = `[data-photo-id="${CSS.escape(opened.photoId)}"] button[data-photo-preview]`;
+            const replacement = (group?.isConnected && group.querySelector(selector)) || results.querySelector(selector);
             (replacement || layoutToggle).focus({ preventScroll: true });
           }
         }, { once: true });
@@ -960,7 +1041,7 @@
     function photoAction(photo, name, popup) {
       const run = event => void (name === "delete"
         ? openStorage("delete", [photo], event.currentTarget, popup)
-        : queueReviews(name, [photo]));
+        : queueReviews(name, popup ? visiblePhotos.filter(item => item.id === photo.id) : [photo]));
       const retry = reviewJobs.get(photo.id)?.state === "retry" && name !== "delete";
       const button = name === "delete" ? deleteIcon(photo, run) : reviewIcon(name, run, retry);
       button.dataset.photoReviewAction = retry ? "retry-" + name : name;
@@ -975,8 +1056,9 @@
 
     function openMetadata(photo, trigger, popup) {
       const popups = window.RSVP_POPUPS;
-      if (!popup.dialog.open || !canEditMetadata(photo) || popups.get(metadataKey)) return;
+      if ((popup && !popup.dialog.open) || !canEditMetadata(photo) || popups.get(metadataKey)) return;
       const actor = getActor();
+      const row = trigger.closest("[data-photo-id]");
       const dialog = popups.create(metadataKey, { class: "photo-review-metadata-popup" }, trigger);
       const title = R.dom("h2", { id: metadataKey + "-title" }, T("Edit photo details"));
       dialog.setAttribute("aria-labelledby", title.id);
@@ -988,19 +1070,24 @@
         guestName: R.dom("input", { type: "text", value: photo.guestName || "" }),
         takenAt: R.dom("input", { type: "datetime-local", value: taken, max: "9999-12-31T23:59:59" }),
         comment: R.dom("textarea"),
+        showCaption: R.dom("input", { type: "checkbox" }),
       };
       inputs.householdName.maxLength = inputs.guestName.maxLength = 120;
       inputs.takenAt.step = "1";
       inputs.comment.rows = 3;
       inputs.comment.maxLength = 1000;
       inputs.comment.value = photo.comment || "";
+      inputs.showCaption.checked = photo.showCaption !== false;
       for (const [name, label] of [["householdName", "Household"], ["guestName", "Guest"],
-        ["takenAt", "Date taken"], ["comment", "Comment"]]) {
+        ["takenAt", "Date taken"], ["comment", "Caption"]]) {
         const field = R.dom("label");
         if (name === "comment" || name === "takenAt") field.className = "photo-review-metadata-wide";
         field.append(R.dom("span", {}, T(label)), inputs[name]);
         fields.append(field);
       }
+      const visible = R.dom("label", { class: "checkbox-label photo-review-metadata-wide" });
+      visible.append(inputs.showCaption, R.dom("span", {}, T("Show caption to guests")));
+      fields.append(visible);
       const feedback = R.dom("p", { class: "micro photo-sharing-error photo-review-metadata-feedback" });
       feedback.setAttribute("role", "status");
       const footer = R.dom("div", { class: "form-actions" });
@@ -1011,6 +1098,7 @@
       dialog.append(title, form);
 
       function value(name, input) {
+        if (name === "showCaption") return input.checked;
         const content = input.value.trim();
         if (name === "comment") return content;
         return name === "takenAt" && content.length === 16 ? content + ":00" : content || null;
@@ -1064,10 +1152,12 @@
         (save.disabled ? cancel : save).focus({ preventScroll: true });
       });
       const dismiss = () => { if (dialog.open) dialog.close(); };
-      popup.dialog.addEventListener("close", dismiss);
+      popup?.dialog.addEventListener("close", dismiss);
       dialog.addEventListener("close", () => {
-        popup.dialog.removeEventListener("close", dismiss);
-        if (!disposed && popup.dialog.open) popup.refresh({ focusAction: "edit-metadata" });
+        popup?.dialog.removeEventListener("close", dismiss);
+        if (disposed || actor !== getActor()) return;
+        if (popup?.dialog.open) popup.refresh({ focusAction: "edit-metadata" });
+        else if (row && !trigger.isConnected) restoreResultFocus({ focus: trigger, row });
       }, { once: true });
       dialog.openInline();
       inputs.householdName.focus({ preventScroll: true });
@@ -1077,7 +1167,7 @@
       if (!editable()) return [];
       const stateAction = { pending: "approve", approved: "hide", hidden: "unhide" }[reviewStatus(photo)];
       const buttons = [];
-      if (popup && photo.metadataRevision !== undefined && !photo.deletePending) {
+      if (photo.metadataRevision !== undefined && !photo.deletePending) {
         const edit = iconAction("edit", T("Edit photo details"), null, !canEditMetadata(photo), "photo-review-edit");
         edit.dataset.photoReviewAction = "edit-metadata";
         edit.setAttribute("aria-haspopup", "dialog");
@@ -1086,6 +1176,16 @@
           if (current) openMetadata(current, edit, popup);
         });
         buttons.push(edit);
+        if (popup && photoSharing.getSettings().albums?.length) {
+          const assign = iconAction("grid", T("Assign albums"), null, !canEditMetadata(photo), "photo-review-edit");
+          assign.dataset.photoReviewAction = "assign-albums";
+          assign.setAttribute("aria-haspopup", "dialog");
+          assign.addEventListener("click", () => {
+            const current = photoSharing.getUploads().find(item => item.id === photo.id);
+            if (canEditMetadata(current)) albums.assign([current], assign, popup);
+          });
+          buttons.push(assign);
+        }
       }
       if (stateAction) buttons.push(photoAction(photo, stateAction, popup));
       buttons.push(photoAction(photo, "delete", popup));
@@ -1274,6 +1374,8 @@
         if (!selecting && editable()) footer.append(reviewActions(photo));
         if (neighbors.has(photo.id)) footer.append(photoOrderGrip(photo, neighbors.get(photo.id)));
         const children = [preview(photo), footer];
+        const annotation = albums.summary(photo, grouping !== "albums");
+        if (annotation) children.push(annotation);
         if (selecting) children.push(photoActions(photo));
         reconcileChildren(row, children);
       });
@@ -1381,22 +1483,45 @@
     }
 
     function matches(photo, tokens) {
-      const text = searchable([photo.name, household(photo), photo.guestName, storage(photo), statusLabel(photo)].join(" "));
+      const text = searchable([photo.name, household(photo), photo.guestName, storage(photo), statusLabel(photo),
+        photo.comment, ...(photo.comments || []).map(comment => comment.text), ...albums.names(photo)].join(" "));
       return tokens.every(token => text.includes(token));
     }
 
-    const reviewDetails = new Set(["household", "guest", "dateTaken", "storage", "status"]);
+    function stackedValues(first, second) {
+      if (!first && !second) return "—";
+      const stack = R.dom("div", { class: "photo-review-stack" });
+      stack.append(R.dom("span", {}, first || second));
+      if (first && second) stack.append(R.dom("small", { class: "muted" }, second));
+      return stack;
+    }
+
+    function listComments(photo) {
+      const titles = grouping === "albums" ? [] : albums.names(photo);
+      const stack = R.dom("div", { class: "photo-review-stack photo-review-comments" });
+      if (titles.length) stack.append(R.dom("strong", {}, titles.join(" · ")));
+      if (photo.comment) stack.append(R.dom("span", {}, photo.comment));
+      if (photo.comments?.length) {
+        const replies = R.dom("small", { class: "muted" });
+        for (const comment of photo.comments) {
+          if (replies.childElementCount) replies.append(" · ");
+          replies.append(R.dom("q", {}, comment.text));
+        }
+        stack.append(replies);
+      }
+      return stack.childElementCount ? stack : "—";
+    }
+
     const columnValues = {
       thumb: preview,
-      household: photo => household(photo) || "—",
-      guest: photo => photo.guestName || "—",
+      household: photo => grouping === "household" ? photo.guestName || "—" : stackedValues(household(photo), photo.guestName),
+      comments: listComments,
       dateTaken: photoDate,
       resolution: photo => {
-        if (!(photo.width > 0 && photo.height > 0)) return "—";
-        const numbers = new Intl.NumberFormat(window.RSVP_I18N.language);
-        return numbers.format(photo.width) + " × " + numbers.format(photo.height);
+        const pixels = photo.width > 0 && photo.height > 0
+          ? photo.width.toLocaleString(window.RSVP_I18N.language) + " × " + photo.height.toLocaleString(window.RSVP_I18N.language) : "";
+        return stackedValues(pixels, photo.size > 0 ? formatBytes(photo.size) : "");
       },
-      size: photo => photo.size > 0 ? formatBytes(photo.size) : "—",
       storage: storageIndicators,
       status: badge,
       action: photoActions,
@@ -1420,6 +1545,7 @@
       if (selecting && !columns.some(([key]) => key === "action")) columns.push(["select", "Select"]);
       const hasThumb = columns.some(([key]) => key === "thumb");
       const gripColumn = hasThumb ? "thumb" : columns[0][0];
+      const workColumn = columns.find(([key]) => key === "comments")?.[0] || columns[0][0];
       const table = scroll.firstElementChild || R.dom("table", { class: "photo-review-list" });
       if (!table.parentNode) scroll.append(table);
       const header = table.tHead?.rows[0] || table.createTHead().insertRow();
@@ -1437,7 +1563,7 @@
           if (key === "thumb") {
             const thumb = cell.firstElementChild || R.dom("div", { class: "photo-review-list-preview" });
             reconcileChildren(thumb, grip ? [grip, value] : [value]);
-            if (!thumb.parentNode) cell.append(thumb);
+            reconcileChildren(cell, [thumb]);
           } else if (grip) {
             const content = R.dom("div", { class: "photo-review-list-reorder" });
             content.append(grip, value);
@@ -1445,6 +1571,9 @@
           } else {
             cell.replaceChildren(value);
           }
+          // Group headings replace static badges, but work in progress and thumbnail retries remain per photo.
+          if (grouping === "status" && key === workColumn && (hasQueuedReview(photo.id) || thumbnailPhase(photo)))
+            cell.append(badge(photo));
         });
       });
       return scroll;
@@ -1482,6 +1611,7 @@
       repair.hidden = !ready || !editable() || !getActor();
       repair.disabled = !canStartRepair();
       const uploads = ready ? photoSharing.getUploads() : [];
+      albums.render();
       const tokens = searchTokens();
       const photos = tokens.length ? uploads.filter(photo => matches(photo, tokens)) : uploads;
       const actor = getActor();
@@ -1492,11 +1622,15 @@
         draggedPhotoId = undefined;
         previewImages.clear();
         uploadRows.clear();
+        window.RSVP_POPUPS.get(metadataKey)?.close();
         window.RSVP_POPUPS.get(orderKey)?.close();
         viewer?.dialog.close();
       }
       const present = new Set(photos.map(photo => photo.id));
-      for (const id of previewImages.keys()) if (!present.has(id)) previewImages.delete(id);
+      for (const [id, cache] of previewImages) {
+        if (!present.has(id)) previewImages.delete(id);
+        else cache.used = 0;
+      }
       if (ready) {
         for (const id of selected) if (!present.has(id)) selected.delete(id);
         let changed = false;
@@ -1515,7 +1649,12 @@
         }
       }
       const groups = sections(photos);
-      visiblePhotos = groups.flatMap(group => group.photos);
+      // The sections share photo objects. Count, preview and act on each photo only once.
+      visiblePhotos = [...new Set(groups.flatMap(group => group.photos))];
+      const total = visiblePhotos.length;
+      const pending = visiblePhotos.filter(photo => reviewStatus(photo) === "pending").length;
+      summary.textContent = ready ? T(total === 1 ? "{count} photo" : "{count} photos", { count: total }) +
+        (pending ? " · " + pending + " " + T("Pending").toLocaleLowerCase(window.RSVP_I18N.language) : "") : "";
       const nextLayout = layout === "grid" ? "list" : "grid";
       const label = T(nextLayout === "grid" ? "Grid view" : "List view");
       layoutToggle.title = label;
@@ -1524,8 +1663,6 @@
         layoutToggle.replaceChildren(...(layoutGlyphs[nextLayout] ? [layoutGlyphs[nextLayout]] : []));
       groupMenu.render(grouping);
       sortMenu.render(sort);
-      groupMenu.node.dataset.active = String(grouping !== "none");
-      sortMenu.node.dataset.active = String(sort !== "date");
       syncColumnMenu();
       checks = [];
       const focus = activeResult();
@@ -1555,6 +1692,7 @@
       }
       content.push(emptyMessage);
       reconcileChildren(results, content);
+      for (const cache of previewImages.values()) cache.views.length = Math.max(1, cache.used);
       renderUploadRows(tokens);
       restoreResultFocus(focus);
       renderSelection();
@@ -1570,7 +1708,8 @@
       if (!previousRow || document.activeElement !== document.body) return;
       const { photoId, photoUpload } = previousRow.dataset;
       const attribute = photoId == null ? "data-photo-upload" : "data-photo-id";
-      const row = results.querySelector(`[${attribute}="${CSS.escape(photoId ?? photoUpload)}"]`);
+      const row = previousRow.isConnected ? previousRow :
+        results.querySelector(`[${attribute}="${CSS.escape(photoId ?? photoUpload)}"]`);
       const actionName = focus.dataset.photoReviewAction;
       const selector = actionName ? `[data-photo-review-action="${actionName}"]` :
         focus.matches('input[type="checkbox"]') ? 'input[type="checkbox"]' :
@@ -1583,6 +1722,7 @@
 
     function clear() {
       disposed = true;
+      albums.clear();
       desktopScreen.removeEventListener("change", refreshScreen);
       tabletScreen.removeEventListener("change", refreshScreen);
       document.removeEventListener("rsvp:photo-appearance", render);

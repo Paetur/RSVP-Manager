@@ -33,34 +33,36 @@
     retrySent = () => {},
   }) {
     const $ = R.byId;
-    let inviteOverviewFilter = "all", inviteInterestFilter = "all", inviteAttendanceFilter = "all", visibleHouseholdIds = [];
+    let inviteInterestFilter = "all", inviteAttendanceFilter = "all", visibleHouseholdIds = [];
     let inviteSessionFilter = null;
     const languageSelection = new Set(), serviceSelection = new Set();
     const groupSelections = { top: new Set(), relation: new Set() };
     const desktopScreen = matchMedia("(min-width: 1024px)");
     const tabletScreen = matchMedia("(min-width: 512px)");
+    const detailScreen = matchMedia("(min-width: 820px)");
     const screenSize = () => desktopScreen.matches ? "desktop" : tabletScreen.matches ? "tablet" : "phone";
     const serviceLabels = { messages: "Messages", email: "Email", whatsapp: "WhatsApp", sms: "SMS", none: "None" };
     const visibleFields = window.RSVP_ADMIN_PREFERENCES.invitesFields;
     const columnGroups = window.RSVP_ADMIN_PREFERENCES.invitesColumnGroups;
     const requiredFields = window.RSVP_ADMIN_PREFERENCES.invitesRequiredFields;
-    const quickGrouping = $("inviteQuickGrouping");
-    const selectionToggle = $("inviteSelectionToggle");
-    const overviewPanel = $("overviewPanel");
+    const selectionToggle = iconAction("select", T("Select"), null);
+    selectionToggle.id = "inviteSelectionToggle";
+    selectionToggle.setAttribute("aria-controls", "inviteRows");
+    $("inviteMoreFilters").after(selectionToggle);
     const filterSummary = R.dom("div", { class: "invite-active-filters" });
     const filterList = R.dom("ul", { class: "invite-filter-summary" });
     const clearFiltersButton = R.dom("button", { type: "button", class: "invite-clear-filters" });
     filterSummary.hidden = true;
     filterSummary.setAttribute("role", "group");
     filterList.setAttribute("role", "list");
-    filterSummary.append(clearFiltersButton, filterList);
-    overviewPanel.append(filterSummary);
+    filterSummary.append(filterList, clearFiltersButton);
+    $("inviteFiltersPanel").before(filterSummary);
     const quickViews = new Map();
     const activityReaders = new WeakMap();
     const overviewCounters = new Map();
+    const views = window.RSVP_ADMIN_INVITE_VIEWS.create({ R, T, render, resetFilters, counters: overviewCounters });
     let viewOwner, renderedView, renderedRowsMode, renderedFields, renderedLanguage, clipboardBusy = false;
     let selectionOwner, selecting = false;
-    let groupingOwner, groupingDefault, groupingOverride;
     let refreshSentRows = () => {}, refreshRowStatuses = () => {};
     const invitationPopupKey = "invites-household-invitation";
     let invitationPopup;
@@ -71,77 +73,40 @@
       );
     }
 
-    function renderShownFields(screen, profile, required) {
-      const host = $("inviteShownFieldsHost");
+    function renderShownFields(screen, profile, required, available) {
       const owner = getActor(), language = window.RSVP_I18N.language;
       if (viewOwner !== owner) {
         quickViews.clear();
         viewOwner = owner;
       }
-      let view = quickViews.get(screen);
+      const layoutKey = views.current + ":" + screen;
+      let view = quickViews.get(layoutKey);
       if (!view) {
         view = { fields: {}, signatures: {} };
-        quickViews.set(screen, view);
+        quickViews.set(layoutKey, view);
       }
-      if (view.savedRows !== profile.rows || renderedView !== view) view.rowOverride = undefined;
-      view.savedRows = profile.rows;
-      const rowLayout = view.rowOverride ?? profile.rows;
+      const rowLayout = profile.rows;
       // Preserve temporary one-row choices. Paired columns start from the
       // saved defaults each time their layout is entered.
       for (const [rows, defaults] of [[1, profile.shownFields], [2, profile.twoRowColumns]]) {
         const signature = JSON.stringify(defaults);
-        if (view.signatures[rows] !== signature || rows === 2 && rowLayout === 2 &&
+        if (view.signatures[rows] !== signature || !available && rows === 2 && rowLayout === 2 &&
             (renderedRowsMode !== 2 || renderedView !== view)) view.fields[rows] = new Set(defaults);
         view.signatures[rows] = signature;
       }
       const shown = view.fields[rowLayout];
-      if (renderedFields === shown && renderedLanguage === language && host.childElementCount)
+      if (renderedFields === shown && renderedLanguage === language)
         return { rowLayout, shown };
       renderedView = view;
       renderedRowsMode = rowLayout;
       renderedFields = shown;
       renderedLanguage = language;
-      const layoutChoices = R.dom("fieldset", { class: "invite-layout-choices" });
-      layoutChoices.append(R.dom("legend", { class: "sr-only" }, T("Rows")));
-      for (const [rows, label] of [[1, "1 Row"], [2, "2 Row"]]) {
-        const choice = R.dom("label", { class: "invite-layout-choice" });
-        const input = R.dom("input", { type: "radio", name: "inviteQuickRowLayout", value: rows });
-        input.checked = rowLayout === rows;
-        input.addEventListener("change", () => {
-          if (!input.checked) return;
-          view.rowOverride = rows === view.savedRows ? undefined : rows;
-          render();
-          // Row changes replace the available fields and the dropdown controls.
-          const next = host.querySelector("details");
-          next.open = true;
-          next.querySelector('input[name="inviteQuickRowLayout"]:checked')?.focus({ preventScroll: true });
-        });
-        choice.append(input, R.dom("span", {}, T(label)));
-        layoutChoices.append(choice);
-      }
-      const options = rowLayout === 1 ? visibleFields : screen === "phone"
-        ? [["householdInfo", "Household info"], ...columnGroups] : columnGroups;
-      host.replaceChildren(window.RSVP_INLINE.multiChoice({
-        R,
-        T,
-        label: "View",
-        options: options.filter(([key]) => !required.includes(key) && (rowLayout !== 2 || key !== "food")),
-        selected: shown,
-        onChange: render,
-        beforeOptions: layoutChoices,
-        group: "invite-toolbar-choice",
-        className: "invite-shown-fields invite-toolbar-choice",
-      }));
+      const options = available || (rowLayout === 1 ? visibleFields : screen === "phone"
+        ? [["householdInfo", "Household info"], ...columnGroups] : columnGroups);
+      const optional = options.filter(([key]) =>
+        !required.includes(key) && (available || rowLayout === 1 || key !== "food"));
+      views.showFields(optional, shown);
       return { rowLayout, shown };
-    }
-    function syncGrouping() {
-      const owner = getActor(), saved = window.RSVP_ADMIN_PREFERENCES.invitesGrouping;
-      if (groupingOwner !== owner || groupingDefault !== saved) groupingOverride = undefined;
-      groupingOwner = owner;
-      groupingDefault = saved;
-      const grouping = groupingOverride ?? saved;
-      for (const input of quickGrouping.querySelectorAll("input")) input.checked = input.value === grouping;
-      return grouping;
     }
     function invitationHouseholdRow(householdId) {
       const id = CSS.escape(householdId);
@@ -418,10 +383,7 @@
 
     function renderGroupTrees(store, all, addActiveFilter) {
       const host = $("inviteGroupTrees");
-      if (!host) {
-        for (const selected of Object.values(groupSelections)) selected.clear();
-        return () => true;
-      }
+      if (!host) groupSelections.relation.clear();
       const configured = planningConfiguration().groups;
       const relations = ordered(store.relationGroups, "name");
       const relationOption = group => ({
@@ -452,7 +414,7 @@
         ]],
       ];
       const filters = [];
-      host.replaceChildren();
+      host?.replaceChildren();
       for (const [scope, label, count, nodes] of trees) {
         const options = new Map();
         const selected = groupSelections[scope];
@@ -483,15 +445,15 @@
           heading.append(R.dom("span", {}, T(label)), R.dom("b", {}, count));
           tree.append(heading, list(nodes));
           const defaultOpen = scope === "top" || count <= 4;
-          setDisclosure(tree, "invite-overview-group-tree:" + scope, defaultOpen);
-          host.append(tree);
+          if (host) setDisclosure(tree, "invite-overview-group-tree:" + scope, defaultOpen);
+          host?.append(tree);
         }
         const active = [];
         for (const key of selected) {
           const entry = options.get(key);
           if (entry) {
             active.push(entry.matches);
-            addActiveFilter(label, entry.label);
+            addActiveFilter(label, entry.label, scope + ":" + key, () => selected.delete(key));
           } else selected.delete(key);
         }
         if (active.length) filters.push(active);
@@ -601,18 +563,23 @@
         filterList.replaceChildren();
         return;
       }
-      // Search is still available when all Overview cards are hidden.
-      if (overviewPanel.hidden) {
-        const rows = $("inviteRows");
-        if (rows.previousElementSibling !== filterSummary) rows.before(filterSummary);
-      } else if (filterSummary.parentElement !== overviewPanel) {
-        overviewPanel.append(filterSummary);
-      }
       filterSummary.setAttribute("aria-label", T("interface.messages.invites_active_filters"));
-      clearFiltersButton.textContent = T("interface.messages.invites_clear_filters");
-      filterList.replaceChildren(...Array.from(activeFilters, ([category, values]) => {
+      clearFiltersButton.textContent = T("Clear all");
+      filterList.replaceChildren(...Array.from(activeFilters, ([key, { category, value, clear }]) => {
         const item = R.dom("li");
-        item.append(R.dom("strong", {}, T(category)), " · ", values.join(", "));
+        const button = R.dom("button", { type: "button", class: "invite-filter-chip" }, value);
+        button.dataset.inviteRemove = key;
+        const label = T(category) + " · " + value;
+        button.title = label;
+        button.setAttribute("aria-label", T("Remove filter") + " · " + label);
+        button.addEventListener("click", () => {
+          const index = Array.from(filterList.children).indexOf(item);
+          clear();
+          render();
+          (filterList.children[index]?.firstChild || filterList.lastChild?.firstChild ||
+            $("inviteQuickFilters").firstChild).focus({ preventScroll: true });
+        });
+        item.append(button);
         return item;
       }));
     }
@@ -622,39 +589,46 @@
       const focusedHousehold = focused?.closest("[data-invite-household]")?.dataset.inviteHousehold;
       const store = getOverviewStore();
       const activeFilters = new Map();
-      const addActiveFilter = (category, value) => {
-        if (!value) return;
-        const values = activeFilters.get(category);
-        if (values) values.push(value);
-        else activeFilters.set(category, [value]);
+      const addActiveFilter = (category, value, key, clear) => {
+        if (value) activeFilters.set(key, { category, value, clear });
       };
-      const addActiveChoice = (category, choices, key) => {
+      const addActiveChoice = (category, choices, key, clear) => {
         const choice = choices.find(([value]) => value === key);
-        if (choice) addActiveFilter(category, T(choice[1]));
+        if (choice) addActiveFilter(category, T(choice[1]), category + ":" + key, clear);
       };
+      const screen = screenSize(), phone = screen === "phone", desktop = screen === "desktop";
+      const owner = getActor(), canSelect = !!owner && can("invites");
+      const grouping = views.sync(owner, phone, window.RSVP_ADMIN_PREFERENCES.invitesGrouping);
+      const combined = views.current === "combined", isDelivery = views.current === "delivery";
+      const responses = views.current === "responses";
       overviewCounters.clear();
       const sessions = window.RSVP_ADMIN_OVERVIEW.rsvpSessions(store);
       if (!$("inviteSessionTree") || !sessions.some(session => session.id === inviteSessionFilter)) inviteSessionFilter = null;
       renderSessionTree(sessions);
-      addActiveFilter("Sessions", sessions.find(session => session.id === inviteSessionFilter)?.name);
+      addActiveFilter("Sessions", sessions.find(session => session.id === inviteSessionFilter)?.name,
+        "session", () => { inviteSessionFilter = null; });
       const box = $("inviteRows");
-      const screen = screenSize(), phone = screen === "phone", desktop = screen === "desktop";
-      const profile = window.RSVP_ADMIN_PREFERENCES.getInvitesProfile(screen);
-      const required = phone ? ["delivery"] : requiredFields;
-      const owner = getActor(), canSelect = !!owner && can("invites");
+      const canInterestFilter = can("food") && store.settings?.food_enabled !== false;
+      const showFoodInterest = canInterestFilter && store.settings?.food_stage === "interest";
+      const showFoodItems = canInterestFilter && store.settings?.food_stage === "selection";
+      const foodAvailable = showFoodInterest || showFoodItems;
+      const available = views.columns?.filter(([key]) => key !== "food" || foodAvailable);
+      const defaults = available?.map(([key]) => key);
+      const profile = combined ? window.RSVP_ADMIN_PREFERENCES.getInvitesProfile(screen)
+        : { rows: 2, shownFields: defaults, twoRowColumns: defaults, expandedFields: [] };
+      const required = combined ? (phone ? ["delivery"] : requiredFields) : [isDelivery ? "delivery" : "reply"];
       if (!canSelect || selectionOwner !== owner) selecting = false;
       selectionOwner = owner;
-      if (selectionToggle) {
-        selectionToggle.hidden = !canSelect;
-        selectionToggle.setAttribute("aria-pressed", String(selecting));
-        selectionToggle.textContent = T(selecting ? "Done" : "Select");
-      }
+      selectionToggle.hidden = !canSelect;
+      selectionToggle.title = T(selecting ? "Done" : "Select");
+      selectionToggle.setAttribute("aria-label", selectionToggle.title);
+      selectionToggle.setAttribute("aria-pressed", String(selecting));
       box.replaceChildren();
-      const { rowLayout, shown } = renderShownFields(screen, profile, required);
+      const { rowLayout, shown } = renderShownFields(screen, profile, required, available);
       box.dataset.screen = screen;
       box.dataset.rows = String(rowLayout);
       box.dataset.selecting = String(selecting);
-      const choices = rowLayout === 1 ? [...shown, ...required] : [
+      const choices = !combined || rowLayout === 1 ? [...shown, ...required] : [
         ...(!phone || shown.has("householdInfo") ? ["householdInfo"] : []),
         ...columnGroups.filter(([key]) => required.includes(key) || shown.has(key)).flatMap(([, , fields]) => fields),
       ];
@@ -662,33 +636,32 @@
       const expandedFields = new Set(desktop ? [] : profile.expandedFields);
       const searchText = $("inviteSearch").value.trim();
       const search = searchText.toLowerCase(), all = overviewModels(store);
-      addActiveFilter("Search", searchText);
-      const grouping = syncGrouping();
-      if (grouping === "none") {
-        const names = new Intl.Collator(window.RSVP_I18N.locale(), { sensitivity: "base" });
-        all.sort((a, b) => names.compare(R.householdName(a.h), R.householdName(b.h)));
-      }
-      const filters = [
-        ["needs-draft", "No drafts", (r) => !r.latest],
-        ["review", "Review", (r) => r.latest?.status === "draft"],
-        ["ready", "Ready", (r) => r.ready],
-        ["sent", "Sent", (r) => r.sent],
-        ["unseen", "interface.messages.invites_unseen", invitationNotSeen],
-        ["seen", "Seen", (r) => r.seen],
-        ["awaiting", "Waiting Reply", (r) => r.sent && !r.replied],
-        ["replied", "Replied", (r) => r.replied],
-      ];
+      addActiveFilter("Search", searchText, "search", () => { $("inviteSearch").value = ""; });
+      if (grouping === "none" || views.customSort) views.sort(all);
+      const filters = views.filters(foodAvailable ? store.settings.food_stage : null);
       const countHost = $("inviteOverviewCounts");
       const statusTotal = $("inviteStatusTotal");
       if (statusTotal) {
         statusTotal.textContent = String(all.length);
         overviewCounters.set(statusTotal, ({ models }) => models.length);
       }
-      if (countHost) renderCountFilters(countHost, filters.map(([key, label, test]) =>
-        [key, label, all.filter(test).length, ({ models }) => models.filter(test).length]),
-        inviteOverviewFilter, "inviteFilter", next => { inviteOverviewFilter = next; });
-      else inviteOverviewFilter = "all";
-      addActiveChoice("Invites", filters, inviteOverviewFilter);
+      if (countHost) {
+        const overviewFilters = filters.filter(({ key, facet }) => facet !== "food" && !["not-sent", "incomplete"].includes(key));
+        countHost.replaceChildren(...overviewFilters.map(({ key, label, facet, test }, index) => {
+          const title = key === "needs-draft" ? "No drafts" : key === "awaiting" ? "Waiting Reply" : label;
+          const button = countFilterButton(T(title), all.filter(test).length, views.active.get(facet) === key,
+            ({ models }) => models.filter(test).length);
+          button.dataset.inviteFilter = key;
+          button.addEventListener("click", () => {
+            views.change(facet, key);
+            render();
+            countHost.children[index]?.focus({ preventScroll: true });
+          });
+          return button;
+        }));
+      }
+      for (const { key, label, facet } of filters)
+        if (views.active.get(facet) === key) addActiveFilter("Invites", T(label), key, () => views.active.delete(facet));
       const attendanceHost = $("inviteAttendanceCounts");
       const attendanceChoices = [
         ["attending", "Attending"], ["declined", "Not attending"], ["pending", "Unanswered"],
@@ -699,32 +672,42 @@
       }),
         inviteAttendanceFilter, "inviteAttendanceFilter", next => { inviteAttendanceFilter = next; });
       else inviteAttendanceFilter = "all";
-      addActiveChoice("RSVP", attendanceChoices, inviteAttendanceFilter);
+      addActiveChoice("RSVP", attendanceChoices, inviteAttendanceFilter, () => { inviteAttendanceFilter = "all"; });
       const matchesGroups = renderGroupTrees(store, all, addActiveFilter);
       const languageHost = $("inviteLanguageFilter"), serviceHost = $("inviteChannelFilter");
       const householdLanguage = row => row.h.language || store.settings?.default_language || "en";
-      if (languageHost) {
-        const languageChoices = languages();
-        // Existing households can retain a disabled language; All must still show them.
-        for (const code of new Set(all.map(householdLanguage))) {
-          if (!languageChoices.some(([key]) => key === code))
-            languageChoices.push(languages(code).find(([key]) => key === code) || [code, code.toUpperCase()]);
+      const extras = [];
+      function optionFacet(key, label, options, selected) {
+        const list = options.map(([id, name]) => R.dom("option", { value: id }, name));
+        const value = selected.size === 1 ? [...selected][0] : "";
+        if (selected.size > 1) {
+          const custom = R.dom("option", { value: "multi", disabled: true }, T("interface.messages.invites_count_selected", { count: selected.size }));
+          list.push(custom);
         }
-        renderOptionFilter(languageHost, languageChoices, languageSelection, all, householdLanguage);
-        for (const key of languageSelection) addActiveChoice("Language", languageChoices, key);
-      } else languageSelection.clear();
-      if (serviceHost) {
-        const serviceChoices = Object.entries(serviceLabels);
-        renderOptionFilter(serviceHost, serviceChoices, serviceSelection, all, row => row.service);
-        for (const key of serviceSelection) addActiveChoice("Services", serviceChoices, key);
-      } else serviceSelection.clear();
-      const canInterestFilter = can("food") && store.settings?.food_enabled !== false;
-      const showFoodInterest = canInterestFilter && store.settings?.food_stage === "interest";
-      const showFoodItems = canInterestFilter && store.settings?.food_stage === "selection";
-      const foodAvailable = showFoodInterest || showFoodItems;
+        extras.push([key, label, list, selected.size > 1 ? "multi" : value, next => {
+          selected.clear();
+          if (next) selected.add(next);
+        }]);
+      }
+      const languageChoices = languages();
+      // Existing households can retain a disabled language.
+      for (const code of new Set(all.map(householdLanguage))) {
+        if (!languageChoices.some(([key]) => key === code))
+          languageChoices.push(languages(code).find(([key]) => key === code) || [code, code.toUpperCase()]);
+      }
+      const serviceChoices = Object.entries(serviceLabels);
+      for (const [key, label, choices, selected, host, read] of [
+        ["service", "Services", serviceChoices, serviceSelection, serviceHost, row => row.service],
+        ["language", "Language", languageChoices, languageSelection, languageHost, householdLanguage],
+      ]) {
+        renderOptionFilter(host, choices, selected, all, read);
+        for (const value of selected) addActiveChoice(label, choices, value, () => selected.delete(value));
+        optionFacet(key, label, choices.map(([id, name]) => [id, T(name)]), selected);
+      }
+      optionFacet("group", "Group", planningConfiguration().groups.map(group => [group.id, groupLabel(group.id)]), groupSelections.top);
       const showFood = rowLayout === 1 && displayedFields.has("food") && foodAvailable;
-      const showReplyFood = displayedFields.has("reply") && (rowLayout === 2 ? foodAvailable : showFood);
-      const showFoodColumn = showFood && (showFoodItems || !showReplyFood);
+      const showReplyFood = combined && displayedFields.has("reply") && (rowLayout === 2 ? foodAvailable : showFood);
+      const showFoodColumn = responses ? foodAvailable && displayedFields.has("food") : showFood && (showFoodItems || !showReplyFood);
       const foodHost = $("inviteFoodCounts");
       if (!canInterestFilter || !foodHost) inviteInterestFilter = "all";
       if (foodHost) {
@@ -737,24 +720,24 @@
           renderCountFilters(foodHost, foodChoices
             .map(([key, label]) => [key, label, counts[key], ({ food }) => food?.[key] ?? 0]),
             inviteInterestFilter, "inviteFoodFilter", next => { inviteInterestFilter = next; });
-          addActiveChoice("Food interest", foodChoices, inviteInterestFilter);
+          addActiveChoice("Food interest", foodChoices, inviteInterestFilter, () => { inviteInterestFilter = "all"; });
         } else foodHost.replaceChildren();
       }
       renderActiveFilters(activeFilters);
-      const matchesFilters = (r) =>
-        (!search ||
+      const matchesSearch = (r) => !search ||
           [R.householdName(r.h), r.contactName, r.contactValue]
             .join(" ")
             .toLowerCase()
-            .includes(search)) &&
-        matchesGroups(r) &&
+            .includes(search);
+      const matchesFilters = r => matchesSearch(r) && matchesGroups(r) &&
         (!inviteSessionFilter || r.total > 0) &&
         (inviteAttendanceFilter === "all" || r.attendance[inviteAttendanceFilter] > 0) &&
         (!languageSelection.size || languageSelection.has(householdLanguage(r))) &&
         (!serviceSelection.size || serviceSelection.has(r.service)) &&
         (!canInterestFilter || inviteInterestFilter === "all" ||
           window.RSVP_ADMIN_OVERVIEW.foodInterestStatus(store, r.h) === inviteInterestFilter);
-      const test = filters.find(([key]) => key === inviteOverviewFilter)?.[2] || (() => true);
+      const test = views.draw({ items: filters, models: all, phone, matches: matchesFilters, matchesSearch,
+        extras, hasFilters: activeFilters.size > (searchText ? 1 : 0) });
       const visible = all.filter(model => test(model) && matchesFilters(model));
       renderSeenSummary(visible);
       visibleHouseholdIds = visible.map(model => model.h.id);
@@ -762,21 +745,27 @@
       const showPreview = canPreviewGuest();
       const showEdit = !store.settings?.is_published && can("households", "edit");
       const showText = window.RSVP_ADMIN_PREFERENCES.invitesShowText;
-      const stackedPhone = phone && rowLayout === 2;
+      const stackedPhone = combined && phone && rowLayout === 2;
       const columns = [
         { key: "identity", label: "Household" },
-        ...visibleFields.flatMap(([key, label]) => {
+        ...(available || visibleFields).flatMap(([key, label]) => {
+          if (!combined) return displayedFields.has(key) ? [{ key, label }] : [];
           if (key === "food" || !displayedFields.has(key) || rowLayout === 2 && ["householdInfo", "recipient"].includes(key)) return [];
           return [{ key, label }];
         }),
-        ...(showFoodColumn ? [{ key: "food", label: "Food" }] : []),
+        ...(combined && showFoodColumn ? [{ key: "food", label: "Food" }] : []),
         ...(selecting && !stackedPhone ? [{ key: "selection", label: "" }] : []),
       ];
-      const phonePrimaryKeys = ["identity", "delivery", "reply", "selection"];
-      const primaryColumns = phone ? columns.filter(({ key }) => phonePrimaryKeys.includes(key)) : columns;
-      const phoneExtras = phone ? columns.filter(({ key }) => !phonePrimaryKeys.includes(key)) : [];
+      const phonePrimaryKeys = combined ? ["identity", "delivery", "reply", "selection"]
+        : isDelivery ? ["identity", "delivery", "visits", "selection"] : ["identity", "reply", "food", "selection"];
+      const compact = combined ? phone : !detailScreen.matches;
+      const primaryColumns = compact ? columns.filter(({ key }) => phonePrimaryKeys.includes(key)) : columns;
+      const phoneExtras = compact && (combined || rowLayout === 1)
+        ? columns.filter(({ key }) => !phonePrimaryKeys.includes(key)) : [];
       box.style.setProperty("--invite-columns", primaryColumns.map(col =>
         col.key === "selection" ? (desktop ? "74px" : "44px") :
+        !combined && compact ? (col.key === "identity" ? "minmax(0, 1.18fr)" : "minmax(0, 1fr)") :
+        ["attending", "declined", "pending", "notes"].includes(col.key) ? "minmax(0, .8fr)" :
         col.key === "identity" ? "minmax(0, 1.5fr)" :
         col.key === "householdInfo" ? "minmax(0, .8fr)" :
         col.key === "serviceInfo" ? "minmax(var(--invite-copy-track-min, 0px), .8fr)" :
@@ -785,6 +774,7 @@
       const heading = R.dom("div", { class: "invite-overview-heading" });
       for (const col of primaryColumns) {
         const cell = R.dom("span", { class: col.key === "selection" ? "invite-overview-select" : "invite-column-label" }, col.label ? T(col.label) : "");
+        cell.dataset.inviteColumn = col.key;
         heading.append(cell);
       }
       if (selecting) {
@@ -811,7 +801,7 @@
           selection = R.dom("span", { class: "invite-overview-select" }),
           name = R.householdName(h);
         identity.append(R.dom("strong", { class: "invite-compact-name" }, name));
-        const meta = T("interface.messages.count_guests", { count: model.guests }) + " · " +
+        const meta = T(model.guests === 1 ? "interface.messages.count_guest" : "interface.messages.count_guests", { count: model.guests }) + " · " +
           (h.language || store.settings?.default_language || "en").toUpperCase();
         const householdInfo = R.dom("span", { class: "invite-overview-household-info" });
         householdInfo.append(R.dom("small", { class: "muted invite-household-meta" }, meta));
@@ -832,11 +822,21 @@
         const delivery = R.dom("span", { class: "invite-overview-delivery" }),
           invitationActions = R.dom("span", { class: "invite-copy-options" }),
           sendFeedback = R.dom("span", { class: "invite-send-feedback" });
-        const deliveryTime = rowLayout === 2 ? R.dom("time", { class: "muted invite-delivery-time" }) : null;
+        const visits = R.dom("span", { class: "invite-visits" });
+        const visitLabel = R.dom("span", { class: "invite-status" });
+        visits.append(visitLabel);
+        const activity = R.dom("span", { class: "invite-activity" });
+        const deliveryTime = rowLayout === 2 || isDelivery ? R.dom("time", { class: "muted invite-delivery-time" }) : null;
         function renderDeliveryTime() {
           if (!deliveryTime) return;
           const visit = model.seen && model.h.last_visited_at;
-          const instant = visit || model.lastSent;
+          const instant = isDelivery ? window.RSVP_ADMIN_INVITE_VIEWS.latestActivity(model) : visit || model.lastSent;
+          if (isDelivery) {
+            const count = Number(model.h.visit_count);
+            visitLabel.textContent = model.seen ? (count > 1 ? T("interface.messages.invites_seen_count", { count }) : T("Seen")) :
+              invitationNotSeen(model) ? T("interface.messages.invites_unseen") : "–";
+            visitLabel.dataset.tone = model.seen ? "positive" : "";
+          }
           deliveryTime.hidden = !instant;
           if (!instant) {
             deliveryTime.removeAttribute("datetime");
@@ -846,7 +846,8 @@
             return;
           }
           deliveryTime.dateTime = instant;
-          const date = adminTime(instant), label = T(visit ? "Last visit" : "Last sent") + " · " + date;
+          const date = adminTime(instant);
+          const label = T(instant === visit ? "Last visit" : instant === model.lastSent ? "Last sent" : "Last activity") + " · " + date;
           deliveryTime.title = label;
           deliveryTime.setAttribute("aria-label", label);
           deliveryTime.textContent = date;
@@ -882,8 +883,8 @@
           text?.append(R.dom("span", { class: "invite-copy-pill" }, T("Text")));
           invitationActions.replaceChildren(primary);
           refreshInvitationLabel = () => {
-            let label = defaultLabel;
-            if (model.seen) {
+            let label = isDelivery ? T({ ready: "Ready", sent: "Sent" }[status] || (model.latest ? defaultLabel : "No draft")) : defaultLabel;
+            if (model.seen && !isDelivery) {
               const count = Number(model.h.visit_count);
               label = count > 1 ? T("interface.messages.invites_seen_count", { count }) : T("Seen");
             }
@@ -922,10 +923,10 @@
         }
         renderInvitationActions();
         renderSendFeedback();
-        if (phone && rowLayout === 2) delivery.append(R.dom("small", { class: "muted invite-phone-field-label" }, T("Invitation")));
+        if (stackedPhone) delivery.append(R.dom("small", { class: "muted invite-phone-field-label" }, T("Invitation")));
         delivery.append(invitationActions, sendFeedback);
         if (deliveryTime) {
-          delivery.append(deliveryTime);
+          (isDelivery ? activity : delivery).append(deliveryTime);
           renderDeliveryTime();
         }
         const reply = R.dom("span", { class: "invite-overview-reply" }),
@@ -943,13 +944,20 @@
         if (expandedFields.has("recipient")) expandedField("recipient", "Recipient", model.contactName, recipientCopy());
         const expandedReply = expandedField("reply", "RSVP");
         const expandedFood = foodAvailable ? expandedField("food", "Food") : null;
+        const attendanceCells = {};
+        const notes = R.dom("span", { class: "invite-response-notes" });
+        const numbers = R.dom("small", { class: "muted invite-attendance" });
+        if (responses) {
+          for (const key of ["attending", "declined", "pending"])
+            attendanceCells[key] = R.dom("span", { class: "invite-answer-number" });
+        }
         function renderReplyStatus(foodStore = store) {
           const status = model.replied
             ? T("interface.messages.invites_replied_attendance", { attending: model.attendance.attending, total: model.total })
             : T(model.answers
                 ? "Partly answered"
                 : model.sent
-                  ? "Awaiting reply"
+                  ? phone && combined ? "Waiting" : "Awaiting reply"
                   : "No reply");
           const interest = model.h.food_interest;
           const quantity = showFoodItems && (showFoodColumn || showReplyFood || expandedFood)
@@ -963,20 +971,62 @@
           replyStatus.textContent = compactFood ? status + " · " + compactFood : status;
           replyFood.hidden = !showReplyFood || !replyAnswer;
           replyFood.textContent = !replyFood.hidden ? T("interface.messages.invites_food_answer", { answer: replyAnswer }) : "";
-          if (showFoodColumn) {
+          if (showFoodColumn && !responses) {
             foodBadge.textContent = answer || "–";
             if (showFoodInterest) {
               foodBadge.dataset.foodInterest = window.RSVP_ADMIN_OVERVIEW.foodInterestStatus(foodStore, model.h);
               foodInterest.setAttribute("aria-label", T("Food interest") + ": " + foodBadge.textContent);
             }
           }
+          if (combined || responses) {
+            replyStatus.className = "invite-status";
+            replyStatus.dataset.tone = model.replied ? "positive" : model.answers || model.sent ? "pending" : "";
+          }
+          if (responses) {
+            const counts = model.attendance;
+            replyStatus.textContent = model.replied ? T("Replied") : model.answers ? T("Incomplete") : model.sent ? T("Waiting") : "–";
+            for (const [key, cell] of Object.entries(attendanceCells)) cell.textContent = model.total ? counts[key] : "–";
+            const metrics = [["attending", "Yes"], ["declined", "No"], ["pending", "Pending"]]
+              .filter(([key]) => displayedFields.has(key) && counts[key] > 0);
+            numbers.textContent = model.total ? metrics.map(([key, label]) =>
+              counts[key] + " " + T(label)).join(" · ") : "";
+            const comment = foodStore.submissions?.find(record => record.id === model.h.latest_rsvp_submission_id)?.comment;
+            notes.replaceChildren();
+            if (comment) {
+              const button = popupTrigger(model.h, "rsvp");
+              button.textContent = T("Comment");
+              button.setAttribute("aria-label", T("Comment") + " · " + name);
+              notes.append(button);
+            } else if (!compact || rowLayout === 1) notes.textContent = "–";
+            if (showFoodColumn) {
+              const state = window.RSVP_ADMIN_INVITE_VIEWS.foodStatus(model, foodStore.settings.food_stage);
+              foodBadge.className = "invite-status";
+              foodBadge.dataset.tone = state === "food-confirmed" ? "positive" : state ? "pending" : "";
+              foodBadge.textContent = state === "food-confirmed" ? compact && answer ? "✓ " + answer : T("Food confirmed") : state ? T("Pending") : "–";
+              if (state === "food-confirmed") foodBadge.setAttribute("aria-label", T("Food confirmed") + " " + answer);
+              else foodBadge.removeAttribute("aria-label");
+              replyFood.hidden = !answer || compact && state === "food-confirmed";
+              replyFood.textContent = answer;
+            }
+          }
           if (expandedReply) expandedReply.textContent = status;
           if (expandedFood) expandedFood.textContent = answer || "–";
         }
-        if (phone && rowLayout === 2) reply.append(R.dom("small", { class: "muted invite-phone-field-label" }, T("RSVP")));
+        if (stackedPhone) reply.append(R.dom("small", { class: "muted invite-phone-field-label" }, T("RSVP")));
         reply.append(replyStatus);
         renderReplyStatus();
-        if (rowLayout === 2) {
+        if (rowLayout === 2 && !combined) {
+          if (compact && isDelivery) {
+            if (displayedFields.has("recipient")) identity.append(recipient);
+            if (displayedFields.has("serviceInfo")) delivery.append(serviceInfo);
+            if (displayedFields.has("activity")) (displayedFields.has("visits") ? visits : delivery).append(activity);
+          } else identity.append(householdInfo);
+          if (responses) {
+            if (compact) reply.append(numbers);
+            if (showFoodColumn) foodInterest.append(replyFood);
+            if (compact && displayedFields.has("notes")) (showFoodColumn ? foodInterest : identity).append(notes);
+          }
+        } else if (rowLayout === 2) {
           if (displayedFields.has("householdInfo")) identity.append(householdInfo);
           if (displayedFields.has("recipient")) serviceInfo.append(recipient);
           reply.append(replyFood);
@@ -1047,7 +1097,9 @@
           selection.append(select);
           if (stackedPhone) identity.append(selection);
         }
-        const cells = { identity, householdInfo, recipient, serviceInfo, delivery, reply, food: foodInterest, selection };
+        const cells = { identity, householdInfo, recipient, serviceInfo, delivery, visits, activity, reply,
+          ...attendanceCells, notes, food: foodInterest, selection };
+        for (const col of columns) cells[col.key].dataset.inviteColumn = col.key;
         for (const col of primaryColumns) summary.append(cells[col.key]);
         if (phoneExtras.length) {
           const details = R.dom("span", { class: "invite-phone-extras" });
@@ -1102,6 +1154,7 @@
         if (section !== list && section.childElementCount > 1) list.append(section);
       }
       function inTreeOrder(members, tree) {
+        if (views.customSort) return members;
         const models = new Map(members.map(model => [model.h.id, model]));
         return tree.map(household => models.get(household.id)).filter(Boolean);
       }
@@ -1167,7 +1220,7 @@
         }
       } else drawGroup(list, all);
       let inactiveShown = false;
-      if (can("invites") && inviteOverviewFilter === "all" && inviteInterestFilter === "all" && inviteAttendanceFilter === "all") {
+      if (can("invites") && !views.active.size && inviteInterestFilter === "all" && inviteAttendanceFilter === "all") {
         const activeIds = new Set(all.map(model => model.h.id));
         const historyIds = new Set(store.queue.map(record => record.household_id));
         const inactive = ordered(store.households.filter(h => !activeIds.has(h.id) && historyIds.has(h.id)), "household_name")
@@ -1179,7 +1232,7 @@
       }
       const empty = R.dom("p", { class: "muted" });
       function renderEmpty(models) {
-        empty.textContent = T(inviteOverviewFilter === "needs-draft" && models.every(model => model.latest)
+        empty.textContent = T(views.active.get("delivery") === "needs-draft" && models.every(model => model.latest)
           ? "No households need a draft."
           : "No households match these filters.");
         if (!visibleHouseholdIds.length && !inactiveShown) {
@@ -1213,6 +1266,7 @@
           return;
         }
         const models = overviewModels(getOverviewStore());
+        if (grouping === "none" || views.customSort) views.sort(models);
         const previousIds = new Set(visibleHouseholdIds), changedIds = new Set(ids);
         const matches = models.filter(model => changedIds.has(model.h.id)
           ? test(model) && matchesFilters(model) : previousIds.has(model.h.id));
@@ -1235,7 +1289,7 @@
             if (section !== list && section.childElementCount === 1) section.remove();
             if (restoreFocus) {
               const filter = countHost?.querySelector('[aria-pressed="true"]');
-              (filter?.getClientRects().length ? filter : $("inviteSearchToggle"))?.focus({ preventScroll: true });
+              (filter?.getClientRects().length ? filter : $("inviteQuickFilters").firstChild)?.focus({ preventScroll: true });
             }
           } else if (next && destinations.has(id)) {
             const { section, ids: siblings } = destinations.get(id);
@@ -1276,20 +1330,20 @@
       return group;
     }
 
-    function resetFilters() {
-      inviteOverviewFilter = "all";
+    function resetFilters(keepSearch = false) {
+      views.active.clear();
       inviteInterestFilter = "all";
       inviteAttendanceFilter = "all";
       inviteSessionFilter = null;
       for (const selected of Object.values(groupSelections)) selected.clear();
       languageSelection.clear();
       serviceSelection.clear();
-      $("inviteSearch").value = "";
+      if (!keepSearch) $("inviteSearch").value = "";
     }
     clearFiltersButton.addEventListener("click", () => {
       resetFilters();
       render();
-      $("inviteSearchToggle")?.focus({ preventScroll: true });
+      $("inviteQuickFilters").firstChild.focus({ preventScroll: true });
     });
 
     function openHousehold(householdId, recordId) {
@@ -1303,13 +1357,68 @@
       row.scrollIntoView({ block: "nearest" });
       openInvitation(householdId, row.querySelector("[data-invitation-popup-trigger]"), recordId, true);
     }
+    function listContext() {
+      return { responses: views.current === "responses",
+        followingUp: views.active.has("reply") || views.active.has("visits") || views.active.get("delivery") === "sent" };
+    }
+    function followUp(kind, id, trigger) {
+      if (!getActor() || !can("invites", "edit") || !visibleHouseholdIds.includes(id)) return;
+      const latest = getOverviewStore().households.find(household => household.id === id);
+      const model = currentModel(id);
+      if (!model || model.replied || !latest || latest.rsvp_state === "locked" || latest.latest_rsvp_submission_id) {
+        render();
+        return;
+      }
+      if (kind === "late") {
+        openRsvp(id, trigger);
+        const dialog = window.RSVP_POPUPS.get("invites-rsvp-editor");
+        if (dialog?.dataset.householdId === id) dialog.querySelector('[data-rsvp-action="late"]:enabled')?.click();
+      } else if (kind === "reminder" && getStore().settings?.is_published && model.latest?.status === "sent") {
+        openInvitation(id, trigger, model.latest.id);
+        const form = invitationPopup?.body.querySelector('form[data-form-key*=":reminder:"]');
+        if (!form) return;
+        const message = form.querySelector("textarea") || form;
+        for (let node = message.parentElement; node && node !== invitationPopup.body; node = node.parentElement)
+          if (node.matches("details")) node.open = true;
+        message.focus({ preventScroll: true });
+        message.scrollIntoView({ block: "nearest" });
+      }
+    }
+    function exportResponses(ids) {
+      if (!getActor() || !can("invites") || views.current !== "responses") return;
+      const store = getOverviewStore();
+      const food = can("food") && store.settings.food_enabled;
+      const selected = new Set(ids);
+      const scope = new Map(overviewModels(store).map(model => [model.h.id, model]));
+      const data = [["Household", "RSVP", "Attending", "Declined", "Pending", ...(food ? ["Food"] : [])].map(label => T(label))];
+      for (const id of visibleHouseholdIds) {
+        if (!selected.has(id) || !scope.has(id)) continue;
+        const model = scope.get(id);
+        const state = window.RSVP_ADMIN_INVITE_VIEWS.foodStatus(model, store.settings.food_stage);
+        const row = [R.householdName(model.h), T(model.replied ? "Replied" : model.answers ? "Incomplete" : model.sent ? "Waiting" : "Not sent"),
+          model.attendance.attending, model.attendance.declined, model.attendance.pending];
+        if (food) row.push(state === "food-confirmed" ? T("Food confirmed") : state ? T("Food pending") : "");
+        data.push(row);
+      }
+      if (data.length === 1) return;
+      // Spreadsheet applications can evaluate formulas even in quoted fields.
+      const quote = value => {
+        const text = String(value).replaceAll('"', '""');
+        return '"' + (/^\s*[=+@-]/.test(text) ? "'" : "") + text + '"';
+      };
+      R.dl("rsvp-responses.csv", "\ufeff" + data.map(row => row.map(quote).join(",")).join("\r\n"), "text/csv;charset=utf-8");
+    }
     function renderScreenChange() {
       if ($("inviteRows").dataset.screen !== screenSize() && getActor() && getStore().settings && can("invites")) render();
     }
     desktopScreen.addEventListener("change", renderScreenChange);
     tabletScreen.addEventListener("change", renderScreenChange);
-    selectionToggle?.addEventListener("click", () => {
+    detailScreen.addEventListener("change", () => {
+      if (views.current !== "combined" && getActor() && getStore().settings && can("invites")) render();
+    });
+    selectionToggle.addEventListener("click", () => {
       if (!getActor() || !can("invites")) return;
+      views.close();
       if (selecting) {
         selecting = false;
         // The bulk controller refreshes the list after clearing its selection.
@@ -1320,24 +1429,13 @@
       }
       selectionToggle.focus({ preventScroll: true });
     });
-    quickGrouping.addEventListener("change", event => {
-      groupingOverride = event.target.value === groupingDefault ? undefined : event.target.value;
-      render();
-    });
-    quickGrouping.addEventListener("keydown", event => {
-      if (event.key !== "Escape" || !quickGrouping.open) return;
-      event.preventDefault();
-      event.stopPropagation();
-      quickGrouping.open = false;
-      quickGrouping.querySelector("summary").focus();
-    });
     function closeOutsideToolbarChoice(event) {
       const dropdown = document.querySelector(".invite-toolbar-choice[open]");
       if (dropdown && !dropdown.contains(event.target)) dropdown.open = false;
     }
     document.addEventListener("pointerdown", closeOutsideToolbarChoice);
     document.addEventListener("focusin", closeOutsideToolbarChoice);
-    return { render, openHousehold, refreshInvitationActivity, refreshOverviewCounts,
+    return { render, openHousehold, refreshInvitationActivity, refreshOverviewCounts, listContext, followUp, exportResponses,
       focusInvitation(householdId, recordId) {
         return invitationPopup?.dialog.dataset.householdId === householdId && reconcileInvitation(recordId);
       },

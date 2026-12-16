@@ -205,6 +205,7 @@ client.rpc=async(name,args)=>{
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "open history fits a narrow screen");
       await closeHouseholdPopup(popup);
     }
+    await page.locator("#inviteOverviewToggle").click();
     await page.locator('[data-invite-filter="needs-draft"]').click();
     assert.equal(await inactive.count(), 0, "inactive households do not contribute to draft generation");
     await page.locator('[data-invite-filter="needs-draft"]').click();

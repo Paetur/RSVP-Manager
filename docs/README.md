@@ -3,14 +3,14 @@
 Choose the page that matches what you want to do.
 
 - [Getting started](GettingStarted.md) — keyboard and phone navigation, publication, editing and event planning.
-- [Guests](Guests.md) — invitation links, replies, food contributions, photographer credit, upload receipts and the guest album.
-- [Households and invitations](HouseholdsAndInvites.md) — people, sessions, delivery and reminders.
+- [Guests](Guests.md) — invitation links, replies, food contributions, guest albums, captions and upload receipts.
+- [Households and invitations](HouseholdsAndInvites.md) — people, sessions, invitation delivery, reminders and [response exports](HouseholdsAndInvites.md#find-households-to-follow-up-with).
 - [Food and recipes](FoodAndRecipes.md) — categories, quantities, household commitments and recipes.
 - [Other](Other.md) — practical jobs and things to bring.
 - [Languages](Languages.md) — your interface language and translated event content.
 - [Administrators](Administrators.md) — invitations, access and sessions.
-- [Database and backups](Backups.md) — keeping/restoring backups and guarded application-data wiping.
-- [Photo Sharing](PhotoSharing.md) — guest access, Drive setup, storage plans, upload limits, photo preparation, review and recovery.
+- [Database and backups](Backups.md) — export, restore, [privacy cleanup](Backups.md#privacy-cleanup) and data wiping.
+- [Photo Sharing](PhotoSharing.md) — guest access, storage plans, uploads, [albums and comments](PhotoSharing.md#albums-captions-and-comments), review and recovery.
 - [Frequently asked questions](FAQ.md).
 
 ## Setup and maintenance
@@ -18,6 +18,8 @@ Choose the page that matches what you want to do.
 - [Encrypted backups](BackupEncryption.md) — optional password protection, browser requirements and file format.
 
 - [Automatic cloud setup](AutomaticSetup.md) — trusted local seven-step companion, credentials, retries and public configuration.
+
+- [Manual Studio setup](StudioSetup.md) — first installation, required Edge Functions and optional Photo Sharing and Shortcuts files.
 
 - [Existing installations](#existing-installations) — use scoped updates for current changes and reserve the installer for empty databases.
 

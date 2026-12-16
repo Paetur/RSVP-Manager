@@ -1,5 +1,5 @@
 // Server configuration only: exact origins, no wildcard or request-derived redirects.
-export function siteOrigin(value) {
+export function siteOrigin(value: unknown) {
   if (typeof value !== "string" || !value.trim())
     throw new Error(
       "RSVP_SITE_ORIGIN must be configured for this installation",
@@ -20,7 +20,7 @@ export function siteOrigin(value) {
   return url.origin;
 }
 // The allowed origin remains exact; the configured base URL scopes trusted email redirects.
-export function siteURL(value, origin) {
+export function siteURL(value: unknown, origin: string) {
   const raw = value === undefined ? origin + "/" : value;
   if (
     typeof raw !== "string" ||
@@ -46,7 +46,7 @@ export function siteURL(value, origin) {
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.href;
 }
-export function corsHeaders(origin) {
+export function corsHeaders(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",

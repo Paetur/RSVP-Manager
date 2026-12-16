@@ -1,16 +1,5 @@
 /* Database tabs and backup controls. */
-.database-panel {
-  min-width: 0;
-}
-.database-panel .database-tab-panel {
-  min-width: 0;
-}
-.database-tabs {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-.database-tabs button[hidden],
-.database-panel .database-tab-panel[hidden] {
+.database-tabs button[hidden] {
   display: none;
 }
 .database-backend-current {

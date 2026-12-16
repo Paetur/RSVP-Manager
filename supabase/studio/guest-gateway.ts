@@ -1,11 +1,11 @@
-// Generated Studio entrypoint for RSVP Manager 0.15.0.
+// Generated Studio entrypoint for RSVP Manager 0.16.0.
 // Paste the COMPLETE file into index.ts for guest-gateway.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
 
-// Source: supabase/functions/_shared/site-origin.mjs
+// Source: supabase/functions/_shared/site-origin.ts
 // Server configuration only: exact origins, no wildcard or request-derived redirects.
-export function siteOrigin(value) {
+export function siteOrigin(value: unknown) {
   if (typeof value !== "string" || !value.trim())
     throw new Error(
       "RSVP_SITE_ORIGIN must be configured for this installation",
@@ -26,7 +26,7 @@ export function siteOrigin(value) {
   return url.origin;
 }
 // The allowed origin remains exact; the configured base URL scopes trusted email redirects.
-export function siteURL(value, origin) {
+export function siteURL(value: unknown, origin: string) {
   const raw = value === undefined ? origin + "/" : value;
   if (
     typeof raw !== "string" ||
@@ -52,7 +52,7 @@ export function siteURL(value, origin) {
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.href;
 }
-export function corsHeaders(origin) {
+export function corsHeaders(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -64,9 +64,9 @@ export function corsHeaders(origin) {
   };
 }
 
-// Source: supabase/functions/_shared/request-body.mjs
+// Source: supabase/functions/_shared/request-body.ts
 // Enforce byte limits while reading, even without Content-Length.
-export async function readLimitedBody(request, maxBytes) {
+export async function readLimitedBody(request: Request | Response, maxBytes: number) {
   if (Number(request.headers.get('content-length')) > maxBytes) throw new RangeError('Request too large');
   if (!request.body) return '';
 

@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.16.0
+
+- **Invites** now has **Combined**, **Delivery** and **Responses** views. Switch views without losing your search, filters or selection. Combine **Seen** and **Waiting** to find households that opened the invitation and still need to reply. In Responses, select households to export a CSV or choose an eligible household to follow up with. [Invites guide](HouseholdsAndInvites.md#find-households-to-follow-up-with)
+- **Personal invitation** keeps the welcome visible after submission. Guests can expand Venue, RSVP and Food independently when completed responses collapse. Unanswered questions stay open. The Review button stays within reach at the bottom of the screen. [Guest guide](Guests.md#attendance)
+- **Photo Sharing** brings Albums, All photos and Upload photos together. Guests see only the options available to them and can browse during uploads. All photos groups pictures by album and upload date, showing each picture once. [Guest photos](Guests.md#photo-sharing)
+- **Albums and comments** let organizers choose covers, order albums, assign photos to multiple albums and moderate guest comments. Guests can add captions when enabled. Existing organizer photo comments become captions. Review their visibility before opening the gallery to guests. [Album settings](PhotoSharing.md#albums-captions-and-comments)
+- **Photo Review** groups by album, household or status. Sort by filename or choose newest or oldest capture date first. Grid and List omit repeated album titles when grouped by album. Use the pencil to edit a photo in either view. [Review photos](PhotoSharing.md#review-photos)
+- **Navigation** places section tabs above the content. Invites and Photo Review show the current grouping and sort order. The Languages workspace shows item counts for nonempty food categories and keeps the search when you change categories. [Languages](Languages.md)
+- **Deleted invitation drafts** stay deleted across Full restores even when you omit activity logs. Full administrators can preview older deleted draft content under **Settings → Database → Privacy cleanup** before deciding whether to remove it. [Privacy cleanup](Backups.md#privacy-cleanup)
+- **Setup and translations** now match instructions that wrap across lines in English, German and Faroese. After updating, export a fresh CSV v2 to work with the smaller translation catalog. All four Studio downloads use the same typed code as the modular Edge Functions. [Studio setup](StudioSetup.md)
+
+For an existing installation, back up the current project and private photos first. Apply the matching database changes for invitation drafts, albums, comments and translations, then deploy the matching functions and website. Make a new Full backup after the update. [Existing installations](../INSTALL.md#existing-installations)
+
 ## 0.15.0
 
 - **Guest photos** start uploading when guests confirm their file selection. Households can choose the photographer first. **Uploads this session** shows progress, retries and receipts. Guests can correct the credit or remove pending photos during the session. Once uploads close or the limit is reached, the household total replaces the picker. Album access is separate. [Guest photo guide](Guests.md#photo-sharing)

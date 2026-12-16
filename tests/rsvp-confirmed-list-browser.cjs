@@ -1,17 +1,17 @@
 // Actual UI with synthetic APIs only. No live accounts or event data.
-const { chromium } = require("playwright");
-const fs = require("node:fs"),
-  path = require("node:path"),
-  assert = require("node:assert/strict");
+const { chromium, webkit } = require("playwright");
+const assert = require("node:assert/strict");
 const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
-const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
+const { server, mock, extra, stageExtra } = createFoodHarness(
   "rsvp-confirmed-list",
+  { root: process.env.RSVP_TEST_SITE_ROOT },
 );
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const browser = await chromium.launch();
+  const engine = process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium;
+  const browser = await engine.launch();
   try {
-    for (const width of [390, 1024]) {
+    for (const [width, collapse] of [[390, false], [1024, false], [320, true], [1024, true]]) {
       const page = await browser.newPage({ viewport: { width, height: 950 } }),
         errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -37,6 +37,7 @@ const previousRpc = client.rpc;
 client.rpc = async (name, args) => {
   const result = await previousRpc(name, args);
   if (name === "get_public_event_v2") {
+    result.data.event.collapse_completed_responses = ${collapse};
     result.data.sessions.push(
       { id: "open-house", name: "Open house", location_id: "reception-hall" },
       { id: "evening", name: "Evening gathering", location_id: "garden" },
@@ -80,7 +81,24 @@ client.functions.invoke = async (name, request) => {
         .locator("#rsvpRows input[data-guest-id=child][value=declined]")
         .check();
       await page.locator('#rsvpRows input[data-session-id="evening"][value="declined"]').check();
-      await page.locator("#saveRsvp").click();
+      const welcome = page.locator("#invitationCard #invitationDescription");
+      async function visibleWelcome() {
+        assert.equal(await welcome.isVisible(), true);
+        const text = (await welcome.innerText()).trim();
+        assert.ok(text, "the welcome message has content");
+        return text;
+      }
+      const initialWelcome = await visibleWelcome();
+      const footer = page.locator("#guestResponseFooter");
+      const review = footer.locator("#saveRsvp");
+      await review.waitFor();
+      assert.equal(await footer.evaluate(node => {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+        const bar = node.getBoundingClientRect();
+        const note = document.querySelector(".guest-footnote").getBoundingClientRect();
+        return Math.abs(innerHeight - bar.bottom) <= 1 && note.bottom <= bar.top + 1;
+      }), true, "Review stays pinned and the end of the invitation can scroll above it");
+      await review.click();
       const snapshot = () =>
         page
           .locator("#rsvpReviewRows li")
@@ -101,8 +119,23 @@ client.functions.invoke = async (name, request) => {
         document.getElementById("confirmRsvp").classList.contains("hidden"),
       );
       assert.deepEqual(await snapshot(), before);
+      assert.equal(await visibleWelcome(), initialWelcome);
       async function assertVenueDetails() {
+        assert.equal(await footer.isHidden(), true, "a submitted invitation needs no Review footer");
         const venues = page.locator("#guestAttendingVenues");
+        const completed = page.locator("#invitationCard #guestCompletedResponses");
+        assert.equal(await completed.isVisible(), collapse);
+        if (collapse) {
+          const venue = completed.locator("#guestCompletedVenue > summary");
+          const rsvp = completed.locator("#guestCompletedRsvp > summary");
+          assert.equal(await venues.isHidden(), true);
+          assert.match(await venue.locator(".guest-completed-status").innerText(), /^2 /);
+          await venue.press("Enter");
+          assert.equal(await venues.isVisible(), true);
+          assert.equal(await page.locator("#rsvpReview").isHidden(), true);
+          await rsvp.press("Space");
+          assert.equal(await page.locator("#rsvpReview").isVisible(), true);
+        }
         assert.equal(await venues.isVisible(), true);
         assert.deepEqual(await venues.locator("h3").allTextContents(), ["Celebration", "Open house"]);
         assert.equal(await venues.getByText("Reception Road 12", { exact: true }).isVisible(), true);
@@ -119,12 +152,15 @@ client.functions.invoke = async (name, request) => {
           document.querySelector("#rsvpReviewRows li strong")?.textContent ===
           "Ich komme",
       );
+      const translatedWelcome = await visibleWelcome();
+      assert.notEqual(translatedWelcome, initialWelcome);
       assert.deepEqual(
         await page.locator("#rsvpReviewRows li>span").allTextContents(),
         ["Adult Sample", "Child Sample", "Adult Sample"],
       );
       await page.goto(base + "/?ABCDEFGH");
-      await page.locator("#rsvpReview:not(.hidden)").waitFor();
+      await page.locator(collapse ? "#guestCompletedRsvp" : "#rsvpReview").waitFor();
+      assert.equal(await visibleWelcome(), translatedWelcome);
       await assertVenueDetails();
       assert.equal(await page.locator("#rsvpEditor").isHidden(), true);
       assert.equal(await page.locator("#confirmRsvp").isHidden(), true);
@@ -143,7 +179,7 @@ client.functions.invoke = async (name, request) => {
       await page.close();
     }
     console.log(
-      "PASS confirmed RSVP list: same summary before/after confirmation, saved replies on reopen, adult-first order, language changes, no edit/confirm controls and post-lock venue access.",
+      "PASS confirmed RSVP list: welcome after submission and return, saved replies, adult-first order, language changes, independent keyboard disclosures and attending-only venues with collapse on and off.",
     );
   } finally {
     await browser.close();

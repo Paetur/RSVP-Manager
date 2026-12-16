@@ -6,12 +6,12 @@
   <meta name="description" content="A private invitation and RSVP experience.">
   <meta name="referrer" content="no-referrer">
   <title>Event Invitation</title>
-  <link rel="stylesheet" href="css/app.css?v=20261215-design-consistency">
-  <script src="js/translations.js?v=20261215-design-consistency" defer></script><script src="js/interface-overrides.js?v=20261114-guest-food-maintenance" defer></script><script src="js/i18n.js?v=20261115-queued-settings-delivery" defer></script>
+  <link rel="stylesheet" href="css/app.css?v=0.16.0">
+  <script src="js/translations.js?v=0.16.0" defer></script><script src="js/interface-overrides.js?v=20261114-guest-food-maintenance" defer></script><script src="js/i18n.js?v=0.16.0" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js" integrity="sha384-jP+y6mxch/vbLrNpx4basfv6ciZQuHwdRHgZGa6Mhja0Xm4p87ok2OQavTrRIGxH" crossorigin="anonymous" defer></script>
   <script src="js/config.production.js?v=20261107-local-recovery" defer></script><script src="js/config.js?v=20261107-local-recovery" defer></script>
   <script src="js/guest-design.js?v=20261114-guest-food-maintenance" defer></script><script src="js/notifications.js?v=20261114-guest-food-maintenance" defer></script><script src="js/household-name.js?v=20261115-household-name" defer></script><script src="js/core.js?v=20261204-0.11.0" data-app-core defer></script><script src="js/inline-ui.js?v=20261211-confirmation-popup" defer></script><script src="js/text-placeholders.js?v=20261115-inline-restore" defer></script>
-  <script src="js/guest-names.js?v=20261127-overview-filters" defer></script><script src="js/photo-album.js?v=20261212-photo-metadata" defer></script><script src="js/photo-sharing-edge.js?v=20261215-organizer-preparation" defer></script><script src="js/photo-preparation.js?v=20261215-upload-settings" defer></script><script src="js/guest-photo-sharing.js?v=20261215-design-consistency" defer></script><script src="js/guest.js?v=20261212-photo-guest-access" defer></script>
+  <script src="js/guest-names.js?v=20261127-overview-filters" defer></script><script src="js/photo-album.js?v=20261216-photo-albums" defer></script><script src="js/photo-sharing-edge.js?v=20261216-upload-captions" defer></script><script src="js/photo-preparation.js?v=20261215-upload-settings" defer></script><script src="js/guest-photo-albums.js?v=20261216-upload-captions" defer></script><script src="js/guest-photo-sharing.js?v=20261216-upload-captions" defer></script><script src="js/guest.js?v=20261216-guest-footer" defer></script>
 </head>
 <body>
   <header class="topbar"><div class="site-width topbar-inner">
@@ -28,7 +28,14 @@
       <div id="guestStatus" class="notice hidden" role="status"></div>
       <section id="connectNotice" class="panel hidden"><span class="eyebrow">SETUP REQUIRED</span><h2>Connect your event</h2><p>This website has not been connected to Supabase yet.</p><a class="btn" href="setup.html">Open first-time setup</a></section>
       <section id="codeCard" class="panel hidden"><span class="eyebrow">YOUR INVITATION</span><h2>Open your invitation</h2><p class="muted">Enter the eight-character invitation code or open the private link you received.</p><form id="codeForm" class="inline-form"><label class="sr-only" for="inviteCode">Invitation code</label><input id="inviteCode" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Invitation code" required pattern="[A-HJ-NP-Z2-9]{8}"><button class="btn" type="submit">Open</button></form></section>
-      <section id="invitationCard" class="panel hidden"><span class="eyebrow">PERSONAL INVITATION</span><h2 id="householdName">Welcome</h2><p id="invitationDescription" class="muted">We look forward to celebrating our day with you.</p><form id="rsvpForm"></form>
+      <section id="invitationCard" class="panel hidden">
+        <span class="eyebrow">PERSONAL INVITATION</span>
+        <div class="guest-invitation-heading">
+          <h2 id="householdName">Welcome</h2>
+          <span id="guestInvitationDate" class="small muted hidden"></span>
+        </div>
+        <p id="invitationDescription" class="muted">We look forward to celebrating our day with you.</p>
+        <form id="rsvpForm"></form>
         <div id="guestAttendingVenues" class="rsvp-rows guest-attending-venues hidden"></div>
         <div id="rsvpEditor">
           <div id="rsvpRows" class="rsvp-rows"></div>
@@ -55,15 +62,32 @@
             <button id="editRsvp" type="button" class="btn secondary hidden">Back to edit</button>
           </div>
         </section>
-      <div id="householdGuestHost"></div></section>
-      <section id="guestCompletedResponses" class="panel guest-completed-responses hidden" aria-labelledby="guestCompletedResponsesTitle">
-        <h2 id="guestCompletedResponsesTitle"></h2>
-        <details id="guestCompletedRsvp" class="guest-completed-response hidden">
-          <summary><span class="guest-completed-check" aria-hidden="true">✓</span><span class="guest-completed-label"></span></summary>
-        </details>
-        <details id="guestCompletedFood" class="guest-completed-response hidden">
-          <summary><span class="guest-completed-check" aria-hidden="true">✓</span><span class="guest-completed-label"></span></summary>
-        </details>
+        <div id="householdGuestHost"></div>
+        <div id="guestCompletedResponses" class="guest-completed-responses hidden">
+          <details id="guestCompletedVenue" class="guest-completed-response hidden">
+            <summary>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span class="guest-completed-label"></span>
+              <span class="guest-completed-status"></span>
+            </summary>
+          </details>
+          <details id="guestCompletedRsvp" class="guest-completed-response hidden">
+            <summary>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6M2 7l10 6 10-6m-7 11 2 2 5-5"/></svg>
+              <span class="guest-completed-label"></span>
+              <span class="guest-completed-check" aria-hidden="true">✓</span>
+              <span class="guest-completed-status"></span>
+            </summary>
+          </details>
+          <details id="guestCompletedFood" class="guest-completed-response hidden">
+            <summary>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2v6a4 4 0 0 0 8 0V2M7 2v20M20 2v20m0-20c-4 2-5 6-5 12h5"/></svg>
+              <span class="guest-completed-label"></span>
+              <span class="guest-completed-check" aria-hidden="true">✓</span>
+              <span class="guest-completed-status"></span>
+            </summary>
+          </details>
+        </div>
       </section>
       <section id="foodCard" class="panel hidden">
         <span class="eyebrow">FOOD COORDINATION</span>
@@ -84,10 +108,12 @@
           </div>
         </details>
       </section>
-      <div id="combinedResponseActions" class="panel guest-response-actions hidden">
+      <div id="responseFoodCheck" class="panel guest-response-actions hidden">
         <p id="responseFoodStatus" class="muted small hidden" role="status"></p>
         <button id="retryResponseFood" class="btn secondary hidden" type="button">Check food availability again</button>
-        <div id="guestWideReviewActions">
+      </div>
+      <div id="guestResponseFooter" class="guest-response-footer hidden">
+        <div id="guestFixedResponseActions" class="site-width">
           <button id="saveRsvp" type="submit" form="rsvpForm" class="btn hidden" aria-describedby="rsvpValidation">Review RSVP</button>
           <button id="reviewResponses" class="btn hidden" type="submit" form="rsvpForm">Review responses</button>
         </div>
@@ -96,9 +122,6 @@
     </div>
   </main>
   <footer class="site-width guest-footnote"><p class="micro">Private invitations · Please do not share your invitation link.</p></footer>
-  <div id="guestResponseFooter" class="guest-response-footer hidden">
-    <div id="guestFixedResponseActions" class="site-width"></div>
-  </div>
 </body>
 </html>
 

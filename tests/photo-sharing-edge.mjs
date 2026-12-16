@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import test from "node:test";
-import { photoSharingHandler } from "../supabase/functions/photo-sharing/handler.mjs";
-import { createPhotoDisk } from "../supabase/functions/photo-sharing/disk.mjs";
+import { photoSharingHandler } from "../supabase/functions/photo-sharing/handler.ts";
+import { createPhotoDisk } from "../supabase/functions/photo-sharing/disk.ts";
 import { captureExif, jpegWithExif } from "./helpers/photo-exif.mjs";
 
 const backend = "https://api.rsvp.example.invalid";
@@ -42,6 +42,10 @@ const changedJpeg = jpeg.map((byte, index) => index === 3 ? byte + 1 : byte);
 const webp = new TextEncoder().encode("RIFFxxxxWEBPpreview");
 const file = { name: "festival.jpg", type: "image/jpeg", size: jpeg.length };
 const defaultUploadPreferences = { guestConcurrency: 2, maxBytes: 8 * 1024 * 1024, convertHeic: true, resizeOversized: true };
+const albumPreferences = {
+  albumsEnabled: true, allowSuggestions: true, allowCaptions: true, allowComments: false, requireCommentApproval: true,
+  showPhotographer: false, allowDownloads: false, highlightNew: true,
+};
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
 const error = code => ({ error: { code } });
 
@@ -186,6 +190,30 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
         row.displayMetadata = { ...row.displayMetadata, ...params.metadata };
         row.metadataRevision++;
         value = row;
+        break;
+      case "guest_edit_details":
+        if (!row || row.householdId !== params.householdId || operations.get(params.id) !== params.token)
+          return error("PT403");
+        if (Object.hasOwn(params, "caption")) row.displayMetadata.comment = params.caption;
+        if (Object.hasOwn(params, "albumId")) row.albumIds = params.albumId ? [params.albumId] : [];
+        row.metadataRevision++;
+        value = { ok: true };
+        break;
+      case "add_comment":
+        if (!row || row.status !== "approved" || !preferences.albumPreferences?.allowComments) return error("PT403");
+        (row.comments ||= []).push({ ...params, id: crypto.randomUUID(), status: "pending" });
+        value = { ok: true, status: "pending" };
+        break;
+      case "moderate_comment": {
+        const comment = [...rows.values()].flatMap(photo => photo.comments || []).find(note => note.id === params.id);
+        if (!comment) return error("PT404");
+        comment.status = params.status;
+        value = { ok: true };
+        break;
+      }
+      case "save_album":
+        preferences.albums = [{ id: crypto.randomUUID(), ...params }];
+        value = { ok: true };
         break;
       case "guest_edit_photographer": {
         if (!row || row.householdId !== params.householdId || row.status !== "pending" || row.trashedAt ||
@@ -868,7 +896,7 @@ test("guest receipts bind photographer edits and pending deletes to the same pho
   assert.equal((await setup.post(remove)).status, 403, "an expired receipt is rejected even for an absent photo");
 });
 
-test("organizers edit photo attribution without changing private originals or exposing comments", async () => {
+test("organizer comments become captions while private originals and household labels stay protected", async () => {
   const setup = rig();
   const guest = { code: "ABCDEFGH" };
   const admin = { token: editToken };
@@ -877,7 +905,7 @@ test("organizers edit photo attribution without changing private originals or ex
   await setup.ok({ action: "finish", ...guest, id: upload.id });
   const metadata = {
     householdName: "Oak and Alder", guestName: "Morgan Oak", takenAt: "2026-12-11T23:45:02",
-    comment: "Organizer-only reminder",
+    comment: "A sunny day",
   };
   const edit = { action: "edit-metadata", id: upload.id, expectedRevision: 0, metadata };
   for (const token of [undefined, viewToken, inactiveToken, invalidToken, noSettingsToken, serviceKey])
@@ -902,11 +930,11 @@ test("organizers edit photo attribution without changing private originals or ex
   await setup.ok({ action: "approve", id: upload.id }, admin);
   const [shared] = (await setup.ok({ action: "state", ...guest })).photos;
   const [preview] = (await setup.ok({ action: "preview-state", householdId: null }, view)).photos;
-  const { comment, ...attribution } = metadata;
   for (const photo of [shared, preview]) {
-    assert.deepEqual(photo.attribution, attribution);
+    assert.deepEqual(photo.attribution, { takenAt: metadata.takenAt });
+    assert.equal(photo.comment, metadata.comment);
     assert.equal(photo.name, `photo-${upload.id.slice(0, 8)}.jpg`);
-    for (const key of ["comment", "displayMetadata", "metadataRevision", "householdId", "path"])
+    for (const key of ["displayMetadata", "metadataRevision", "householdId", "path"])
       assert.equal(Object.hasOwn(photo, key), false, key);
   }
   const cleared = await setup.ok({ action: "edit-metadata", id: upload.id, expectedRevision: 1,
@@ -915,8 +943,73 @@ test("organizers edit photo attribution without changing private originals or ex
   assert.equal(cleared.photo.takenAt, null);
   assert.equal(cleared.photo.comment, "");
   const [sharedCleared] = (await setup.ok({ action: "state", ...guest })).photos;
-  assert.deepEqual(sharedCleared.attribution, { guestName: metadata.guestName });
+  assert.deepEqual(sharedCleared.attribution, {});
   assert.equal(sharedCleared.name, shared.name, "clearing a label keeps the guest filename masked");
+});
+
+test("album writes, receipt edits, caption review, comments and download links are independently scoped", async () => {
+  const setup = rig(), guest = { code: "ABCDEFGH" }, admin = { token: editToken };
+  const state = async () => setup.ok({ action: "state", ...guest });
+  const setPrefs = patch => setup.ok({ action: "settings", settings: { albumPreferences: { ...albumPreferences, ...patch } } }, admin);
+  const album = { action: "save-album", title: "Dinner", description: "The toasts", coverId: null, photoIds: [] };
+  assert.equal((await setup.post({ ...album, ...guest }, admin)).status, 403);
+  assert.equal((await setup.post(album, { token: viewToken })).status, 403);
+  assert.equal((await setup.post({ ...album, photoIds: ["not-a-photo"] }, admin)).status, 400);
+  assert.equal((await setup.post({ action: "settings", settings: { albumPreferences: { allowDownloads: "true" } } }, admin)).status, 400);
+  await setup.ok(album, admin);
+  const albumId = setup.prefs.albums[0].id;
+  assert.deepEqual((await state()).settings.albums, [{ id: albumId, title: "Dinner" }]);
+  await setPrefs({ allowSuggestions: false });
+  assert.deepEqual((await state()).settings.albums, []);
+  await setPrefs({});
+  const upload = await setup.ok({ action: "reserve", ...guest, ...file, albumId });
+  const { id, receiptToken } = upload;
+  assert.equal(setup.rows.get(id).albumId, albumId);
+  setup.objects.set(upload.path, jpeg);
+  await setup.ok({ action: "finish", ...guest, id });
+  const details = { action: "guest-edit-details", ...guest, id, receiptToken, caption: "Cake!", albumId };
+  for (const change of [{ code: "BCDEFGHJ" }, { receiptToken: "invalid" }])
+    assert.equal((await setup.post({ ...details, ...change })).status, 403);
+  for (const change of [{ caption: "x".repeat(1001) }, { albumId: "bad" }, { status: "approved" }])
+    assert.equal((await setup.post({ ...details, ...change })).status, 400);
+  await setup.ok(details);
+  assert.equal((await setup.post({ action: "approve", id, expectedRevision: 0 }, admin)).status, 409);
+  assert.deepEqual((await state()).photos, []);
+  await setup.ok({ action: "approve", id, expectedRevision: 1 }, admin);
+  assert.equal((await setup.post(details)).status, 409);
+  const first = (await state()).photos[0];
+  assert.deepEqual(first.albumIds, [albumId]);
+  assert.equal((await state()).settings.albums[0].description, "The toasts");
+  assert.equal(first.comment, "Cake!");
+  assert.equal(first.downloadUrl, undefined);
+  assert.equal(first.comments, undefined);
+  const note = { action: "add-comment", id, ...guest, text: "Wonderful!" };
+  assert.equal((await setup.post(note)).status, 403);
+  await setup.ok({ action: "edit-metadata", id, expectedRevision: 1,
+    metadata: { showCaption: false, guestName: "Jo Oak" } }, admin);
+  await setPrefs({ allowComments: true, showPhotographer: true, allowDownloads: true });
+  assert.equal((await setup.post({ ...note, status: "approved" })).status, 400);
+  assert.equal((await setup.ok(note)).status, "pending");
+  const second = (await state()).photos[0];
+  assert.deepEqual(second.comments, []);
+  assert.equal(second.comment, undefined);
+  assert.deepEqual(second.attribution, { guestName: "Jo" });
+  assert.match((await setup.get(second.downloadUrl)).headers.get("content-disposition"), /^attachment; filename="photo-[a-f0-9]{8}.jpg"$/);
+  const [review] = (await setup.ok({ action: "state" }, admin)).photos;
+  assert.equal(review.comment, "Cake!");
+  assert.equal(review.showCaption, false);
+  const moderate = { action: "moderate-comment", id: review.comments[0].id, status: "approved" };
+  assert.equal((await setup.post({ ...moderate, ...guest })).status, 403);
+  await setup.ok(moderate, admin);
+  assert.deepEqual((await state()).photos[0].comments, [{ id: moderate.id, text: note.text }]);
+  await setPrefs({ allowCaptions: false, albumsEnabled: false });
+  assert.equal((await setup.get(second.downloadUrl)).status, 404);
+  assert.deepEqual((await state()).settings.albums, []);
+  assert.equal((await state()).photos[0].comments, undefined);
+  await setPrefs({});
+  setup.prefs.guestAlbumVisible = false;
+  setup.prefs.albums[0].coverId = id;
+  assert.deepEqual((await state()).settings.albums, [{ id: albumId, title: "Dinner" }]);
 });
 
 test("a relative manual move persists for organizers and preserves the guest album order", async () => {
@@ -984,11 +1077,11 @@ test("Guest Preview requires album and preview access, returns guest data, and n
   for (const preview of [samplePreview, namedPreview]) {
     assert.deepEqual(preview.settings, {
       mode: "supabase", uploadsOpen: true, guestAlbumVisible: true, maxPerHousehold: 3,
-      uploadPreferences: defaultUploadPreferences,
+      uploadPreferences: defaultUploadPreferences, albumPreferences, albums: [],
     });
     assert.deepEqual(preview.photos.map(photo => photo.id), [upload.id]);
     assert.equal(preview.photos[0].name, previouslyPublished.name);
-    assert.deepEqual(preview.photos[0].attribution, { householdName: "Oak family", guestName: "Guest" });
+    assert.deepEqual(preview.photos[0].attribution, {});
     assert.deepEqual(preview.photos[0].attribution, previouslyPublished.attribution);
     for (const field of ["householdId", "householdName", "guestName", "takenAt", "path", "driveId", "storageLocation"])
       assert.equal(Object.hasOwn(preview.photos[0], field), false);
@@ -1225,7 +1318,7 @@ test("signed Storage uploads require matching households, sizes, image signature
   assert.equal(gallery.photos.length, 1);
   assert.equal(gallery.photos[0].status, "approved");
   assert.equal(gallery.photos[0].name, `photo-${upload.id.slice(0, 8)}.jpg`);
-  const attribution = { householdName: "Oak family", guestName: "Guest" };
+  const attribution = {};
   assert.deepEqual(gallery.photos[0].attribution, attribution);
   const otherHousehold = await setup.ok({ action: "state", code: "BCDEFGHJ" });
   assert.deepEqual(otherHousehold.photos[0].attribution, attribution);
@@ -1353,7 +1446,7 @@ test("existing thumbnail backfill records the EXIF date and original dimensions 
     assert.equal(listed.captureChecked, true);
     assert.equal(listed.takenAt, expected);
     assert.deepEqual([listed.width, listed.height], [1, 1]);
-    const attribution = { householdName: "Event name", guestName: "Organizer name", ...(expected && { takenAt: expected }) };
+    const attribution = expected ? { takenAt: expected } : {};
     const guest = await setup.ok({ action: "state", code: "ABCDEFGH" });
     const preview = await setup.ok({ action: "preview-state", householdId: null }, { token: viewToken });
     for (const album of [guest, preview]) {

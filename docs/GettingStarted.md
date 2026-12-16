@@ -14,7 +14,11 @@ The top bar opens **Home**, **Languages** (the globe) and **Settings**. Your per
 - Within a row of tabs, use **Left** and **Right** to switch tabs. **Home** and **End** jump to the first and last tabs.
 - On a phone, swipe across the tab row to see more choices. **Interface** and **Storage** each have a second row that scrolls independently. The selected tab stays in view.
 
-Home opens **Main**, which contains Overview and Invites. The other tabs are **Events**, **Venues**, **Households**, **Food** and **Other**. Scroll across the Overview columns and select a count to filter Invites. Active filters and **Clear filters** sit below the cards. Use **Group by**, **View**, **Select** and **Search** in the toolbar above the household list. When Apple Shortcuts is enabled, its box appears between Overview and Invites. [Manage invitation drafts](HouseholdsAndInvites.md#make-and-send-bulk-invites)
+Home opens **Main**, which contains Overview and Invites. Expand **Overview**, scroll across the cards and choose a count to filter Invites. When Apple Shortcuts is enabled, its box appears between Overview and Invites.
+
+Invites starts in **Combined**. Use **Delivery** to [prepare invitations](HouseholdsAndInvites.md#make-and-send-bulk-invites) and **Responses** to [follow up with households](HouseholdsAndInvites.md#find-households-to-follow-up-with). Your search, filters and selected households stay in place when you switch views. **Group by** and **Sort by** show the current choices. **View** lets you show or hide fields for each view.
+
+The other Home tabs are **Events**, **Venues**, **Households**, **Food**, **Photos** and **Other**. Look above the content boxes for additional tabs. For example, **Photos** opens **Review**, **Albums** and **Comments**. [Organize guest photos](PhotoSharing.md#albums-captions-and-comments)
 
 ### Check publication
 
@@ -36,18 +40,18 @@ Record editors keep independent drafts. Save closes the record editor after a su
 
 The top actions refresh data, change appearance, open a signed-in guest preview in another tab and sign out. The appearance toggle takes effect immediately.
 
-**Settings → Interface** opens directly to your preferences. The first tab includes **Appearance** and **Date and time**. Administrators with the relevant permissions also see **HTTP/SSL** and **Experimental**, including the Apple Shortcuts and Database Connection controls. Choose **Save** to apply personal preferences to your account or **Cancel** to discard the draft. Saved preferences follow you to other devices.
+**Settings → Interface** opens directly to your preferences. The **General** tab includes **Appearance** and **Date and time**. Administrators with the relevant permissions also see **HTTP/SSL** and **Experimental**, including the Apple Shortcuts and Database Connection controls. Choose **Save** to apply personal preferences to your account or **Cancel** to discard the draft. Saved preferences follow you to other devices.
 
 ![Phone Interface settings with a scrollable tab row above theme, language and button appearance](images/phone-interface.png)
 
 - **Appearance** contains the theme, interface language and button hover settings.
 - **Date and time** offers the language default, a short month name, a numeric date with dots, or year-month-day. **System default** follows the device’s clock convention. Choose **12-hour (AM/PM)** or **24-hour** to use the same clock format when viewing and editing times across devices. Pick a sample date to preview the format as you edit.
-- **Invites appearance** opens directly in its editor. Choose **Phone**, **Tablet**, or **Desktop** to set rows and shown fields. The live **Preview** reflects your choices before you save. Use **Group by** and **View** in Invites to adjust the current list.
+- **Invites appearance** opens directly in its editor. Choose **Phone**, **Tablet**, or **Desktop** to set rows and shown fields. The live **Preview** reflects your choices before you save. Invites uses the saved row layout for your current screen in **Combined**. Use **Group by**, **Sort by** and **View** to adjust the current list.
 - **Photo appearance** sets your starting Photo Review columns for each screen size. Use **View** in the Photos list to change columns for this session. [Photo Review](PhotoSharing.md#review-photos)
 
 In **Overview appearance**, use the checkboxes to show or hide cards. Drag a card by its grip to reorder it, tap the grip for move actions, or focus the grip and press Up or Down. Select **Save** to apply the draft. **Reset to defaults** restores the starting order and visibility after saving.
 
-![Settings → Interface with Appearance, Invites appearance, Photo appearance, Overview appearance and Event messages](images/ipad-interface-settings.png)
+![Settings → Interface with General, Invites appearance, Photo appearance, Overview appearance and Event messages](images/ipad-interface-settings.png)
 
 When another administrator changes event data, **Event data has changed** appears after open edits are resolved. Choose **Refresh** to load the latest data. If a household, venue or session changes while you are editing it, a stale save is rejected and your draft stays in the editor.
 

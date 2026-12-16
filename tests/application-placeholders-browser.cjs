@@ -7,7 +7,7 @@ async function checkMobileNavigation(browser, base, language) {
   await page.addInitScript(lang => localStorage.setItem("rsvp-interface-language", lang), language);
   await routeSyntheticSdk(page, [mock, extra, `window.__personalProfile={rsvp_interface_language:'${language}'};`].join("\n"));
   await page.goto(base + "/admin/");
-  await page.locator("#inviteOverviewCounts .invite-stat-row").first().waitFor();
+  await page.locator("#inviteOverviewCounts .invite-stat-row").first().waitFor({ state: "attached" });
   const focused = () => page.evaluate(() => document.activeElement.id);
   await page.locator("#mainSectionToggle").focus();
   await page.keyboard.press("Tab");

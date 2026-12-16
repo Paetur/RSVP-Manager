@@ -1,5 +1,5 @@
 // Enforce byte limits while reading, even without Content-Length.
-export async function readLimitedBody(request, maxBytes) {
+export async function readLimitedBody(request: Request | Response, maxBytes: number) {
   if (Number(request.headers.get('content-length')) > maxBytes) throw new RangeError('Request too large');
   if (!request.body) return '';
 

@@ -29,14 +29,50 @@ assert.match(sdkScript, /\bintegrity="[^"]+"/, "The checkout must use the pinned
 const invite = person => origin + "/?" + person.code;
 const choice = (page, index, answer) =>
   page.locator("#rsvpRows fieldset").nth(index).locator("input[value=" + answer + "]");
-const completedResponses = page => page.locator("#guestCompletedResponses");
-const completedRsvp = page => page.locator("#guestCompletedRsvp");
-const completedFood = page => page.locator("#guestCompletedFood");
+async function assertPinnedReview(page, buttonId) {
+  const footer = page.locator("#guestResponseFooter");
+  await footer.locator("#" + buttonId).waitFor();
+  assert.deepEqual(await footer.locator("button:visible").evaluateAll(nodes => nodes.map(node => node.id)), [buttonId]);
+  assert.equal(await page.locator("#responseFoodCheck").isHidden(), true, "the food status panel clears when Review is available");
+  const placement = await footer.evaluate(node => {
+    const start = node.getBoundingClientRect();
+    const initialY = scrollY;
+    const maxY = document.documentElement.scrollHeight - innerHeight;
+    window.scrollTo({ top: initialY > 0 ? 0 : Math.min(250, maxY), behavior: "instant" });
+    const moved = scrollY !== initialY;
+    const end = node.getBoundingClientRect();
+    window.scrollTo({ top: initialY, behavior: "instant" });
+    return { position: getComputedStyle(node).position, bottom: innerHeight - start.bottom,
+      canScroll: maxY > 1, moved, offset: end.top - start.top };
+  });
+  assert.equal(placement.position, "fixed");
+  assert.ok(Math.abs(placement.bottom) <= 1, "Review is pinned to the bottom of the viewport");
+  if (placement.canScroll) assert.ok(placement.moved, "the invitation scrolls beneath Review");
+  assert.equal(placement.offset, 0, "the Review action stays stationary while scrolling");
+}
+async function assertCommentReachable(page) {
+  const visible = await page.locator("#rsvpCommentLabel").evaluate(label => {
+    const box = label.getBoundingClientRect();
+    const footer = document.getElementById("guestResponseFooter").getBoundingClientRect();
+    return label === document.activeElement && box.top >= 0 && box.bottom <= footer.top;
+  });
+  assert.ok(visible, "Next focuses the optional comment above the pinned Review action");
+}
+const completedResponses = page => page.locator("#invitationCard #guestCompletedResponses");
+const completedVenue = page => completedResponses(page).locator("#guestCompletedVenue");
+const completedRsvp = page => completedResponses(page).locator("#guestCompletedRsvp");
+const completedFood = page => completedResponses(page).locator("#guestCompletedFood");
 async function openCompletedResponse(disclosure) {
   await disclosure.waitFor();
   assert.equal(await disclosure.evaluate(node => node.open), false, "a completed response starts collapsed");
   await disclosure.locator(":scope > summary").press("Enter");
   assert.equal(await disclosure.evaluate(node => node.open), true, "the keyboard opens the completed response");
+}
+async function selectPhotoTab(page, name) {
+  const sharing = page.locator("#guestPhotoSharing");
+  await sharing.getByRole("tab", { name, exact: true }).press("Enter");
+  await sharing.getByRole("tab", { name, exact: true, selected: true }).waitFor();
+  await sharing.getByRole("tabpanel", { name, exact: true }).waitFor();
 }
 const openInvite = async (page, person) => {
   await page.goto(invite(person));
@@ -244,22 +280,48 @@ async function main() {
 
     await openInvite(guest, primary);
     const choosePhotos = guest.getByRole("button", { name: "Choose photos" });
-    const guestAlbum = guest.getByRole("region", { name: "Guest album" });
-    const closedUploads = guest.getByRole("heading", { name: "Uploads are closed", exact: true });
+    const sharing = guest.locator("#guestPhotoSharing");
+    const guestAlbum = sharing.locator(".guest-photo-album");
+    const approvedPhoto = guestAlbum.locator('[data-photo-id="approved-photo"]');
+    const sharingTitle = sharing.getByRole("heading", { name: "Photo Sharing", exact: true });
     const allowance = guest.locator(".guest-photo-allowance");
-    await closedUploads.waitFor();
-    assert.equal(await guest.locator("#guestPhotoSharingHelp").innerText(), "Your household shared 0 photos.");
-    assert.equal(await allowance.isHidden(), true);
-    assert.equal(await choosePhotos.isHidden(), true);
+    const sessionPhotos = guest.locator("[data-guest-photo-upload]");
+    const sessionHeading = guest.getByRole("heading", { name: "Uploads this session", exact: true });
+    async function assertUploadsHidden() {
+      assert.equal(await sharing.getByRole("tab", { name: "Upload photos", exact: true }).count(), 0);
+      assert.equal(await sharing.locator(".guest-photo-upload").isHidden(), true);
+      assert.equal(await guest.getByText("Uploads are closed", { exact: true }).isHidden(), true);
+      assert.equal(await guest.locator("#guestPhotoSharingHelp").isHidden(), true);
+      assert.equal(await guest.locator("#guestPhotoSharingStatus").isHidden(), true);
+      assert.equal(await allowance.isHidden(), true);
+      assert.equal(await choosePhotos.isHidden(), true);
+      assert.equal(await sessionHeading.isHidden(), true);
+      assert.equal(await sessionPhotos.filter({ visible: true }).count(), 0);
+    }
+    async function assertGalleryOnly() {
+      await approvedPhoto.waitFor();
+      assert.equal(await sharingTitle.isVisible(), true);
+      await assertUploadsHidden();
+    }
+    await guest.waitForFunction(() => window.RSVP_PHOTO_SHARING?.isReady());
+    assert.equal(await sharing.isHidden(), true, "a loaded invitation with both photo features disabled has no panel");
+    await assertUploadsHidden();
     assert.equal(await guestAlbum.isHidden(), true);
     photoSettings = "before-only";
     await guest.evaluate(() => window.dispatchEvent(new Event("online")));
+    await approvedPhoto.waitFor();
+    assert.equal(await sharing.locator(".panel").count(), 1, "the gallery and uploads share one panel");
+    assert.equal(await sharing.getByRole("tab", { name: "All photos", exact: true, selected: true }).isVisible(), true);
+    assert.equal(await choosePhotos.isHidden(), true);
+    await selectPhotoTab(guest, "Upload photos");
     await choosePhotos.waitFor();
-    await guestAlbum.locator('[data-photo-id="approved-photo"]').waitFor();
+    assert.equal(await guestAlbum.isHidden(), true);
     photoSettings = "unavailable";
     await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
     assert.equal(await choosePhotos.isVisible(), true, "transient refresh failures retain the active invitation controls");
-    assert.equal(await guestAlbum.isVisible(), true);
+    await selectPhotoTab(guest, "All photos");
+    await approvedPhoto.waitFor();
+    await selectPhotoTab(guest, "Upload photos");
     photoSettings = "forbidden";
     await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
     await choosePhotos.waitFor({ state: "hidden" });
@@ -267,11 +329,10 @@ async function main() {
     assert.equal(await guest.locator("#guestPhotoSharing").isHidden(), true, "a revoked invitation shows no quota");
     photoSettings = "before-only";
     await guest.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await approvedPhoto.waitFor();
+    await selectPhotoTab(guest, "Upload photos");
     await choosePhotos.waitFor();
-    await guestAlbum.waitFor();
     const photoInput = guest.locator("#guestPhotoSharing input[type=file]");
-    const sessionPhotos = guest.locator("[data-guest-photo-upload]");
-    const sessionHeading = guest.getByRole("heading", { name: "Uploads this session", exact: true });
     const received = sessionPhotos.getByText("Received for review", { exact: true });
     const pickerReady = () => choosePhotos.and(guest.locator(":enabled")).waitFor();
     const samplePhoto = name => ({ name, mimeType: "image/png", buffer: pixel });
@@ -313,7 +374,12 @@ async function main() {
     assert.deepEqual(transfers.sort(([left], [right]) => left.localeCompare(right)),
       [...photoUploads].flatMap(([id, photo]) => Array.from({ length: photo.transfers }, () => [id, [...pixel]])),
       "every signed transfer sends the selected raw image bytes to its reserved path");
+    await selectPhotoTab(guest, "All photos");
+    await approvedPhoto.waitFor();
     assert.equal(await guestAlbum.locator(".guest-photo-album-entry").count(), 1, "pending receipts are separate from the approved album");
+    await selectPhotoTab(guest, "Upload photos");
+    assert.equal(await received.count(), 3, "switching tabs preserves the session list");
+    await assertPinnedReview(guest, "saveRsvp");
     await choice(guest, 0, "attending").check();
     await guest.locator("#saveRsvp").click();
     await guest.locator("#guestStatus.warning").waitFor();
@@ -340,8 +406,7 @@ async function main() {
     for (const [index, answer] of ["attending", "declined", "declined", "attending"].entries())
       await choice(guest, index, answer).check();
     await guest.locator("#rsvpNext").press("Enter");
-    assert.equal(await guest.locator("#rsvpCommentLabel").evaluate(node => node === document.activeElement), true,
-      "RSVP Next skips directly to the final step when Food is unavailable");
+    await assertCommentReachable(guest);
     await guest.locator("#rsvpCommentDisclosure summary").press("Enter");
     await guest.locator("#rsvpComment").fill(comment);
     await guest.locator("#saveRsvp").click();
@@ -372,20 +437,33 @@ async function main() {
       [companionId + "/" + reception, "attending"],
     ]));
     assert.equal(await confirmRsvp.isVisible(), false);
-    await choosePhotos.waitFor({ state: "hidden" });
-    await guestAlbum.locator('[data-photo-id="approved-photo"]').waitFor();
-    await closedUploads.waitFor();
-    assert.equal(await guest.locator("#guestPhotoSharingHelp").innerText(), "Your household shared 3 photos.");
-    assert.equal(await allowance.isHidden(), true, "a closed collection stops offering remaining slots");
-    assert.equal(await received.count(), 3, "receipts stay visible when the new RSVP stage closes collection");
-
+    await assertGalleryOnly();
+    photoSettings = "disabled";
+    await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    assert.equal(await sharing.isHidden(), true, "receipts cannot keep disabled Photo Sharing visible");
+    await assertUploadsHidden();
     photoSettings = "enabled";
+    await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    await selectPhotoTab(guest, "Upload photos");
+    await received.nth(2).waitFor();
+    assert.equal(await received.count(), 3, "reopening uploads in the same invitation restores all session receipts");
+
+    photoSettings = "before-only";
     await guest.reload();
     await guest.locator("#codeCard").waitFor();
     assert.equal(await guest.locator("#invitationCard").isVisible(), false);
     await guest.locator("#inviteCode").fill(primary.code);
     await guest.locator("#codeForm button").click();
+    await openCompletedResponse(completedVenue(guest));
+    assert.equal(await completedVenue(guest).locator(".guest-completed-status").innerText(), "1 Venue",
+      "two sessions at the same location count as one venue");
+    assert.equal(await completedVenue(guest).locator("#guestAttendingVenues .guest-confirmed-session").count(), 2);
+    assert.equal(await completedFood(guest).isHidden(), true, "disabled Food does not add a disclosure");
     await openCompletedResponse(completedRsvp(guest));
+    await assertGalleryOnly();
+    photoSettings = "enabled";
+    await guest.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    await selectPhotoTab(guest, "Upload photos");
     assert.equal(await sessionHeading.isHidden(), true, "reloading clears the session list");
     const savedComment = guest.locator("#rsvpCommentPreview p");
     await savedComment.waitFor();
@@ -396,12 +474,16 @@ async function main() {
     await fixture.startNextVisit();
     await fixture.correct(primary, "declined");
     await openInvite(guest, primary);
+    await openCompletedResponse(completedVenue(guest));
+    assert.deepEqual(await completedVenue(guest).locator(".guest-confirmed-session h3").allTextContents(),
+      ["Reception"], "only sessions with an attending household member remain in Venue");
     await openCompletedResponse(completedRsvp(guest));
     assert.match(await guest.locator("#rsvpReviewRows li").first().innerText(), /not attending/i);
     assert.equal(await confirmRsvp.isVisible(), false, "A direct correction keeps the response locked");
     assert.equal(await choice(guest, 0, "declined").isChecked(), true);
     assert.equal(await choice(guest, 0, "attending").isDisabled(), true);
     assert.equal(await guest.locator("#saveRsvp").isVisible(), false);
+    assert.equal(await guest.locator("#guestResponseFooter").isHidden(), true, "a locked RSVP has no fixed actions");
     assert.deepEqual(await fixture.responseState(primary), { rsvp: "locked", food: null, submissions: 1 });
 
     await fixture.expireDeadline();
@@ -410,6 +492,7 @@ async function main() {
     assert.equal(await otherGuest.locator("#saveRsvp").isVisible(), false);
     await fixture.resetDeadline();
     await openInvite(otherGuest, competing);
+    await assertPinnedReview(otherGuest, "saveRsvp");
     await choice(otherGuest, 0, "attending").check();
     await choice(otherGuest, 1, "declined").check();
     await otherGuest.locator("#saveRsvp").click();
@@ -451,7 +534,8 @@ async function main() {
     const foodFirstPage = await guestPage(390);
     await openInvite(foodFirstPage, answeredFoodFirst);
     await completedFood(foodFirstPage).waitFor();
-    assert.equal(await completedRsvp(foodFirstPage).isHidden(), true, "an unanswered RSVP stays out of Your responses");
+    assert.equal(await completedRsvp(foodFirstPage).isHidden(), true, "an unanswered RSVP stays editable");
+    assert.equal(await completedVenue(foodFirstPage).isHidden(), true, "venue details stay with the unanswered RSVP");
     assert.equal(await choice(foodFirstPage, 0, "attending").isEnabled(), true);
     await foodFirstPage.context().close();
     const returning = [[guest, primary, "Alex", "Not attending"], [otherGuest, competing, "Sam", "Attending"]];
@@ -512,17 +596,30 @@ async function main() {
     assert.deepEqual(confirmed.args.p_expected_claims, [{ food_item_id: fixture.item, quantity: 1 }]);
 
     await openInvite(winningGuest, winner);
-    await completedResponses(winningGuest).getByRole("heading", { name: "Your responses", exact: true }).waitFor();
+    await completedFood(winningGuest).waitFor();
+    assert.equal(await winningGuest.locator("#invitationCard #guestInvitationDate").isVisible(), true);
+    assert.equal(await winningGuest.locator("#eventDate").isHidden(), true, "the date appears only once on a completed invitation");
+    assert.deepEqual(await completedResponses(winningGuest).locator("details > summary .guest-completed-label").allTextContents(),
+      ["Venue", "RSVP", "Food"], "the invitation includes all three disclosures in order");
+    assert.equal(await completedRsvp(winningGuest).locator(".guest-completed-status").innerText(), "Confirmed");
+    assert.equal(await completedFood(winningGuest).locator(".guest-completed-status").innerText(), "Confirmed");
+    assert.equal(await winningGuest.getByRole("heading", { name: "Your responses", exact: true }).count(), 0);
     const chooser = winningGuest.getByRole("button", { name: "Choose photos", exact: true });
+    if (primaryWon) await selectPhotoTab(winningGuest, "Upload photos");
     await chooser.waitFor();
     assert.equal(await chooser.isEnabled(), true, "Photo Sharing remains available with both responses collapsed");
     assert.equal(await completedResponses(winningGuest).evaluate(node => !!(
       node.compareDocumentPosition(document.getElementById("guestPhotoSharing")) & Node.DOCUMENT_POSITION_FOLLOWING
-    )), true, "Your responses sits above Photo Sharing");
+    )), true, "Personal invitation precedes Photo Sharing");
+    await openCompletedResponse(completedVenue(winningGuest));
     await openCompletedResponse(completedRsvp(winningGuest));
     assert.equal(await completedFood(winningGuest).evaluate(node => node.open), false, "opening RSVP leaves Food collapsed");
     await openCompletedResponse(completedFood(winningGuest));
+    assert.equal(await winningGuest.locator("#guestAttendingVenues").isVisible(), true, "opening RSVP and Food leaves Venue open");
+    await completedVenue(winningGuest).locator(":scope > summary").press("Enter");
+    assert.equal(await winningGuest.locator("#guestAttendingVenues").isHidden(), true);
     await confirmation.waitFor();
+    assert.equal(await chooser.isVisible(), true, "the invitation disclosures leave photo uploads accessible");
     assert.match(await confirmation.innerText(), /confirmed/i);
     assert.match(await winningGuest.locator("#foodReview .food-review-list").innerText(), /1 × Synthetic fruit basket/);
     assert.equal(await winningGuest.locator("#rsvpReview").isVisible(), true);
@@ -569,29 +666,12 @@ async function main() {
       const nextFood = page.locator("#foodNext");
       const narrow = page.viewportSize().width < 700;
       const focusIs = locator => locator.evaluate(node => node === document.activeElement);
-      const hasAction = (action, host) => action.evaluate((node, selector) => Boolean(node.closest(selector)), host);
-      await review.waitFor();
+      await assertPinnedReview(page, "reviewResponses");
       assert.equal(await edit.isVisible(), false, "Edit answers is hidden before review");
       assert.equal(await commentSummary.innerText(), "RSVP comment");
       assert.equal(await commentInput.isHidden(), true, "the optional comment starts collapsed");
       assert.equal(await page.locator("#rsvpCommentPanel").evaluate(panel =>
         Boolean(document.getElementById("foodCard").compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
-      if (narrow) {
-        const footer = page.locator("#guestResponseFooter");
-        assert.equal(await hasAction(review, "#guestResponseFooter"), true);
-        assert.equal(await footer.locator("button:visible").count(), 1);
-        const start = await footer.evaluate(node => ({ position: getComputedStyle(node).position, y: node.getBoundingClientRect().top }));
-        assert.equal(start.position, "fixed");
-        await page.evaluate(() => window.scrollBy({ top: 250, behavior: "instant" }));
-        const shifted = await footer.evaluate(node => ({ y: node.getBoundingClientRect().top, scrollY }));
-        assert.ok(shifted.scrollY > 0);
-        assert.equal(shifted.y, start.y, "the narrow action stays stationary when the invitation scrolls");
-      } else {
-        assert.equal(await hasAction(review, "#combinedResponseActions.panel"), true);
-        assert.equal(await page.locator("#combinedResponseActions").evaluate(panel =>
-          panel.getBoundingClientRect().top >= document.getElementById("rsvpCommentPanel").getBoundingClientRect().bottom), true,
-          "the wide Review panel follows the comment");
-      }
       assert.equal(await page.locator("#saveRsvp").isVisible(), false);
       assert.equal(await page.locator("#confirmFoodInterest").isVisible(), false);
       await choice(page, 0, "attending").check();
@@ -613,7 +693,7 @@ async function main() {
 
       await foodNo.click();
       await nextFood.press("Enter");
-      assert.equal(await focusIs(commentSummary), true, "Food Next goes to the optional comment and Review step");
+      await assertCommentReachable(page);
       if (foodInterest) {
         await commentSummary.press("Enter");
         await commentInput.fill(reviewNote);
@@ -648,6 +728,7 @@ async function main() {
       });
       const assertWideReviewPlacement = async () => {
         await page.locator("#rsvpReviewAction #confirmRsvp + #editRsvp").waitFor();
+        assert.equal(await page.locator("#guestResponseFooter").isHidden(), true, "wide confirmation uses inline actions");
         const placement = await reviewPlacement();
         assert.ok(Math.abs(placement.submitLeftDifference) <= 1 && placement.submitBelowCards,
           "wide Submit sits below the review cards on the left");
@@ -679,6 +760,7 @@ async function main() {
         await error.waitFor();
         assert.deepEqual(await fixture.responseState(person), { rsvp: "open", food: null, submissions: 0 });
         await edit.click();
+        await assertPinnedReview(page, "reviewResponses");
         assert.equal(await edit.isVisible(), false, "Edit answers is hidden on returning to the answers");
         assert.equal(await page.locator("#rsvpComment").inputValue(), reviewNote);
         assert.equal(await choice(page, 0, "attending").isChecked(), true);
@@ -712,6 +794,7 @@ async function main() {
       await assertSavedFoodAnswer();
       assert.equal(await submit.isVisible(), false);
       assert.equal(await edit.isVisible(), false, "a submitted response has no Edit answers action");
+      assert.equal(await page.locator("#guestResponseFooter").isHidden(), true, "confirmed responses have no fixed actions");
       assert.equal(await page.locator("#rsvpReview").isVisible(), true);
       assert.deepEqual(await fixture.responseState(person), { rsvp: "locked", food: foodInterest, submissions: 1 });
       assert.equal(calls("submit_household_rsvp", person).length, 0);
@@ -745,6 +828,7 @@ async function main() {
       await page.locator("#rsvpReview").waitFor();
       await assertSavedFoodAnswer();
       assert.equal(await review.isVisible(), false);
+      assert.equal(await page.locator("#guestResponseFooter").isHidden(), true, "reopening locked answers keeps the footer hidden");
       assert.equal(await submit.isVisible(), false);
       assert.equal(await edit.isVisible(), false);
       if (saved.p_comment) assert.equal(await page.locator("#rsvpCommentPreview p").textContent(), saved.p_comment);
@@ -764,6 +848,7 @@ async function main() {
     await openCompletedResponse(completedRsvp(bringsFood));
     await bringsFood.locator("#rsvpReviewRows li").first().waitFor();
     assert.equal(await bringsFood.locator("#foodCard").isHidden(), true, "food access remains required after a saved Yes");
+    assert.equal(await completedFood(bringsFood).isHidden(), true, "a revoked Food answer has no summary");
     assert.equal(await bringsFood.locator("#rsvpReviewTitle").isHidden(), true);
     assert.deepEqual(await fixture.responseState(bringingFood), { rsvp: "locked", food: true, submissions: 1 });
     await bringsFood.context().close();
@@ -777,6 +862,7 @@ async function main() {
     await openInvite(noFood, winner);
     await noFood.locator("#rsvpReview").waitFor();
     await noFood.locator("#foodReview [role=status]").waitFor();
+    await noFood.locator("#invitationCard #guestAttendingVenues").waitFor();
     assert.equal(await completedResponses(noFood).isHidden(), true, "the event can keep completed answers expanded");
 
     const preparedUploads = new Map();
@@ -786,6 +872,7 @@ async function main() {
       photos: [], remaining: 20 - preparedUploads.size,
     } }), preparedUploads, { preparesPhotos: true });
     await openInvite(photoGuest, winner);
+    await photoGuest.getByRole("button", { name: "Choose photos", exact: true }).waitFor();
     const preparationPicker = photoGuest.locator("#guestPhotoSharing input[type=file]");
     assert.match(await preparationPicker.getAttribute("accept"), /image\/heic/);
     const smallJpeg = readFileSync(join(__dirname, "fixtures/progressive-photo.jpg"));

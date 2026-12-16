@@ -5,25 +5,25 @@ const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const root = path.resolve(__dirname, "..");
 const sha = (value) => crypto.createHash("sha256").update(value).digest("hex");
-const shared = ["_shared/site-origin.mjs", "_shared/request-body.mjs"];
+const shared = ["_shared/site-origin.ts", "_shared/request-body.ts"];
 const files = {
   "guest-gateway": [...shared, "guest-gateway/index.ts"],
   "admin-invitations": [
     ...shared,
-    "admin-invitations/handler.mjs",
+    "admin-invitations/handler.ts",
     "admin-invitations/index.ts",
   ],
   "invitation-shortcuts": [
     ...shared,
-    "invitation-shortcuts/handler.mjs",
+    "invitation-shortcuts/handler.ts",
     "invitation-shortcuts/index.ts",
   ],
   "photo-sharing": [
     ...shared,
-    "_shared/photo-drive.mjs",
-    "photo-sharing/disk.mjs",
-    "photo-sharing/thumbnail.mjs",
-    "photo-sharing/handler.mjs",
+    "_shared/photo-drive.ts",
+    "photo-sharing/disk.ts",
+    "photo-sharing/thumbnail.ts",
+    "photo-sharing/handler.ts",
     "photo-sharing/index.ts",
   ],
 };

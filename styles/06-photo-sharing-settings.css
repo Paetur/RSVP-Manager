@@ -20,6 +20,7 @@
   padding-inline-start: 16px;
   border-inline-start: 1px solid var(--line);
 }
+.photo-plan-side > h3 { margin: 0; font-size: 1rem; }
 .photo-plan-form .photo-plan-three-choices {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -126,10 +127,23 @@
 }
 .photo-guest-preview-stages dd { margin: 0; color: var(--muted); }
 .photo-guest-preview-stages dd[data-enabled="true"] { color: var(--action-text); font-weight: 650; }
-.photo-provider-cards { display: grid; gap: 15px; min-width: 0; }
-.photo-upload-settings { display: grid; gap: 14px; min-width: 0; }
+.photo-provider-cards,
+.photo-upload-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.photo-provider-cards > * + *,
+.photo-upload-settings > section + section {
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--line);
+}
 .photo-upload-settings [hidden] { display: none; }
-.photo-upload-settings :is(.settings-card > p, .photo-upload-bandwidth-heading p) { margin: 2px 0 0; }
+.photo-upload-settings :is(section > p, .photo-upload-bandwidth-heading p) { margin: 2px 0 0; }
+#adminApp .photo-upload-settings .settings-card-heading {
+  min-height: 0;
+  margin-block-end: 6px;
+}
 .photo-upload-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -159,7 +173,7 @@
   padding-block-start: 14px;
   border-block-start: 1px solid var(--line);
 }
-.photo-upload-bandwidth h3 { margin: 0; font-size: 1rem; }
+.photo-upload-bandwidth h4 { margin: 0; font-size: 1rem; }
 .photo-upload-bandwidth-heading,
 .photo-upload-test-results {
   display: flex;
@@ -186,11 +200,6 @@
 }
 :is(.photo-guest-access-form, .photo-plan-form, .photo-upload-settings) .form-feedback:empty {
   position: absolute;
-}
-/* Match the inset of the two cards above this shared footer. */
-.photo-upload-settings > .photo-upload-footer { margin-inline: 21px; }
-@media (max-width: 700px) {
-  .photo-upload-settings > .photo-upload-footer { margin-inline: 17px; }
 }
 .photo-bandwidth-results { margin-block-start: 12px; }
 .photo-bandwidth-results caption { margin-block-end: 4px; text-align: start; font-weight: 650; }
@@ -420,17 +429,28 @@
   align-items: center;
   gap: 6px;
 }
-.photo-sharing-review-tools [data-photo-selection-toggle][aria-pressed="true"] {
-  background: var(--light);
-  color: var(--action-text);
+.photo-review-toolbar,
+.photo-review-filters,
+.photo-review-toolbar-options,
+.photo-review-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  max-width: 100%;
 }
+.photo-review-filters { flex: 1 1 auto; }
+.photo-review-view-tools { display: flex; align-items: center; gap: inherit; }
+.photo-review-view-tools:has(.admin-search-toggle[aria-expanded="true"]) { display: contents; }
+.photo-review-toolbar-actions:not(:has(> button:not([hidden]))) { display: none; }
 #photoReviewHost .photo-review-toolbar {
   position: relative;
+  flex: 1 1 auto;
   justify-content: flex-end;
-  min-width: 0;
+  gap: 8px;
 }
-#photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary,
-#photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair]) {
+#photoReviewHost .photo-review-toolbar .photo-review-column-menu > summary {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -439,13 +459,12 @@
   line-height: 1.15;
   text-align: center;
 }
-#photoReviewHost .photo-review-toolbar .photo-album-group-choice[data-active="true"] > summary {
-  background: var(--light);
-  color: var(--action-text);
-}
 #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu {
   inset-inline: auto 0;
   z-index: 9;
+}
+#photoReviewHost .photo-review-toolbar .photo-album-group-choice[open] > .template-choice-menu {
+  inset-inline: 0 auto;
 }
 .photo-review-column-host:not([hidden]) { display: contents; }
 .photo-review-column-menu { position: relative; }
@@ -728,34 +747,32 @@
   align-items: center;
   gap: 8px;
 }
-#photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair])[hidden],
+#photoReviewHost .photo-review-toolbar-action[hidden],
 #photoReviewHost .photo-sharing-bulk-bar[hidden] { display: none; }
 #adminApp #photoReviewHost .photo-review-browser-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
   padding-block-end: 12px;
   border-bottom: 1px solid var(--line);
 }
-#adminApp #photoReviewHost .photo-review-browser-heading:has(.admin-search-toggle[aria-expanded="true"]) {
-  --invite-toolbar-width: minmax(0, min(42rem, 78%));
-}
-.photo-review-browser-heading > .photo-sharing-bulk-bar { grid-column: 1 / -1; }
+.photo-review-browser-heading > .photo-sharing-bulk-bar { flex-basis: 100%; }
 .photo-review-heading { justify-content: space-between; }
-.photo-review-browser-heading h2,
-.photo-review-heading h3 { margin: 0; }
-#adminApp #photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair]):not([hidden]) {
-  padding-inline: 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--white);
-  color: var(--ink);
-  font-size: .84rem;
-  font-weight: 650;
+.photo-review-count {
+  flex: 1 1 5rem;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
+.photo-review-column-host:empty { display: none; }
+.photo-review-heading h3 { margin: 0; overflow-wrap: anywhere; }
 #adminApp #photoReviewHost [data-photo-selection-toggle][aria-pressed="true"] {
   background: var(--light);
+  border-color: var(--action-text);
   color: var(--action-text);
 }
-.photo-review-view-tools { display: flex; align-items: center; gap: 8px; }
-#adminApp #photoReviewHost :is(.photo-review-upload-button, .photo-review-layout-toggle) {
+#adminApp #photoReviewHost :is(.photo-review-toolbar-action, .photo-review-upload-button, .photo-review-layout-toggle) {
   flex: 0 0 44px;
   width: 44px;
   min-width: 44px;
@@ -944,15 +961,26 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
 .photo-review-list td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
 .photo-review-list th { color: var(--muted); font-size: .8rem; }
 .photo-review-list th[data-photo-column="thumb"] { width: 64px; white-space: nowrap; }
-.photo-review-list th:is([data-photo-column="household"], [data-photo-column="guest"]) { min-width: 76px; }
+.photo-review-list th[data-photo-column="household"] { min-width: 7rem; }
+.photo-review-list th[data-photo-column="comments"] { min-width: 8rem; }
 .photo-review-list th[data-photo-column="dateTaken"] { width: 112px; }
 .photo-review-list th[data-photo-column="storage"] { width: 124px; }
 .photo-review-list th[data-photo-column="status"] { width: 94px; }
-.photo-review-list th[data-photo-column="action"] { width: calc(2 * var(--photo-review-icon-size) + 20px); }
+.photo-review-list th[data-photo-column="action"] { width: calc(3 * var(--photo-review-icon-size) + 24px); }
 .photo-review-list:has(.photo-review-open-image) th[data-photo-column="action"] {
-  width: calc(3 * var(--photo-review-icon-size) + 24px);
+  width: calc(4 * var(--photo-review-icon-size) + 28px);
 }
-.photo-review-list :is([data-photo-column="resolution"], [data-photo-column="size"]) { white-space: nowrap; }
+.photo-review-list [data-photo-column="resolution"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.photo-review-stack { display: grid; gap: 2px; line-height: 1.35; }
+.photo-review-stack small { font-size: .78rem; }
+.photo-review-list [data-photo-column="household"] .photo-review-stack > span,
+.photo-review-comments strong { font-weight: 650; }
+.photo-review-comments > * {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .photo-review-list-preview:has([data-photo-order-grip]),
 .photo-review-list-reorder { display: flex; align-items: center; gap: 4px; }
 .photo-review-list :is(.photo-review-list-preview, .photo-review-list-reorder) > [data-photo-order-grip] { flex: none; }
@@ -987,18 +1015,22 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
 }
 .photo-review-storage small { display: block; margin: 2px 0 0 20px; color: var(--muted); }
 .photo-review-row-actions { flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
-@media (max-width: 750px) {
-  #adminApp #photoReviewHost .photo-review-toolbar { flex-wrap: wrap; justify-content: flex-start; }
-  #adminApp #photoReviewHost .photo-review-toolbar-options { position: relative; }
+@media (max-width: 800px) {
+  #adminApp #photoReviewHost .photo-review-toolbar { justify-content: flex-start; }
+  #adminApp #photoReviewHost .photo-review-filters { flex-basis: 100%; }
+  #adminApp #photoReviewHost .photo-review-toolbar-options { position: relative; margin-inline-start: auto; }
+  #adminApp #photoReviewHost :is(.photo-review-view-tools, .photo-review-upload-button) { margin-inline-start: auto; }
   #adminApp #photoReviewHost .photo-review-toolbar-options :is(.photo-album-group-choice, .photo-review-column-menu) { position: static; }
-  #adminApp #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu { inset-inline: 0 auto; }
+  #adminApp #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu { inset-inline: auto 0; }
   #adminApp #photoReviewHost .photo-review-search:has(.admin-search-toggle[aria-expanded="true"]) {
     flex-basis: 100%;
     width: 100%;
   }
 }
 @media (max-width: 620px) {
-  .photo-review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .photo-review-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); gap: 8px; }
+  .photo-review-card-footer { padding-inline: 5px; }
+  .photo-review-card-footer .photo-review-row-actions { gap: 2px; }
 }
 @media (max-width: 700px), (pointer: coarse) {
   :is(#adminApp #photoReviewHost, .photo-sharing-photo-view) :is(.photo-review-approve, .photo-review-delete, .photo-review-visibility, .photo-review-edit, .photo-review-open-image),
@@ -1260,22 +1292,32 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
   .photo-sharing-review-state { align-self: start; }
 }
 @media (max-width: 540px) {
-  #photoReviewHost :is(.photo-review-toolbar, .photo-review-view-tools) { gap: 5px; }
-  #adminApp #photoReviewHost .photo-review-toolbar-options { display: contents; }
-  #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu { inset-block-start: 46px; }
-  #photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary,
-  #photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair]) {
+  #photoReviewHost .photo-review-toolbar { gap: 5px; }
+  #photoReviewHost .photo-review-toolbar-options { flex-basis: 100%; align-items: stretch; }
+  #photoReviewHost .photo-review-toolbar .photo-review-group-menu { flex: 1 1 0; }
+  #photoReviewHost .photo-review-toolbar .photo-review-sort-menu { flex: 1.2 1 0; }
+  #photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary {
+    height: 100%;
     min-width: 44px;
     padding-inline: 6px;
     font-size: .76rem;
   }
   #photoReviewHost .photo-review-toolbar .filter-choice-label { font-size: .76rem; }
-  #photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary::after { display: none; }
+  #photoReviewHost .photo-review-toolbar .photo-review-column-menu > summary::after { display: none; }
   #photoReviewHost .photo-review-search:has(.admin-search-toggle[aria-expanded="true"]) { flex-basis: min(300px, 100%); }
   .photo-review-secondary .btn { padding-inline: 6px; font-size: .78rem; }
   .photo-review-secondary .photo-review-hidden { font-size: .78rem; }
   .photo-review-group-actions { inset-inline-end: 4px; }
   .photo-review-list :is(th, td) { padding-inline: 4px; }
+}
+@media (max-width: 380px) {
+  #photoReviewHost .photo-review-toolbar-options:has(.photo-review-column-host:not([hidden])) .photo-album-group-choice > summary {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4px;
+    font-size: .71rem;
+  }
+  #photoReviewHost .photo-review-toolbar-options:has(.photo-review-column-host:not([hidden])) .photo-album-group-choice > summary::after { display: none; }
+  #photoReviewHost .photo-review-toolbar .filter-choice-label { font-size: .71rem; }
 }
 @media (max-width: 420px) {
   .photo-sharing-limit-grid {
@@ -1399,11 +1441,4 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
   }
 
   .photo-storage-dialog.photo-sharing-delete-dialog.record-popup { width: 100%; }
-}
-
-.photo-review-browser-heading > .invite-heading-title {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }

@@ -3,7 +3,8 @@ const assert = require("node:assert/strict"),
   fs = require("node:fs");
 const { createDatabase } = require("./helpers/alpha-database.cjs");
 const sql = fs.readFileSync("supabase/install.sql", "utf8");
-const photoTables = ["rsvp_photo_settings", "rsvp_photos"];
+const photoTables = ["rsvp_photo_settings", "rsvp_photos", "rsvp_photo_albums",
+  "rsvp_photo_album_members", "rsvp_photo_comments"];
 (async () => {
   const db = await createDatabase();
   const v = async (q, a = []) => (await db.query(q, a)).rows[0].v;
@@ -14,7 +15,7 @@ const photoTables = ["rsvp_photo_settings", "rsvp_photos"];
       )
     ).rows;
     assert.equal(tables.filter((t) => t.schema === "public").length, 45);
-    assert.equal(tables.filter((t) => t.schema === "app_private").length, 19);
+    assert.equal(tables.filter((t) => t.schema === "app_private").length, 22);
     assert.ok(tables.filter((t) => t.schema === "public").every((t) => t.rls));
     for (const name of ["backup_origin", "restore_safety_receipts", "invitation_snapshots", "shortcut_runtime", "invitation_shortcut_capabilities", "invitation_shortcut_leases", "shortcut_rate_limits", "shortcut_gateway_rate_limits", "guest_visit_scope", "guest_visit_receipts", "admin_change_clock", "admin_change_pending"]) assert.ok(tables.some(t => t.schema === "app_private" && t.name === name && t.rls));
     for (const name of photoTables)
@@ -61,7 +62,7 @@ const photoTables = ["rsvp_photo_settings", "rsvp_photos"];
     const created = [
       ...sql.matchAll(/^CREATE TABLE ((?:public|app_private)\.[a-z_]+) \(/gm),
     ].map((m) => m[1]);
-    assert.equal(created.length, 64);
+    assert.equal(created.length, 67);
     await db.exec(
       created
         .map((name) => "ALTER TABLE " + name + " ENABLE ROW LEVEL SECURITY;")

@@ -375,7 +375,6 @@
 /* Consistent settings cards and header pencils, including legacy record read views. */
 #adminApp [data-panel="events"]:not(.hidden),
 #adminApp [data-settings-panel="application"]:not(.hidden),
-#adminApp [data-settings-panel="languages"]:not(.hidden),
 #adminApp [data-settings-panel="interface"]:not(.hidden) {
   display: grid;
   gap: 16px;
@@ -526,15 +525,19 @@
 .household-inline-editor > .household-compact-reading { margin-top: 0; }
 .form-actions .form-feedback { flex-basis: 100%; }
 
-/* Interface settings panels share the same card spacing. */
-.settings-interface-panel:not([hidden]) {
-  display: grid;
-  gap: 15px;
-  min-width: 0;
+/* Forms within one pane retain their own controls and draft boundaries. */
+#adminApp .section-pane > :is(.settings-card, .admin-sessions-panel) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
-#adminApp .settings-interface-panel :is([data-settings-card="personal-preferences"], [data-settings-card="invites-appearance"], [data-settings-card="overview-appearance"]) > .settings-card-heading {
-  align-items: center;
-  margin-block-end: 8px;
+#adminApp .section-pane > .settings-card ~ :is(.settings-card, .admin-sessions-panel) {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+#adminApp .settings-interface-panel .notification-mode-tabs {
+  margin: 0;
 }
 #adminApp .settings-interface-panel .local-editor-summary {
   min-width: 0;

@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.50.0";
-import { invitationHandler } from "./handler.mjs";
+import { invitationHandler } from "./handler.ts";
 Deno.serve(
   invitationHandler({
     createClient,

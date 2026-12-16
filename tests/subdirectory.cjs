@@ -26,10 +26,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
  assert.equal(browser('https://custom.example.invalid/','admin/',{supabaseUrl:'https://event.supabase.co',installType:'invalid'}).installType(),'unknown');
  marriage.getClient();admin.getClient();root.getClient();assert.equal(created[0][2].auth.storageKey,created[1][2].auth.storageKey);assert.notEqual(created[0][2].auth.storageKey,created[2][2].auth.storageKey);
  assert.equal(marriage.invitationURL('ABCDEFGH'),'https://site.example.invalid/marriage/?=ABCDEFGH');assert.equal(admin.guestPreviewURL('sample',true),'https://site.example.invalid/marriage/admin/#guest-preview=sample');assert.equal(admin.guestPreviewURL(),'https://site.example.invalid/marriage/#guest-preview=landing');
- const {siteOrigin,siteURL}=await import('../supabase/functions/_shared/site-origin.mjs');const origin=siteOrigin('https://site.example.invalid');
+ const {siteOrigin,siteURL}=await import('../supabase/functions/_shared/site-origin.ts');const origin=siteOrigin('https://site.example.invalid');
  assert.equal(siteURL(undefined,origin),origin+'/');assert.equal(siteURL(origin+'/marriage',origin),origin+'/marriage/');assert.equal(siteURL(origin+'/events/marriage/',origin),origin+'/events/marriage/');
  for(const invalid of ['',null,{},'//attacker.invalid/','https://attacker.invalid/marriage/',origin+'/marriage/?x=1',origin+'/marriage/#x','https://user:pass@site.example.invalid/marriage/',origin+'/x/../marriage/',origin+'/x/%2e%2e/marriage/',origin+'/marriage%2fother/',origin+'/marriage//nested/',origin+'/marriage\\other'])assert.throws(()=>siteURL(invalid,origin),undefined,String(invalid));
- const {invitationHandler}=await import('../supabase/functions/admin-invitations/handler.mjs');
+ const {invitationHandler}=await import('../supabase/functions/admin-invitations/handler.ts');
  let existing=false,redirect;
  const service={auth:{getUser:async()=>({data:{user:{id:'synthetic'}}}),admin:{inviteUserByEmail:async(email,options)=>{redirect=options.redirectTo;return {};}},signInWithOtp:async(args)=>{redirect=args.options.emailRedirectTo;assert.equal(args.options.shouldCreateUser,false);return {};}},rpc:async()=>({data:true})};
  const caller={rpc:async()=>({data:{id:'synthetic',attempt_id:'synthetic',email:'user@example.invalid',existing_confirmed:existing}})};

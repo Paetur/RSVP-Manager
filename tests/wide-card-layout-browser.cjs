@@ -194,9 +194,10 @@ async function checkSessionEditor(page, session, width) {
 
       await page.locator("#settingsToggle").click();
       await page.locator("[data-settings-tab=backups]").click();
-      const backups = page.locator("[data-settings-panel=backups]"), database = backups.locator(":scope > .panel");
-      assert.equal(await database.count(), 1, "Backup, Restore and Wipe share one Database box");
-      await checkFullRow(backups, database, "Database");
+      const backups = page.locator("[data-settings-panel=backups]"), database = backups.locator(".database-tab-panel.panel:visible");
+      assert.equal(await database.count(), 1, "Database shows just the active tab's card");
+      assert.equal(await database.getAttribute("id"), "databaseBackupPanel");
+      await checkFullRow(backups, database, "Backup");
       await checkBounds(page, "Backups");
       await capture(backups, "backups", width);
       await page.locator("#backupExportMode input[value=template]").check();
@@ -207,6 +208,8 @@ async function checkSessionEditor(page, session, width) {
       assert.equal(await page.locator('#backupExportSections input[value="food"]').isChecked(), false, "resizing retains included sections");
       assert(await page.locator("#backupExportCompressed").isChecked(), "resizing retains file options");
       await selectDatabaseTab(page, "restore");
+      assert.equal(await database.getAttribute("id"), "databaseRestorePanel");
+      await checkFullRow(backups, database, "Restore");
       const backupFile = page.getByLabel("Backup file", { exact: true });
       assert(await backupFile.isVisible(), "Restore starts with the backup file picker");
       assert.equal(await backupFile.inputValue(), "", "no backup file was selected");

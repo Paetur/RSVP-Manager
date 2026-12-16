@@ -1,5 +1,5 @@
-import {siteOrigin, corsHeaders} from '../_shared/site-origin.mjs';
-import {readLimitedBody} from '../_shared/request-body.mjs';
+import {siteOrigin, corsHeaders} from '../_shared/site-origin.ts';
+import {readLimitedBody} from '../_shared/request-body.ts';
 // RSVP guest gateway — prevents direct PostgREST bypass and enforces atomic rate limits.
 // Keep the hosted default; local/self-hosted installations set their exact frontend origin.
 const allowedOrigin = siteOrigin(Deno.env.get("RSVP_SITE_ORIGIN"));

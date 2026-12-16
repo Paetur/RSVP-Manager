@@ -52,7 +52,7 @@ const {PGlite}=require('@electric-sql/pglite');
  await deny("UPDATE public.admin_invitation_audit SET action='tampered'",[],/immutable/);
  await db.close();
 
- const {invitationHandler}=await import('../supabase/functions/admin-invitations/handler.mjs');
+ const {invitationHandler}=await import('../supabase/functions/admin-invitations/handler.ts');
  let sent=0,prepared=0,finished=0,route='',mode='new',errorCode=null,member=true;
  const service={auth:{getUser:async()=>({data:{user:{id:admin}}}),admin:{inviteUserByEmail:async(email,options)=>{sent++;route='invite';assert.equal(options.redirectTo,'https://example.invalid/admin/?admin-invitation=1');return {error:errorCode?{code:errorCode}:null};}},signInWithOtp:async args=>{sent++;route='otp';assert.equal(args.options.shouldCreateUser,false);return {error:null};}},rpc:async()=>{finished++;return {data:true};}};
  const caller={rpc:async()=>{prepared++;return member?{data:{id:invitation.id,email:'synthetic@example.invalid',attempt_id:invitation.attempt_id,existing_confirmed:mode==='existing'}}:{error:{code:'42501',message:'Administrator access required'}};}};

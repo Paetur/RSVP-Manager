@@ -39,12 +39,15 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     await assert.rejects(db.query("SELECT public.admin_delete_delivery_draft($1,99)", [draft]), /changed/);
     await db.query("SELECT public.admin_delete_delivery_draft($1,1)", [draft]);
     assert.equal((await load()).queue.some(q => q.id === draft), false, "deleted draft disappears from active delivery lists");
-    assert.equal(await value("SELECT message_body v FROM public.invitation_send_queue WHERE id=$1", [draft]), "Snapshot {invitation_link}");
-    assert.equal(await value("SELECT count(*)::int v FROM public.invitation_delivery_audit WHERE queue_id=$1", [draft]), 2, "creation and deletion history survive");
     await assert.rejects(db.query("SELECT public.admin_delete_delivery_draft($1,2)", [draft]), /unsent drafts/);
     const backup = await value("SELECT public.admin_export_backup() v");
     assert.equal(backup.payload.tables["public.message_templates"][0].short_body, content.short_body);
-    assert.equal(backup.payload.tables["public.invitation_send_queue"].length, 1, "backup retains retired snapshot");
+    const queue = backup.payload.tables["public.invitation_send_queue"];
+    assert.equal(queue.length, 1, "backup retains the deletion marker");
+    assert.ok(queue[0].draft_deleted_at);
+    assert.equal(queue[0].message_body, "");
+    assert.equal(backup.payload.tables["public.invitation_delivery_audit"].filter(row => row.queue_id === draft).length, 2, "creation and deletion history survive");
+    assert.ok(!JSON.stringify(backup).includes("Snapshot {invitation_link}"), "neither history nor the queue retains the draft text");
     const loadTemplate = async id => (await load()).invitationTemplates.find(template => template.id === id);
     const createTemplate = attrs => value("SELECT public.admin_save_invitation_template(NULL,$1) v", [{ ...values, ...attrs }]);
     const messageTemplateValues = {

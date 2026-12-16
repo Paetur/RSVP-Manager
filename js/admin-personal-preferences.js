@@ -47,19 +47,18 @@
   ];
   const photoColumns = Object.freeze([
     ["thumb", "Thumb"],
-    ["household", "Household"],
-    ["guest", "Guest"],
+    ["household", "Household", "Guest"],
+    ["comments", "Comments"],
     ["dateTaken", "Date taken"],
-    ["resolution", "Resolution"],
-    ["size", "Size"],
+    ["resolution", "Resolution", "Size"],
     ["storage", "Storage"],
     ["status", "Status"],
     ["action", "Action"],
   ].map(column => Object.freeze(column)));
   const photoColumnKeys = photoColumns.map(([key]) => key);
   const defaultPhotoProfiles = {
-    phone: ["thumb", "household", "status", "action"],
-    tablet: ["thumb", "household", "guest", "dateTaken", "storage", "status", "action"],
+    phone: ["thumb", "household", "comments", "status", "action"],
+    tablet: ["thumb", "household", "comments", "dateTaken", "storage", "status", "action"],
     desktop: photoColumnKeys,
   };
   const shownFieldsWithoutRecipient = defaultInvitesShownFields.filter(key => key !== "recipient");
@@ -212,9 +211,16 @@
       order.filter(({ id }) => (legacyGroups.get(id) || legacyOverviewTabs.get(id)) === tab)) : order;
   }
   function normalizePhotoProfiles(value) {
+    // Earlier presets kept Guest and Size separate and displayed captions with Status.
+    const separateFields = Object.values(value || {}).some(keys =>
+      Array.isArray(keys) && (keys.includes("guest") || keys.includes("size")));
     return Object.fromEntries(Object.entries(defaultPhotoProfiles).map(([screen, defaults]) => {
       const saved = value?.[screen];
-      const columns = Array.isArray(saved) ? photoColumnKeys.filter(key => saved.includes(key)) : [];
+      const selected = new Set(Array.isArray(saved) ? saved : []);
+      if (selected.has("guest")) selected.add("household");
+      if (selected.has("size")) selected.add("resolution");
+      if (separateFields && selected.has("status")) selected.add("comments");
+      const columns = photoColumnKeys.filter(key => selected.has(key));
       return [screen, columns.length ? columns : defaults.slice()];
     }));
   }
@@ -635,9 +641,9 @@
     if (!tabs) return;
     const visible = draft?.photoProfiles[photoScreen] ?? defaultPhotoProfiles[photoScreen];
     syncScreenTabs(tabs, "photoScreen", photoScreen, "photoScreenRange");
-    const choices = photoColumns.map(([key, label]) => {
+    const choices = photoColumns.map(([key, label, secondary]) => {
       const checked = visible.includes(key);
-      return [key, label, checked, checked && visible.length === 1];
+      return [key, label, checked, checked && visible.length === 1, secondary];
     });
     syncFieldCheckboxes(element("photoColumnChoices"), "photoColumn", choices);
   }

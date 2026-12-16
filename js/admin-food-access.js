@@ -61,7 +61,7 @@
       return groups;
     }
 
-    function open(trigger, restoreFocus) {
+    function open(trigger, restoreFocus, selectedIds) {
       if (!canView()) return false;
       const existing = window.RSVP_POPUPS.get(key);
       if (existing) {
@@ -77,6 +77,7 @@
       dialog.setAttribute("aria-describedby", "foodAccessScope");
       const title = R.dom("h2", {}, T(label));
       const scope = R.dom("p", { id: "foodAccessScope", class: "muted" }, T("food.messages.food_access_scope"));
+      if (selectedIds) title.append(" · " + T("interface.messages.invites_count_selected", { count: selectedIds.size }));
       const form = R.dom("form", { class: "food-access-form" });
       const search = R.dom("input", { id: "foodAccessSearch", type: "search",
         placeholder: T("food.messages.food_access_search") });
@@ -108,7 +109,7 @@
       const buttons = new Map();
       const current = () => getActor() === owner && canView();
       const canEdit = () => current() && can("households", "edit");
-      let filter = "allowed", saving = false, discarding = false;
+      let filter = selectedIds ? "all" : "allowed", saving = false, discarding = false;
       for (const [value, name] of [
         ["allowed", "food.messages.food_access_allowed"],
         ["all", "All"],
@@ -140,7 +141,7 @@
           dialog.close();
           return;
         }
-        const entries = householdRows();
+        const entries = householdRows().filter(row => !selectedIds || selectedIds.has(row.id));
         const allowed = entries.filter(row => row.allowed).length;
         const counts = { allowed, all: entries.length, blocked: entries.length - allowed };
         for (const [value, { button, name }] of buttons) {

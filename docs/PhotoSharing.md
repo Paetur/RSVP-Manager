@@ -20,9 +20,37 @@ Choose when guests can see approved photos in the album using the separate album
 
 In **Photos**, **Storage plan** and **Uploads**, look for **Cancel** and **Save** at the bottom right. Both stay disabled until you make a change. **Cancel** restores the saved values for that form. If **Save** stays disabled after an edit, check the fields and destination requirements.
 
-![Guest access preview for a 20-photo limit, uploads open before and after RSVP, and album access after RSVP](images/ipad-photo-guest-access.png)
+![Guest access preview and album settings with captions and comment approval on and original downloads off](images/ipad-photo-guest-access.png)
 
 To preview the guest experience, open **Guest Preview → Sample household** or use a household’s Preview action in Invites. The sample uses the before-submission stage, and a named household preview uses its saved RSVP stage. The picker in signed-in Guest Preview keeps selected files on your device.
+
+## Albums, captions and comments
+
+In **Home → Photos → Albums**, choose **New album**. Enter a unique title and an optional description, select the photos and choose an approved photo for the cover, or use the automatic cover. Use the arrows to change the order of albums. Guests with album access see a gallery card once the album has an approved photo.
+
+From **Review**, select several photos and choose **Albums…** to add, remove or replace assignments. You can also assign an individual photo in its preview. One photo can belong to several albums. Removing an album keeps all the photos, captions and comments. Moving a photo between albums leaves storage copies untouched.
+
+Guests open **Photo Sharing** on **Albums** when at least one named album has an approved photo. Otherwise the gallery opens on **All photos**. If only uploads are available, guests see the upload form directly. Your invitation settings control gallery and upload access independently.
+
+**All photos** follows your album order, grouped by upload date in the event’s time zone. A photo in several albums appears once in this view, under the first matching album. It still appears in every album you assigned it to. Photos without an album come last.
+
+**Upload photos** opens the form in the same panel. Organizers choose the albums for each photo, even when a guest starts an upload from inside an album. Guests can browse the gallery during uploads and return to the tab to see progress and receipts.
+
+**Settings → Photos** controls these options independently of the before and after RSVP access rules.
+
+| Option | Default | Effect |
+|---|---|---|
+| Enable albums | On | Guests can browse named albums and all approved photos. Turning this off keeps the single gallery. |
+| Allow photo captions | On | Guests can add a caption during upload and see captions on approved photos. Existing organizer photo comments are captions. |
+| Allow guest comments | Off | Guests with gallery access can comment on approved photos. |
+| Require comment approval | On | New comments wait in **Home → Photos → Comments** for approval. If disabled, new comments appear immediately. |
+| Show photographer’s name | Off | Show the photographer’s first name in the gallery. Household names stay in Photo Review. |
+| Allow original downloads | Off | Offer a **Download** button in the guest viewer. Guests can still save images displayed by their browser. |
+| Highlight new photos | On | Mark photos approved since the previous visit to that invitation in the same browser. |
+
+Use **Comments** to approve or hide individual guest comments. Turning guest comments off hides the discussion and keeps the saved comments.
+
+**Review existing captions before opening the gallery.** Earlier organizer comments now serve as captions and can appear on approved photos. Use the pencil in **Review** to open **Edit photo details**. Clear **Show caption to guests** and save to keep that caption out of the gallery.
 
 ## Set upload limits and test bandwidth
 
@@ -101,9 +129,9 @@ RSVP can prepare files up to 80 MiB. Very large pixel dimensions, a format the b
 
 Guests sharing an invitation select **Photographer for next upload** before **Choose photos**. The sole guest gets credit automatically. When guests confirm their file selection, uploads start and **Uploads this session** shows each photo’s progress. **Received for review** stays on the row after the batch notice closes. Guests can correct the photographer or delete their own pending submission for up to an hour during that visit. [Guest upload instructions](Guests.md#photo-sharing)
 
-When uploads close or a household reaches the limit, guests see their total. They can still open the album if you allow it at that RSVP stage. [Closed uploads and the album](Guests.md#when-uploads-close)
+The invitation shows only the photo features you enable for the current RSVP stage. Closing uploads hides the upload form and receipts. The gallery can stay open independently. Turning both features off hides **Photo Sharing** entirely. Households that reach their limit while uploads are open can still see their total. [Closed uploads and the album](Guests.md#when-uploads-close)
 
-Under **Main → Photos**, organizers use **Upload photos** next to the grid and list toggle. Selecting files switches Photo Review to List view, creates an item for each photo and starts the upload immediately. RSVP uses this browser’s **Parallel uploads** setting for the batch. Each photo shows its own preparation, upload and verification status. Other photos keep uploading if one fails. Use **Retry upload** beside a failed photo to retry it. A photo is ready for review after verification succeeds. Organizer uploads use the event name for **Household** and the signed-in organizer’s name for **Guest**.
+Under **Home → Photos → Review**, organizers use **Upload photos** next to the grid and list toggle. Selecting files switches Photo Review to List view, creates an item for each photo and starts the upload immediately. RSVP uses this browser’s **Parallel uploads** setting for the batch. Each photo shows its own preparation, upload and verification status. Other photos keep uploading if one fails. Use **Retry upload** beside a failed photo to retry it. A photo is ready for review after verification succeeds. Organizer uploads use the event name for **Household** and the signed-in organizer’s name for **Guest**.
 
 Guest upload receipts, Photo Review upload rows and **Activity → Photos** show the percentage and amount sent for each file when the browser reports byte progress. A full bar means the browser sent the file. RSVP verifies the upload before marking it ready for review. Transfers without byte measurements show an animated bar during upload.
 
@@ -113,37 +141,43 @@ After verification, RSVP builds a small private thumbnail for grid, list and alb
 
 ## Review photos
 
-Open **Main → Photos** and use the grid/list toggle to change layouts. In List view, **View** selects a Phone, Tablet or Desktop preset and lets you choose which columns to show. The list starts with the preset that matches your screen width. To save your starting columns for each screen size, use **Settings → Interface → Photo appearance**. Changes made in the review toolbar apply for the current session.
+Open **Home → Photos → Review** and use the grid/list toggle to change layouts. In List view, **View** selects a Phone, Tablet or Desktop preset and lets you choose which columns to show. The list starts with the preset that matches your screen width. To save your starting columns for each screen size, use **Settings → Interface → Photo appearance**. Changes made in the review toolbar apply for the current session.
 
-![Photo appearance settings for the Tablet preset with optional Resolution and Size columns](images/ipad-photo-appearance.png)
+![Tablet preset with Household and Guest together, a Comments column, and Resolution and Size together](images/ipad-photo-appearance.png)
 
-Search or group by **Household** or **Status**. Use **Select** to approve, hide, unhide, move or delete several photos together.
+Grid cards show album names above the caption. In List view, the **Comments** column shows the same information followed by guest comments in quotation marks. When grouped by album, both views show the album name once as the group heading. Open the **Comments** tab to read and moderate the full discussion.
 
-Photo Review reads **Date taken** from the capture metadata when available. **Resolution** and **Size** describe the file saved in storage, including any resizing done before upload. When you show Resolution, RSVP fills in available dimensions for older photos in the background and reuses their thumbnails. A dash marks details that are unavailable.
+In Grid or List view, choose **Group by → Albums**, **Household** or **Status**. Album groups follow the order in **Albums**, with **No album** last. A photo in several albums appears in each group. The preview and selection count it once.
 
-Open an approved photo in the guest album to see its **Household**, **Guest** and **Date taken** below the image. A dash marks a detail that was unavailable. The preview title is **Preview** and **Download** saves the original.
+In List view, grouping by household puts the household name in the heading and shows **Guest** in each row. Grouping by status moves **Status** to the group heading and removes it from **View**. Changing groups restores the columns you selected.
 
-In **Main → Photos**, open a photo and choose **Edit photo details** to correct its Household and Guest labels or edit its capture date and time. You can also save a comment for organizers. Label edits keep the photo attached to its upload household, and a capture date correction takes precedence over the image's metadata.
+Choose the checked square (**Select**) immediately to the left of **Search** to approve, hide, unhide, move or delete several photos together. The button stays highlighted during selection. Choose it again (**Done**) to leave selection mode.
 
-Choose **Sort by → Date/time** to sort by capture time. Photos without a capture date appear last. Choose **None** to see the saved manual order. Clear grouping, search and selection to reorder in either view. Drag the grip or use its **Move up** and **Move down** controls. The saved order applies to Photo Review.
+Photo Review reads **Date taken** from the capture metadata when available. **Resolution** shows the saved image’s pixel dimensions with its file size underneath. These values reflect any resizing before upload. When you show Resolution, RSVP fills in available dimensions for older photos in the background and reuses their thumbnails. A dash marks details that are unavailable.
+
+Open an approved photo in the guest album to see the capture date when available. Captions, the photographer’s first name, discussion and downloads follow the options under **Settings → Photos**.
+
+In Grid or List view, choose the **Edit photo details** pencil beside the review controls or open the photo and use the pencil in its preview. You can edit the caption, correct the Household and Guest labels or change the capture date and time. Label edits keep the photo attached to its upload household, and a capture date correction takes precedence over the image's metadata.
+
+**Group by** and **Sort by** show your current choices. Sort each group by date taken, newest or oldest first, or select **Name** for filename order. Photos without a capture date appear last in either date order. Choose **None** under **Sort by** to see the saved manual order. Clear grouping, search and selection to reorder in either view. Drag the grip or use its **Move up** and **Move down** controls. The saved order applies to Photo Review.
 
 **Approve**, **Hide from album**, and **Unhide** run in the background for individual photos and selections. RSVP processes up to three approvals at once, including their storage transfers. Keep reviewing other photos or switch admin sections while RSVP works. Each photo shows its status and offers a retry if the update fails. Approval completes after the configured copies or move succeed. Keep the admin page open while queued updates run.
 
-Photo activity appears above the results in **Main → Photos**. When you switch tabs, open **Activity → Photos** in the admin header to see the same jobs. Each upload, approval, move or deletion batch shows a progress bar and a completed count, such as **1/32 photos**. An approval counts as complete after its configured storage transfers finish. Expand a job to see individual stages and retries. **Cleanup pending** means a move verified the destination and still needs to remove a source copy. **Clear completed** removes finished batches from the activity list and keeps ongoing jobs and retries available.
+Photo activity appears above the results in **Home → Photos → Review**. When you switch tabs, open **Activity → Photos** in the admin header to see the same jobs. Each upload, approval, move or deletion batch shows a progress bar and a completed count, such as **1/32 photos**. An approval counts as complete after its configured storage transfers finish. Expand a job to see individual stages and retries. **Cleanup pending** means a move verified the destination and still needs to remove a source copy. **Clear completed** removes finished batches from the activity list and keeps ongoing jobs and retries available.
 
-![Photo Review list with storage locations, Pending, Approved and Hidden statuses, and review actions](images/ipad-photo-review.png)
+![Photo Review with stacked guest and file details, album names above captions, and a pencil next to each review action](images/ipad-photo-review.png)
 
 The admin header also links to background invitation confirmations and their retry status.
 
 ### Recover an interrupted upload
 
 - For a transfer that failed in the open invitation or Photo Review, retry that photo in its upload row. Guest uploads pause and retry automatically when the service is busy.
-- If a file reached Supabase Storage but verification never finished, choose **Main → Photos → Repair**. RSVP checks uploads started at least one minute and less than 24 hours ago. It verifies the stored file before adding it as **Pending** and queues failed thumbnails for another attempt.
+- If a file reached Supabase Storage but verification never finished, choose the wrench (**Repair**) in **Home → Photos → Review**. RSVP checks uploads started at least one minute and less than 24 hours ago. It verifies the stored file before adding it as **Pending** and queues failed thumbnails for another attempt.
 - For a file in the connected Google Drive folder, use **Scan folder** and review recoverable uploads. [Google Drive recovery](#connect-google-drive)
 
 ## Move or delete photos
 
-Under **Main → Photos**, use **Select** and **Move…** to pick a destination enabled in **Settings → Storage → Storage plan**. RSVP keeps the thumbnails and checks that the destination matches the originals before removing the source copies. If storage cleanup is pending, retry the same move to finish removing its source copy.
+Under **Home → Photos → Review**, use **Select** and **Move…** to pick a destination enabled in **Settings → Storage → Storage plan**. RSVP keeps the thumbnails and checks that the destination matches the originals before removing the source copies. If storage cleanup is pending, retry the same move to finish removing its source copy.
 
 **Delete… → Delete photos** permanently deletes originals and thumbnails on Direct Disk and in Supabase Storage, and removes their RSVP database records. Google Drive copies go to Google Drive Trash. Manage those files in Google Drive. If deletion is interrupted, **Deletion pending** appears in Photo Review with a **Retry deletion** action. [Google Drive Trash](https://developers.google.com/workspace/drive/api/guides/delete#move_a_file_to_the_trash) · [Supabase Storage deletion](https://supabase.com/docs/guides/storage/management/delete-objects)
 
@@ -159,4 +193,6 @@ The Edge Function uses the file-specific `drive.file` scope and encrypts the org
 
 ## Recover existing photos
 
-If you previously used a standalone RSVP Photo Sharing service, preserve its photo directory, settings and review records before retiring it. Existing Drive photos remain in the organizer's Google account. Reconnect Drive from the new settings to authorize future uploads. Back up the Photo Sharing database records, Supabase Storage objects, Direct Disk folder and any Drive originals through their respective providers so they can be recovered together. The application Full backup does not include the Photo Sharing records or files.
+Photo Sharing needs its own backup. Keep the private settings, photo records, album memberships, cover choices, captions and comments together with the original files and thumbnails from each storage provider. A Full application backup excludes these records and files. After recovery, verify the assignments and review states before reopening the gallery.
+
+If you previously used a standalone RSVP Photo Sharing service, preserve its photo directory, settings and review records before retiring it. Existing Drive photos remain in the organizer’s Google account. Reconnect Drive from the new settings to authorize future uploads.

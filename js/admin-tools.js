@@ -15,7 +15,7 @@
     lastLanguageOrder = 0,
     fileGeneration = 0,
     translationScopeValue = "settings",
-    foodTranslationCategory = "",
+    foodTranslationCategory = "all",
     foodTypeTranslationKey = "",
     translationLocaleSignature = "";
   const contentTranslationIds = {};
@@ -205,47 +205,27 @@
     const R = ctx.R,
       host = $("foodTranslationGrid");
     host.replaceChildren();
-    const categories = ctx.foodMenuCategories();
-    const categoryLabel = R.dom(
-      "label",
-      {},
-      T("food.messages.food_categories"),
-    );
-    const categoryPicker = R.dom("select");
-    categoryPicker.setAttribute(
-      "aria-label",
-      T("food.messages.food_categories"),
-    );
-    options(
-      categoryPicker,
-      [
-        ["", T("interface.messages.all_categories")],
-        ...categories.map((category) => [
-          "category:" + category.name,
-          category.name || T("interface.messages.uncategorized"),
-        ]),
-      ],
-      foodTranslationCategory,
-    );
-    foodTranslationCategory = categoryPicker.value;
-    categoryPicker.addEventListener("change", () => {
-      foodTranslationCategory = categoryPicker.value;
-      renderFoodTranslations(search);
+    const tabs = $("foodTranslationCategoryTabs");
+    const groups = ctx.foodMenuCategories()
+      .map(({ name }) => ({
+        value: "category:" + name,
+        label: name || T("interface.messages.uncategorized"),
+        items: ctx.foodMenuItems(name),
+      }))
+      .filter(({ items }) => items.length > 0);
+    const selected = groups.find((group) => group.value === foodTranslationCategory);
+    if (!selected) foodTranslationCategory = "all";
+    const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+    const entries = groups.map(({ value, label, items }) => [value, label, items.length]);
+    if (total) entries.unshift(["all", T("interface.messages.all_categories"), total]);
+    tabs.classList.toggle("hidden", !total);
+    tabs.setAttribute("aria-label", T("food.messages.food_categories"));
+    renderTabs(tabs, entries, foodTranslationCategory, (value) => {
+      foodTranslationCategory = value;
+      renderTranslationKeys();
     });
-    categoryLabel.append(categoryPicker);
-    const pickers = R.dom("div", { class: "food-translation-picker" });
-    pickers.append(categoryLabel);
-    host.append(pickers);
-    const items = categories
-      .filter(
-        (category) =>
-          !foodTranslationCategory ||
-          foodTranslationCategory === "category:" + category.name,
-      )
-      .flatMap((category) => ctx.foodMenuItems(category.name))
-      .filter((item) =>
-        matchesTranslation(search, item, "food:" + item.id + ":"),
-      );
+    const items = (selected ? selected.items : groups.flatMap((group) => group.items))
+      .filter((item) => matchesTranslation(search, item, "food:" + item.id + ":"));
     if (!items.length) {
       host.append(
         R.dom(
@@ -764,8 +744,14 @@
   function renderTabs(host, entries, selected, select) {
     const restoreFocus = host.contains(document.activeElement);
     host.replaceChildren();
-    for (const [value, label] of entries) {
+    for (const [value, label, count] of entries) {
       const button = ctx.R.dom("button", { type: "button" }, label);
+      if (count !== undefined) {
+        const id = host.id + "-count-" + host.childElementCount;
+        button.append(ctx.R.dom("span", { id, class: "wording-category-count" }, count));
+        button.setAttribute("aria-label", label);
+        button.setAttribute("aria-describedby", id);
+      }
       button.setAttribute("role", "tab");
       button.dataset.translationTab = value;
       button.classList.toggle("active", value === selected);
@@ -917,8 +903,8 @@
     renderTabs(
       $("wordingCategoryTabs"),
       [
-        ["all", T("All wording")],
-        ...wordingSections.map(([id, label]) => [id, T(label)]),
+        ["all", T("All wording"), allSources.length],
+        ...wordingSections.map(([id, label]) => [id, T(label), sections[id] || 0]),
       ],
       wordingCategory,
       (value) => {
@@ -927,15 +913,6 @@
         renderTranslationKeys();
       },
     );
-    for (const button of $("wordingCategoryTabs").querySelectorAll("button")) {
-      const count =
-        button.dataset.translationTab === "all"
-          ? allSources.length
-          : sections[button.dataset.translationTab] || 0;
-      button.append(
-        R.dom("span", { class: "wording-category-count" }, String(count)),
-      );
-    }
     const sources = allSources
       .filter(
         (source) =>
@@ -1188,9 +1165,11 @@
       !searchable ||
         $("translationSearchToggle").getAttribute("aria-expanded") !== "true",
     );
-    $("foodTranslationTabs").classList.toggle(
+    const food = content && contentTranslationGroup === "food";
+    $("foodTranslationTabs").classList.toggle("hidden", !food);
+    $("foodTranslationCategoryTabs").classList.toggle(
       "hidden",
-      !content || contentTranslationGroup !== "food",
+      !food || foodTranslationSection !== "food",
     );
     $("interfaceLanguageTabs").classList.toggle("hidden", content);
     $("wordingCategoryTabs").classList.toggle("hidden", content);
@@ -1216,7 +1195,7 @@
         renderTranslationKeys();
       },
     );
-    if (contentTranslationGroup === "food") {
+    if (food) {
       renderTabs(
         $("foodTranslationTabs"),
         [

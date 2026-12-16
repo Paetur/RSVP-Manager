@@ -10,6 +10,7 @@
   function create({ R, T, getStore, getActor, can, managementRpc, reload,
     primaryContact, primaryGuest, invitationDraft, saveReady, getVisibleHouseholdIds,
     readManualSend, applyManualSend, onManualSendChange, onQueueChange = () => {},
+    getListContext = () => ({}), followUp, foodAccessForSelection, exportResponses,
     onSelectionChange = () => {} }) {
     const $ = R.byId;
     const host = () => $("bulkInvitesHost");
@@ -85,6 +86,13 @@
       (row.group !== "none" || !row.queue || row.queue.status === "ready" || row.queue.channel === "manual") &&
       !["sent", "failed"].includes(row.queue?.status);
 
+    // A follow-up selection never changes the rules for recording a send.
+    function selectable(row) {
+      if (eligible(row)) return true;
+      const { responses, followingUp } = getListContext();
+      return !sends.has(row.household.id) && (responses ||
+        row.queue?.status === "sent" && (followingUp || selected.has(row.household.id)));
+    }
     function syncVisible(ids) {
       sync();
       visibleHouseholds = new Set(ids || []);
@@ -93,7 +101,7 @@
       let hiddenSelection = false;
       for (const id of selected) {
         const row = all.get(id);
-        if (visibleHouseholds.has(id) && row && eligible(row)) continue;
+        if (visibleHouseholds.has(id) && row && selectable(row)) continue;
         selected.delete(id);
         // A completed item may leave an invitation filter during an ordinary
         // reload. That pruning must not cancel the remaining captured items.
@@ -127,7 +135,7 @@
     }
 
     function selectableVisibleIds() {
-      return [...visibleRows.values()].filter(eligible)
+      return [...visibleRows.values()].filter(selectable)
         .map(row => row.household.id);
     }
 
@@ -170,7 +178,7 @@
       const row = visibleRows.get(householdId);
       const label = element("label", "bulk-invite-select");
       const input = R.dom("input", { type: "checkbox", disabled: busy || !actor || !can("invites") ||
-        !visibleHouseholds.has(householdId) || !row || !eligible(row) });
+        !visibleHouseholds.has(householdId) || !row || !selectable(row) });
       input.dataset.bulkSelect = householdId;
       input.checked = selected.has(householdId);
       input.setAttribute("aria-label", T("Select invitation for {household}", { household: row?.name || "" }));
@@ -191,7 +199,7 @@
         syncVisible(getVisibleHouseholdIds?.());
         const fresh = visibleRows.get(householdId);
         selectionVersion++;
-        if (input.checked && visibleHouseholds.has(householdId) && fresh && eligible(fresh))
+        if (input.checked && visibleHouseholds.has(householdId) && fresh && selectable(fresh))
           selected.add(householdId);
         else selected.delete(householdId);
         refreshSelection();
@@ -520,6 +528,52 @@
       return !status.hidden;
     }
 
+    function responseActions(actions, selection, responses) {
+      const ids = selection.map(row => row.household.id);
+      const scope = selectedScope();
+      const current = () => !busy && actor === getActor() && can("invites") && scope();
+      const waiting = selection.filter(({ household }) =>
+        !household.latest_rsvp_submission_id && household.rsvp_state !== "locked");
+      // Each editor retains its own draft, checks and confirmation. For multiple
+      // households let the organizer choose the next record to review.
+      function editor(kind, label, entries) {
+        const choices = element("div", "bulk-invite-actions");
+        const choose = (row, trigger) => {
+          if (current() && canDraft()) followUp(kind, row.household.id, trigger);
+        };
+        const action = button(label, event => {
+          if (!current() || !entries.length) return;
+          if (entries.length === 1) return choose(entries[0], event.currentTarget);
+          choices.hidden = !choices.hidden;
+          action.setAttribute("aria-expanded", String(!choices.hidden));
+        }, busy || !entries.length);
+        action.dataset.bulkFollowUp = kind;
+        actions.append(action);
+        if (entries.length < 2) return;
+        choices.hidden = true;
+        action.setAttribute("aria-expanded", "false");
+        for (const row of entries) {
+          const choice = button(label, event => choose(row, event.currentTarget));
+          choice.textContent = row.name;
+          choices.append(choice);
+        }
+        actions.append(choices);
+      }
+      if (canDraft() && getStore().settings?.is_published && selection.some(row => row.queue?.status === "sent"))
+        editor("reminder", "Prepare reminder", waiting.filter(row => row.queue?.status === "sent"));
+      if (!responses) return;
+      if (canDraft()) editor("late", "Allow a late response", waiting);
+      if (can("food") && can("households") && getStore().settings?.food_enabled)
+        actions.append(button("food.messages.food_access", event => {
+          if (current() && can("food") && can("households")) foodAccessForSelection(ids, event.currentTarget);
+        }, busy));
+      const download = button("Export CSV", () => {
+        if (current()) exportResponses(ids);
+      }, busy);
+      download.dataset.bulkExport = "";
+      actions.append(download);
+    }
+
     function render() {
       const panel = host(), box = content();
       if (!panel || !box) return;
@@ -537,6 +591,7 @@
       }
       syncVisible(getVisibleHouseholdIds?.());
       const selection = [...visibleRows.values()].filter(row => selected.has(row.household.id));
+      const { responses } = getListContext();
       box.hidden = !selection.length;
       if (selection.length) {
         const context = element("div", "bulk-invite-selection");
@@ -557,12 +612,13 @@
         mark.dataset.bulkMarkSent = "";
         makeDraft.classList.toggle("is-running", progress === "draft");
         markReady.classList.toggle("is-running", progress === "invitation");
-        actions.append(makeDraft, markReady, mark);
+        if (!responses) actions.append(makeDraft, markReady, mark);
+        responseActions(actions, selection, responses);
         box.append(context, actions);
       }
       const publicationRequired = !getStore().settings?.is_published;
-      const hint = publicationRequired ? T("Publish the event to activate sending.") :
-        selection.some(row => row.queue && !sendable(row)) ? T("Review incomplete drafts in Invites and mark them ready.") : "";
+      const hint = responses ? "" : publicationRequired ? T("Publish the event to activate sending.") :
+        selection.some(row => row.queue && row.queue.status !== "sent" && !sendable(row)) ? T("Review incomplete drafts in Invites and mark them ready.") : "";
       const hasStatus = renderStatus(hint, publicationRequired);
       panel.hidden = !selection.length && !hasStatus;
       if (focusedAction) box.querySelector(focusedAction + ":enabled")?.focus({ preventScroll: true });

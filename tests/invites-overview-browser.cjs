@@ -935,7 +935,7 @@ async function checkEventLoading(page) {
   assert.match(await notice.innerText(), /Loading event data/);
   assert.equal(await page.locator('#adminApp').isVisible(), false, 'initial loading precedes the workspace');
   await resumeDataRequest();
-  await page.locator('#statsGrid [data-overview-card]').first().waitFor();
+  await page.locator('#statsGrid [data-overview-card]').first().waitFor({ state: "attached" });
   await spinner.waitFor({ state: 'detached' });
 
   await page.evaluate(() => { window.__holdBulkReload = true; });
@@ -978,6 +978,7 @@ async function checkRelationalDisclosure(browser) {
     for (const [count, initiallyOpen] of [[4, true], [5, false]]) {
       groupCount = count;
       await page.goto(`http://127.0.0.1:${server.address().port}/admin/`);
+      await page.locator("#inviteOverviewToggle").click();
       await relation.waitFor();
       assert.equal(await relation.locator('summary b').textContent(), String(count));
       assert.equal(await isOpen(), initiallyOpen, `${count} relational groups default to the expected state`);
@@ -1065,16 +1066,17 @@ async function checkOverviewFilters(page) {
   await pending.click();assert.deepEqual(await rows(),all,'pressing the active attendance filter restores all rows');
   const cards=page.locator('#statsGrid');
   const overview=page.locator('#overviewPanel');
-  const activeFilters=overview.getByRole('group',{name:'Active filters',exact:true});
-  const clearFilters=activeFilters.getByRole('button',{name:'Clear filters',exact:true});
+  const activeFilters=page.getByRole('group',{name:'Active filters',exact:true});
+  const clearFilters=activeFilters.getByRole('button',{name:'Clear all',exact:true});
   assert.equal(await activeFilters.isHidden(),true,'Overview omits the summary when no filters are active');
   const readyStatus=page.locator('[data-invite-filter="ready"]');
   await readyStatus.click();assert.deepEqual(await rows(),[seed.ready]);
-  assert.equal(await activeFilters.evaluate(node=>node.previousElementSibling.id),'statsGrid',
-    'the filter summary is below and outside the scrolling Overview cards');
+  assert.ok(await activeFilters.evaluate(node=>node.closest('.invite-box-heading') && !node.closest('#statsGrid')),
+    'the filter summary is in the Invites toolbar outside the scrolling Overview cards');
   await cards.evaluate(node=>node.scrollTo({left:0,behavior:'instant'}));
   assert.deepEqual(await rows(),[seed.ready],'an invitation status filter remains active when scrolling to the start');
-  assert.deepEqual(await activeFilters.locator('li').allTextContents(),['Invites · Ready']);
+  assert.deepEqual(await activeFilters.locator('li').allTextContents(),['Ready']);
+  assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Invites · Ready'}).count(),1);
   assert.equal(await readyStatus.getAttribute('aria-pressed'),'true');
   await chooseInviteFilter(page,'inviteLanguageFilter',['de']);
   await chooseInviteFilter(page,'inviteChannelFilter',['whatsapp','email']);
@@ -1083,16 +1085,20 @@ async function checkOverviewFilters(page) {
   await top.click();
   await shared.click();
   await page.locator('[data-invite-food-filter="unanswered"]').click();
-  const searchToggle=page.locator('#inviteSearchToggle');
   const search=page.locator('#inviteSearch');
-  await searchToggle.click();
+  await page.locator('#inviteSearchToggle').click();
+  assert.equal(await search.isVisible(),true);
   await search.fill('Example Hill');
-  assert.deepEqual(await activeFilters.locator('li strong').allTextContents(),[
-    'Sessions','Search','Invites','RSVP','Top-level groups','Relational groups','Language','Services','Food interest',
-  ]);
-  assert.equal(await activeFilters.getByText('Search · Example Hill',{exact:true}).count(),1);
-  assert.equal(await activeFilters.getByText('Relational groups · Shared relationship',{exact:true}).count(),1);
-  assert.equal(await activeFilters.getByText('Services · WhatsApp, Email',{exact:true}).count(),1);
+  const chips=activeFilters.locator('[data-invite-remove]');
+  assert.deepEqual(await chips.evaluateAll(nodes=>nodes.map(node=>node.title.split(' · ')[0]).sort()),[
+    'Sessions','Search','Invites','RSVP','Top-level groups','Relational groups','Language','Services','Services','Food interest',
+  ].sort());
+  assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Search · Example Hill'}).count(),1);
+  assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Relational groups · Shared relationship'}).count(),1);
+  await activeFilters.getByRole('button',{name:'Remove filter · Services · WhatsApp'}).click();
+  assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Services · Email'}).isVisible(),true,
+    'each chosen service can be removed independently');
+  assert.equal(await page.locator('#inviteChannelFilter [data-value=whatsapp]').getAttribute('aria-pressed'),'false');
   assert.deepEqual(await rows(),[],'the clear action stays available on an empty result');
   const groupChoice=page.locator('#inviteQuickGrouping input:checked');
   const rowChoice=page.locator('#inviteRows');
@@ -1107,7 +1113,7 @@ async function checkOverviewFilters(page) {
   assert.deepEqual(await rows(),all,'clearing every active filter restores all rows');
   assert.equal(await groupChoice.inputValue(),previousGroup);
   assert.equal(await rowChoice.getAttribute('data-rows'),previousRows);
-  assert.equal(await searchToggle.evaluate(button=>button===document.activeElement),true);
+  assert.equal(await page.locator('[data-invite-quick=all]').evaluate(button=>button===document.activeElement),true);
   await page.evaluate(()=>{
     const preferences=window.RSVP_ADMIN_PREFERENCES;
     const savedLayout=Object.getOwnPropertyDescriptor(preferences,'overviewLayout');
@@ -1123,14 +1129,21 @@ async function checkOverviewFilters(page) {
   assert.equal(await overview.isHidden(),true);
   await search.fill('Example Hill');
   const searchFilters=page.getByRole('group',{name:'Active filters',exact:true});
-  assert.equal(await searchFilters.evaluate(node=>node.nextElementSibling.id),'inviteRows',
+  assert.equal(await searchFilters.isVisible(),true,
     'search can still be cleared when all Overview cards are hidden');
-  await searchFilters.getByRole('button',{name:'Clear filters',exact:true}).press('Enter');
+  await clearFilters.press('Enter');
   assert.equal(await search.inputValue(),'');
+  await page.locator('#inviteMoreFilters').click();
+  const groupFilter=page.locator('[data-invite-facet="group"]');
+  await groupFilter.selectOption(seed.sideA);
+  assert.deepEqual(await rows(),[seed.sent],'toolbar groups work even when the Overview card is hidden');
+  await groupFilter.selectOption('');
+  assert.deepEqual(await rows(),all);
+  await page.locator('#inviteFiltersPanel [data-invite-done]').click();
   await search.fill('Example Hill');
   await page.evaluate(()=>window.__restoreOverviewLayout());
-  assert.equal(await clearFilters.isVisible(),true,'restoring Overview moves the active search back to its footer');
-  await searchToggle.press('Escape');
+  assert.equal(await clearFilters.isVisible(),true,'restoring Overview preserves the active search');
+  await search.press('Escape');
   assert.equal(await page.evaluate(()=>window.__calls.length),seed.calls,'overview controls do not write application data');
   await page.evaluate(prior=>{
     const store=window.__invitesStore;
@@ -1271,8 +1284,8 @@ async function checkRsvpFoodPresentation(page) {
   }
   assert.equal(await answer(seed.unanswered).count(), 0);
 
-  const fields = page.locator("#inviteShownFieldsHost .invite-shown-fields");
-  if (!await fields.evaluate(menu => menu.open)) await fields.locator("summary").click();
+  const fields = page.locator("#inviteShownFieldsHost");
+  if (!await fields.isVisible()) await page.locator("#inviteViewOptions").click();
   assert.equal(await fields.locator('button[data-value="food"]').count(), 0);
   await fields.locator('button[data-value="reply"]').click();
   await page.keyboard.press("Escape");
@@ -1285,8 +1298,8 @@ async function checkRsvpFoodPresentation(page) {
 }
 
 async function checkRowsPresentation(page) {
-  const fields=page.locator('#inviteShownFieldsHost .invite-shown-fields');
-  const toggle=async key=>{if(!await fields.evaluate(node=>node.open))await fields.locator('summary').click();await fields.locator('[data-value="'+key+'"]').click();};
+  const fields=page.locator('#inviteShownFieldsHost');
+  const toggle=async key=>{if(!await fields.isVisible())await page.locator('#inviteViewOptions').click();await fields.locator('[data-value="'+key+'"]').click();};
   await toggle('householdInfo');
   await page.keyboard.press('Escape');
   const prepared=await page.evaluate(()=>{
@@ -2119,15 +2132,24 @@ async function checkManualInvitations(page) {
       assert.equal(await page.locator('[data-tab="overview"],[data-panel="overview"]').count(),0,'Overview is merged into Invites');
       assert.equal(await page.locator('#statsGrid').evaluate(node=>node.closest('[data-panel]').dataset.panel),'invites');
       const overview = page.locator('#overviewPanel');
-      assert.equal(await overview.getByRole('heading',{name:'Overview',exact:true}).count(),1);
+      assert.equal(await overview.getByRole('heading',{name:/^Overview/}).count(),1);
       assert.equal(await overview.getByRole('tablist').count(),0);
       const overviewCards = overview.locator('#statsGrid');
+      if (!await overviewCards.isVisible()) await overview.locator('#inviteOverviewToggle').click();
+      await page.waitForFunction(() => document.querySelector('#statsGrid').clientWidth > 0);
       assert.deepEqual(await overviewCards.locator('[data-overview-card]:visible').evaluateAll(cards=>cards.map(card=>card.dataset.overviewCard)),
         ['households','invites','rsvp','food','services','language']);
       if (width === 390) {
         await checkOverviewCardSizing(page);
         await checkOverviewCardWrapping(page);
       }
+      // Revealing the strip and restoring card heights schedule layout on the next frame.
+      // Measure overflow only once wrapping reflects the current cards.
+      await page.waitForFunction(() => {
+        const columns = document.querySelector("#statsGrid .overview-card-columns");
+        const tallest = Math.max(...Array.from(columns.children, card => card.getBoundingClientRect().height));
+        return tallest > 0 && Math.abs(columns.getBoundingClientRect().height - tallest) < 1;
+      });
       const overviewOverflows=await overviewCards.evaluate(node=>node.scrollWidth>node.clientWidth+1);
       assert.equal(await overviewCards.getAttribute('tabindex'),overviewOverflows?'0':'-1',
         'Overview is keyboard-focusable when it needs scrolling');
@@ -2419,6 +2441,7 @@ async function checkManualInvitations(page) {
       if (width === 320 || width === 1440) {
         await page.reload();
         await page.locator("#inviteRows .invite-household").first().waitFor();
+        if (!await overviewCards.isVisible()) await overview.locator('#inviteOverviewToggle').click();
         await ensureInviteSelection(page);
         await checkMobileDraftSelection(page, width === 1440);
       }

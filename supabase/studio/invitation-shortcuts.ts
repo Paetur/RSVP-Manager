@@ -1,11 +1,11 @@
-// Generated Studio entrypoint for RSVP Manager 0.15.0.
+// Generated Studio entrypoint for RSVP Manager 0.16.0.
 // Paste the COMPLETE file into index.ts for invitation-shortcuts.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
 
-// Source: supabase/functions/_shared/site-origin.mjs
+// Source: supabase/functions/_shared/site-origin.ts
 // Server configuration only: exact origins, no wildcard or request-derived redirects.
-export function siteOrigin(value) {
+export function siteOrigin(value: unknown) {
   if (typeof value !== "string" || !value.trim())
     throw new Error(
       "RSVP_SITE_ORIGIN must be configured for this installation",
@@ -26,7 +26,7 @@ export function siteOrigin(value) {
   return url.origin;
 }
 // The allowed origin remains exact; the configured base URL scopes trusted email redirects.
-export function siteURL(value, origin) {
+export function siteURL(value: unknown, origin: string) {
   const raw = value === undefined ? origin + "/" : value;
   if (
     typeof raw !== "string" ||
@@ -52,7 +52,7 @@ export function siteURL(value, origin) {
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.href;
 }
-export function corsHeaders(origin) {
+export function corsHeaders(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -64,9 +64,9 @@ export function corsHeaders(origin) {
   };
 }
 
-// Source: supabase/functions/_shared/request-body.mjs
+// Source: supabase/functions/_shared/request-body.ts
 // Enforce byte limits while reading, even without Content-Length.
-export async function readLimitedBody(request, maxBytes) {
+export async function readLimitedBody(request: Request | Response, maxBytes: number) {
   if (Number(request.headers.get('content-length')) > maxBytes) throw new RangeError('Request too large');
   if (!request.body) return '';
 
@@ -90,26 +90,34 @@ export async function readLimitedBody(request, maxBytes) {
   } finally { reader.releaseLock(); }
 }
 
-// Source: supabase/functions/invitation-shortcuts/handler.mjs
+// Source: supabase/functions/invitation-shortcuts/handler.ts
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const jwt = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const capability = /^[A-Za-z0-9_-]{32,256}$/;
 const modes = new Set(["live", "dry_run", "live_test"]);
 const results = new Set(["processed", "partial", "failed", "skipped", "unknown"]);
 const errorCodes = new Set(["action_failed", "image_fetch_failed", "cancelled", "unknown"]);
-const object = value => value && typeof value === "object" && !Array.isArray(value);
-const keys = (value, allowed, required = allowed) => object(value) &&
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const keys = (value: unknown, allowed: string[], required = allowed) => object(value) &&
   Object.keys(value).every(key => allowed.includes(key)) &&
   required.every(key => Object.hasOwn(value, key));
 
-async function hash(value) {
+async function hash(value: string) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
     .map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+type BatchRecord = Record<string, unknown>;
+type ShortcutConfig = {
+  origin?: string;
+  siteUrl?: string;
+  apiUrl: string;
+  rpc(name: string, args: BatchRecord, authorization: string | null): Promise<{ data?: unknown; error?: unknown }>;
+};
+
 // No device credential is an organizer session, provider receipt, or invitation code.
 // rpc is injected so the actual HTTP boundary can run against disposable databases.
-export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc }) {
+export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc }: ShortcutConfig) {
   const origin = siteOrigin(configuredOrigin);
   const website = siteURL(siteUrl, origin);
   if (new URL(website).protocol !== "https:")
@@ -124,10 +132,11 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; sandbox",
   };
-  const reply = (status, data) => new Response(JSON.stringify(data), {
+  const reply = (status: number, data: unknown) => new Response(JSON.stringify(data), {
     status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
   });
-  const failure = (error, delegated) => {
+  const failure = (cause: unknown, delegated: boolean) => {
+    const error = object(cause) ? cause : {};
     const message = String(error?.message || "");
     if (error?.code === "42501" || /permission|access required|session|revoked/i.test(message))
       return reply(403, { error: "Authorization is no longer valid", code: "forbidden" });
@@ -141,12 +150,12 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
       return reply(400, { error: delegated ? "Invalid batch operation" : "Batch could not be prepared", code: "invalid_request" });
     return reply(503, { error: "Batch service temporarily unavailable", code: "unavailable" });
   };
-  async function invoke(name, args, authorization = null) {
+  async function invoke(name: string, args: BatchRecord, authorization: string | null = null) {
     const result = await rpc(name, args, authorization);
     if (result.error) throw result.error;
     return result.data;
   }
-  function manifest(data, batchId) {
+  function manifest(data: unknown, batchId: string) {
     if (!object(data) || !Array.isArray(data.invitations)) throw Error("Invalid batch response");
     const statuses = Array.isArray(data.statuses) ? data.statuses : [];
     const progress = Object.fromEntries(["pending", "claimed", "processed", "partial", "failed", "unknown", "skipped"]
@@ -173,7 +182,7 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
       })),
     };
   }
-  function snapshotLink(item) {
+  function snapshotLink(item: BatchRecord) {
     // Preserve the reviewed link byte-for-byte; do not regenerate invitation URLs
     // while resuming a frozen snapshot or change their installation path.
     for (const match of String(item.message || "").matchAll(/https:\/\/[^\s<>"']+/g)) {
@@ -187,7 +196,7 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
     }
     throw { code: "P0001", message: "Invitation link changed; review the delivery" };
   }
-  return async request => {
+  return async (request: Request) => {
     const requestOrigin = request.headers.get("origin");
     if (requestOrigin && requestOrigin !== origin)
       return reply(403, { error: "Origin not allowed", code: "forbidden" });
@@ -229,8 +238,8 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
       if (creation) {
         if (!keys(input, ["items", "mode", "retry"], ["items"]) ||
             !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 10 ||
-            new Set(input.items.map(item => item?.queue_id)).size !== input.items.length ||
-            !input.items.every(item => keys(item, ["queue_id", "expected_revision"]) &&
+            new Set(input.items.map((item: BatchRecord) => item?.queue_id)).size !== input.items.length ||
+            !input.items.every((item: { queue_id: string; expected_revision: number }) => keys(item, ["queue_id", "expected_revision"]) &&
               uuid.test(item.queue_id) && Number.isSafeInteger(item.expected_revision) && item.expected_revision > 0 && item.expected_revision <= 999999999) ||
             (input.mode !== undefined && !modes.has(input.mode)) ||
             (input.retry !== undefined && typeof input.retry !== "boolean"))
@@ -238,6 +247,7 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
         const data = await invoke("admin_create_shortcut_batch", {
           p_items: input.items, p_mode: input.mode || "live", p_retry: input.retry || false,
         }, header);
+        if (!object(data)) throw Error("Invalid batch response");
         return reply(201, {
           schema_version: 1, batch_id: data.batch_id, capability: data.capability,
           expires_at: data.expires_at, mode: data.mode, count: data.count,
@@ -249,6 +259,7 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
         const data = await invoke("admin_manage_shortcut_batch", {
           p_batch_id: batchId, p_action: input.action,
         }, header);
+        if (!object(data)) throw Error("Invalid authorization response");
         return reply(200, {
           schema_version: 1, batch_id: batchId, revoked: data.revoked,
           capability: data.capability, expires_at: data.expires_at,
@@ -279,7 +290,7 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
       });
       if (action === "manifest") return reply(200, manifest(data, batchId));
       if (action === "image") {
-        const image = typeof data === "string" ? data : data?.image;
+        const image = typeof data === "string" ? data : object(data) ? data.image : null;
         if (typeof image !== "string" || image.length > 1900000 ||
             !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image))
           return reply(404, { error: "JPEG not available", code: "not_found" });
@@ -290,6 +301,7 @@ export function shortcutHandler({ origin: configuredOrigin, siteUrl, apiUrl, rpc
           ...cors, "Content-Type": "image/jpeg", "Content-Disposition": 'attachment; filename="invitation.jpg"',
         }});
       }
+      if (!object(data)) throw Error("Invalid batch result");
       return reply(200, { schema_version: 1, batch_id: batchId, ...data });
     } catch (error) {
       if (error instanceof RangeError) return reply(413, { error: "Request too large", code: "too_large" });

@@ -50,6 +50,7 @@ const layoutRpc=client.rpc;client.rpc=async(name,args)=>{
       );
       await page.goto(base + "/admin/");
       await page.locator("[data-tab=invites]").click();
+      await page.locator("#inviteOverviewToggle").click();
       await page.locator("#statsGrid .stat-card-compact").first().waitFor();
       assert.equal(
         await page.locator("#statsGrid .stat-card-compact").count(),

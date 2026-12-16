@@ -1,28 +1,38 @@
-import { readLimitedBody } from "../_shared/request-body.mjs";
+import { readLimitedBody } from "../_shared/request-body.ts";
 
 const diskKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/(?:[A-Za-z0-9][A-Za-z0-9._-]{0,249}|thumbnail\/preview\.webp)$/;
 const diskProbeKey = /^probe\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const diskLimit = 8 * 1024 * 1024;
 const capacityMaxAge = 600000;
 
-export async function readPhotoDiskCapacity(response, now) {
+type DiskConfig = {
+  url?: string;
+  token?: string;
+  label?: string;
+  host?: string;
+  folder?: string;
+  fetcher?: typeof fetch;
+  clock?: () => number;
+};
+
+export async function readPhotoDiskCapacity(response: Response, now: number): Promise<number | null> {
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     return null;
   }
-  const capacity = JSON.parse(await readLimitedBody(response, 2048));
+  const capacity: { measuredAt?: unknown; availableBytes?: unknown } = JSON.parse(await readLimitedBody(response, 2048));
   const measured = typeof capacity?.measuredAt === "string" ? Date.parse(capacity.measuredAt) : NaN;
-  if (!Number.isSafeInteger(capacity?.availableBytes) || capacity.availableBytes < 0 ||
+  if (typeof capacity?.availableBytes !== "number" || !Number.isSafeInteger(capacity.availableBytes) || capacity.availableBytes < 0 ||
       !Number.isFinite(measured) || measured > now + 60000 || now - measured > capacityMaxAge) return null;
   return capacity.availableBytes;
 }
 
-function diskDisplay(value, maxLength) {
+function diskDisplay(value: string | undefined, maxLength: number) {
   return typeof value === "string" && value.trim() && value.length <= maxLength &&
     !/[\p{Cc}\p{Bidi_Control}]/u.test(value) ? value.trim() : null;
 }
 
-function privateDiskHost(host) {
+function privateDiskHost(host: string) {
   const match = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
   if (!match) return false;
   const [first, second] = match.slice(1).map(Number);
@@ -34,9 +44,9 @@ function privateDiskHost(host) {
 
 // The private endpoint terminates on the existing web server, outside its public webroot.
 // Hosted functions can leave it unconfigured, and never receive a disk capability.
-export function createPhotoDisk({ url, token, label, host, folder, fetcher = fetch, clock = Date.now }) {
+export function createPhotoDisk({ url, token, label, host, folder, fetcher = fetch, clock = Date.now }: DiskConfig) {
   if (typeof url !== "string" || typeof token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
-  let base;
+  let base: URL;
   try { base = new URL(url); } catch (_) { return null; }
   if (base.username || base.password || base.search || base.hash || base.pathname !== "/rsvp-photo-disk/" ||
       !(base.protocol === "https:" || (base.protocol === "http:" && privateDiskHost(base.hostname))))
@@ -45,19 +55,19 @@ export function createPhotoDisk({ url, token, label, host, folder, fetcher = fet
   const fileHost = diskDisplay(host, 100);
   const fileFolder = diskDisplay(folder, 300);
   const headers = { Authorization: "Basic " + btoa("rsvp-photo:" + token), "Accept-Encoding": "identity" };
-  let availability, expires = 0, checkedAt = null;
+  let availability: Promise<boolean> | undefined, expires = 0, checkedAt: string | null = null;
 
-  function request(method, key, body, timeout = 45000) {
+  function request(method: string, key: string, body?: BodyInit, timeout = 45000) {
     return fetcher(new URL(key, base), {
       method, headers, body, redirect: "error", signal: AbortSignal.timeout(timeout),
     });
   }
 
-  function checkKey(key) {
+  function checkKey(key: string) {
     if (typeof key !== "string" || !(diskKey.test(key) || diskProbeKey.test(key))) throw new Error("Invalid photo disk object");
   }
 
-  async function checked(method, key, body, timeout) {
+  async function checked(method: string, key: string, body?: BodyInit, timeout?: number) {
     const response = await request(method, key, body, timeout);
     await response.body?.cancel().catch(() => {});
     if (!response.ok && (method !== "DELETE" || response.status !== 404)) throw new Error("Photo disk unavailable");
@@ -105,7 +115,7 @@ export function createPhotoDisk({ url, token, label, host, folder, fetcher = fet
       const [writable, availableBytes] = await Promise.all([available(check), capacity()]);
       return { configured: true, writable, label: description, host: fileHost, folder: fileFolder, availableBytes, checkedAt };
     },
-    async read(key, size) {
+    async read(key: string, size: number) {
       checkKey(key);
       if (!Number.isSafeInteger(size) || size < 1 || size > diskLimit) throw new Error("Invalid photo disk size");
       const response = await request("GET", key);
@@ -114,13 +124,13 @@ export function createPhotoDisk({ url, token, label, host, folder, fetcher = fet
       await response.body?.cancel().catch(() => {});
       throw new Error("Photo disk object unavailable");
     },
-    async write(key, bytes) {
+    async write(key: string, bytes: Uint8Array<ArrayBuffer>) {
       checkKey(key);
       if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > diskLimit)
         throw new Error("Invalid photo disk object");
       await checked("PUT", key, bytes);
     },
-    async remove(key) {
+    async remove(key: string) {
       checkKey(key);
       await checked("DELETE", key);
     },

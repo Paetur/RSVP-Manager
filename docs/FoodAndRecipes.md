@@ -12,13 +12,17 @@ Open **Food access** in **Home → Food** to see who is allowed to choose food. 
 
 ![Food access dialog showing Allowed, All and Blocked, household groups, food interest and access checkboxes](images/ipad-food-access.png)
 
+To work with a few households, open **Main → Invites → Responses**, choose **Select**, check the households and choose **Food access**. The dialog and its filters show only those households. [Follow up in Invites](HouseholdsAndInvites.md#find-households-to-follow-up-with)
+
 In **Home → Venues → Sessions → Manage households**, **Invitations** controls who is invited to the session. The **Food** tab shows food access and saved interest for households with an invited guest. **Manage food access** opens the event-wide list for edits.
 
 ![The Food tab in Manage households for a session, with household access, saved interest and a link to edit food access](images/ipad-session-food-access.png)
 
 Edit the guest explanation at **Languages globe → Guests → Food explanation**. Configure the response after a saved Yes at **Guests → Food Interest Reply**, including an optional RSVP-deadline date placeholder and missing-deadline fallback. See [Languages](Languages.md#guests-food-text). The detailed list stays hidden throughout Collect interest.
 
-In **Invites**, click **Yes**, **No** or **Unanswered** under Food interest in the **Food items** statistics box to filter the household list. Click the active choice again to clear it, or choose **All** in the Invites statistics box to clear both invitation-status and Food-interest filters. These counts are available during both food steps when Food is enabled. Each household’s row shows its saved answer. The Food items summary repeats the totals separately from item availability and contributing households. Counts include active households with at least one active guest; empty grouping households and archived records are excluded. Food access does not change the saved interest answer. Food View permission is required to see this reporting; answers are not inferred from attendance, Sent state or item commitments.
+Expand **Main → Overview** and choose **Yes**, **No** or **Unanswered** under **Food items → Food interest**. This filters Invites by the household’s saved interest during either food step. Click the active choice again to clear it. These counts cover active households with at least one active guest. Changing food access leaves the saved answer intact.
+
+In **Invites → Responses**, **Food confirmed** means the household saved a Yes or No during **Collect interest**. Once you open **Choose food**, it means the household confirmed its selections. **Food pending** then shows households with access who still need to confirm. These filters require Food view access.
 
 Changing the step does not publish the event or send invitations. Returning to interest hides the list while preserving commitments. Disabling Food hides its section and blocks guest food responses/reservations without deleting records. Other has its own enable switch.
 
@@ -60,7 +64,7 @@ Choose venues in the item editor. For bulk changes, use **Manage food** on a ven
 
 ## Guest flow
 
-Guests confirm food interest alone or submit it with an outstanding RSVP. A saved Yes records interest without reserving an item. When choices open, eligible guests return through their original invitation link, see **Your RSVP**, and choose items or groups. **Back to edit** retains reservations, and confirmation locks them. Later visits show confirmed items and quantities under **You’re bringing**. An existing commitment stays in place if a guest needs help changing an answer.
+Guests confirm food interest alone or submit it with an outstanding RSVP. A saved Yes records interest without reserving an item. When choices open, eligible guests return through their original invitation link, check **RSVP** and choose items or groups. **Back to edit** retains reservations, and confirmation locks them. Later visits show confirmed items and quantities under **You’re bringing**. Guests can open **Food** if their [saved answers are folded](Guests.md#your-responses). An existing commitment stays in place if a guest needs help changing an answer.
 
 ## Recipes and translations
 

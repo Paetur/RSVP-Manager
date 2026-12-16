@@ -75,7 +75,11 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     assert.equal(await page.locator(".rsvp-session").count(), 0);
     await page.goto(base + "/?ABCDEFGH");
     await page.locator(".guest-mini-map").waitFor();
-    await page.locator("#guestPhotoSharing").getByRole("button", { name: "Choose photos" }).waitFor();
+    const sharing = page.locator("#guestPhotoSharing");
+    await sharing.getByRole("heading", { name: "Photo Sharing", exact: true }).waitFor();
+    await sharing.locator(".guest-photo-upload").getByRole("button", { name: "Choose photos" }).waitFor();
+    assert.equal(await sharing.getByRole("tab").count(), 0, "an upload-only invitation opens the picker directly");
+    assert.equal(await sharing.locator(".panel").count(), 1);
     assert.deepEqual(photoRequests, [{ action: "state", code: "ABCDEFGH" }]);
     assert.equal(await brand.getAttribute("href"), null);
     const attending = page.locator("#rsvpRows input[value=attending]").first();

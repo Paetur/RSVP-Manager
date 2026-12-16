@@ -1,11 +1,11 @@
-// Generated Studio entrypoint for RSVP Manager 0.15.0.
+// Generated Studio entrypoint for RSVP Manager 0.16.0.
 // Paste the COMPLETE file into index.ts for admin-invitations.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
 
-// Source: supabase/functions/_shared/site-origin.mjs
+// Source: supabase/functions/_shared/site-origin.ts
 // Server configuration only: exact origins, no wildcard or request-derived redirects.
-export function siteOrigin(value) {
+export function siteOrigin(value: unknown) {
   if (typeof value !== "string" || !value.trim())
     throw new Error(
       "RSVP_SITE_ORIGIN must be configured for this installation",
@@ -26,7 +26,7 @@ export function siteOrigin(value) {
   return url.origin;
 }
 // The allowed origin remains exact; the configured base URL scopes trusted email redirects.
-export function siteURL(value, origin) {
+export function siteURL(value: unknown, origin: string) {
   const raw = value === undefined ? origin + "/" : value;
   if (
     typeof raw !== "string" ||
@@ -52,7 +52,7 @@ export function siteURL(value, origin) {
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.href;
 }
-export function corsHeaders(origin) {
+export function corsHeaders(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -64,9 +64,9 @@ export function corsHeaders(origin) {
   };
 }
 
-// Source: supabase/functions/_shared/request-body.mjs
+// Source: supabase/functions/_shared/request-body.ts
 // Enforce byte limits while reading, even without Content-Length.
-export async function readLimitedBody(request, maxBytes) {
+export async function readLimitedBody(request: Request | Response, maxBytes: number) {
   if (Number(request.headers.get('content-length')) > maxBytes) throw new RangeError('Request too large');
   if (!request.body) return '';
 
@@ -90,7 +90,7 @@ export async function readLimitedBody(request, maxBytes) {
   } finally { reader.releaseLock(); }
 }
 
-// Source: supabase/functions/admin-invitations/handler.mjs
+// Source: supabase/functions/admin-invitations/handler.ts
 // Factory keeps privileged email behavior testable without sending real messages.
 export function invitationHandler({
   createClient,
@@ -98,6 +98,12 @@ export function invitationHandler({
   serviceKey,
   origin: configuredOrigin,
   siteUrl,
+}: {
+  createClient: typeof import("npm:@supabase/supabase-js@2.50.0").createClient;
+  url?: string;
+  serviceKey: unknown;
+  origin?: string;
+  siteUrl?: string;
 }) {
   const origin = siteOrigin(configuredOrigin);
   const redirectTo = new URL(
@@ -105,7 +111,7 @@ export function invitationHandler({
     siteURL(siteUrl, origin),
   ).href;
   const cors = corsHeaders(origin);
-  const reply = (status, body) =>
+  const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
       status,
       headers: { ...cors, "Content-Type": "application/json" },
@@ -117,7 +123,7 @@ export function invitationHandler({
       detectSessionInUrl: false,
     },
   };
-  return async (req) => {
+  return async (req: Request) => {
     if (req.headers.get("origin") && req.headers.get("origin") !== origin)
       return reply(403, { error: "Origin not allowed" });
     if (req.method === "OPTIONS")
@@ -133,7 +139,7 @@ export function invitationHandler({
       return reply(401, {
         error: "Sign in again before sending an invitation",
       });
-    if (!url || !serviceKey)
+    if (!url || typeof serviceKey !== "string" || !serviceKey)
       return reply(503, {
         error: "Invitation email service is not configured",
       });
@@ -215,7 +221,7 @@ export function invitationHandler({
           error:
             "This invitation changed while sending. Refresh the invitation list.",
         });
-      if (sent.error) return reply(400, { error: emailError(code) });
+      if (sent.error) return reply(400, { error: emailError(code || "email_failed") });
       return reply(200, {
         id: reservation.id,
         message:
@@ -243,7 +249,7 @@ export function invitationHandler({
     }
   };
 }
-function safeCode(code) {
+function safeCode(code = "") {
   return [
     "email_address_not_authorized",
     "over_email_send_rate_limit",
@@ -256,7 +262,7 @@ function safeCode(code) {
     ? code
     : "email_failed";
 }
-function emailError(code) {
+function emailError(code: string) {
   if (code === "email_address_not_authorized")
     return "Email sending is restricted. Configure custom SMTP in Supabase Authentication before inviting this address.";
   if (["over_email_send_rate_limit", "over_request_rate_limit"].includes(code))

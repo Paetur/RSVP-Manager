@@ -1,22 +1,53 @@
 /* Guest food categories, bundled choices and add-person forms. */
-.guest-completed-responses.panel {
+#invitationCard.guest-invitation-complete {
   padding: clamp(16px, 3vw, 24px);
+  padding-bottom: 8px;
 }
-.guest-completed-responses > h2 {
-  font-size: 1.2rem;
-  margin: 0 0 8px;
+.guest-invitation-complete > .eyebrow {
+  margin-bottom: 7px;
 }
-.guest-completed-response:not(.hidden) + .guest-completed-response {
+.guest-invitation-complete .guest-invitation-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-bottom: 17px;
+}
+.guest-invitation-complete .guest-invitation-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+body.guest-customized .guest-completed-responses {
+  --action-text: var(--ink);
+}
+.guest-completed-response {
+  container-type: inline-size;
   border-top: 1px solid var(--line);
 }
 .guest-completed-response > summary {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-weight: 600;
+  gap: 11px;
+  padding: 13px 2px;
+  min-height: 51px;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
   cursor: pointer;
   list-style: none;
+}
+.guest-completed-response > summary > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  color: var(--action-text);
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .guest-completed-response > summary::-webkit-details-marker {
   display: none;
@@ -26,7 +57,8 @@
   width: 8px;
   height: 8px;
   flex: none;
-  margin: -3px 5px 0 auto;
+  margin: -3px 4px 0 7px;
+  color: var(--muted);
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: rotate(45deg);
@@ -35,8 +67,40 @@
   margin-top: 3px;
   transform: rotate(225deg);
 }
+.guest-completed-label {
+  flex: none;
+  max-width: 44%;
+  margin-right: auto;
+}
+.guest-completed-status {
+  color: var(--muted);
+  font-size: 0.83rem;
+  font-weight: 500;
+}
 .guest-completed-check {
   color: var(--action-text);
+  margin-right: -6px;
+}
+.guest-completed-check + .guest-completed-status {
+  color: var(--action-text);
+  font-weight: 600;
+}
+@container (max-width: 305px) {
+  .guest-completed-response > summary {
+    gap: 5px;
+    font-size: clamp(0.81rem, 5.2cqi, 0.95rem);
+  }
+  .guest-completed-status {
+    font-size: clamp(0.75rem, 4.8cqi, 0.83rem);
+  }
+  .guest-completed-check,
+  .guest-completed-response > summary::after {
+    margin-inline: 0;
+  }
+}
+.guest-completed-response > .guest-attending-venues,
+.guest-completed-response #rsvpReviewRows {
+  margin: 0 0 16px;
 }
 .guest-completed-response > #foodCard {
   padding: 0;
@@ -1124,10 +1188,9 @@ body.guest-photo .rsvp-inline .radio-pill:has(input:checked)::before { color: #b
 html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:checked)::before { color: var(--teal); }
 
 .guest-photo-sharing {
-  display: grid;
-  gap: 24px;
   min-width: 0;
 }
+.guest-photo-upload > h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .guest-photo-allowance {
   display: grid;
   gap: 8px;
@@ -1271,10 +1334,7 @@ html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:che
   justify-content: space-between;
   gap: 8px 12px;
 }
-.guest-photo-album-heading > h2 { margin: 0; }
-.guest-photo-album-choice {
-  margin-inline-start: auto;
-}
+.guest-photo-album-heading > h3 { margin: 0; }
 .guest-photo-album-groups {
   display: grid;
   gap: 16px;
@@ -1326,7 +1386,6 @@ html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:che
   object-fit: cover;
 }
 @media (max-width: 545px) {
-  .guest-photo-sharing { gap: 16px; }
   .guest-photo-controls .btn { min-height: 44px; }
 }
 

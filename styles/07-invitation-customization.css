@@ -75,6 +75,14 @@ html[data-theme] body.guest-customized .btn.secondary {
   border-color: var(--line);
   color: var(--guest-text);
 }
+body.guest-customized .guest-photo-sharing {
+  --action-text: var(--guest-text);
+}
+html[data-theme] body.guest-customized .guest-photo-sharing :is(select, textarea) {
+  background-color: var(--guest-box);
+  color: var(--guest-text);
+  border-color: var(--line);
+}
 html[data-theme]
   body.guest-customized
   .food-interest-choice[aria-pressed="true"] {

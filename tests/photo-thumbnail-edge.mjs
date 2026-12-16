@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { makePhotoThumbnail, readPhotoMetadata } from "../supabase/functions/photo-sharing/thumbnail.mjs";
+import { makePhotoThumbnail, readPhotoMetadata } from "../supabase/functions/photo-sharing/thumbnail.ts";
 import { captureExif, jpegWithExif } from "./helpers/photo-exif.mjs";
 
 const photoStream = bytes => new Blob([bytes]).stream();

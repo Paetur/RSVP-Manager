@@ -212,6 +212,36 @@ async function checkAdminChanges(page) {
   await selectWorkTab(page, "invites");
 }
 
+// Compare the rendered selection markers, including when the translation editor moves into Settings.
+async function tabIndicator(tabs) {
+ return tabs.getByRole('tab', { selected: true }).evaluate(tab => {
+  const style = getComputedStyle(tab), marker = getComputedStyle(tab, '::after');
+  return {
+   underline: marker.content === 'none' ? null : marker.height,
+   border: style.borderTopWidth,
+   radius: style.borderRadius,
+  };
+ });
+}
+
+// Section menus keep accessible names while their content moves into separate cards.
+async function checkSectionTabs(page, name, sharedContent) {
+ const tabs = page.getByRole('tablist', { name, exact: true });
+ await tabs.waitFor();
+ const active = tabs.getByRole('tab', { selected: true });
+ assert.equal(await active.count(), 1, name + ' has one selected tab');
+ const pane = sharedContent ? page.locator(sharedContent) : page.locator('#' + await active.getAttribute('aria-controls'));
+ assert.ok(await pane.isVisible(), name + ' shows the selected content');
+ if (!sharedContent) {
+  assert.equal(await pane.getAttribute('role'), 'tabpanel');
+  assert.equal(await pane.getAttribute('aria-labelledby'), await active.getAttribute('id'));
+ }
+ assert.ok(await tabs.evaluate(row => !row.closest('.panel, .settings-card')), name + ' navigation is outside the card');
+ const row = await tabs.boundingBox();
+ const card = await pane.evaluate(node => (node.closest('.panel') || node.querySelector('.panel'))?.getBoundingClientRect());
+ assert.ok(card && card.width > 0 && row.y + row.height <= card.y + 1, name + ' navigation appears above its content card');
+ assert.equal(await page.locator('.section-heading:visible').count(), 0, name + ' has no repeated section heading');
+}
 async function run(type){const browser=await type.launch({headless:true});try{
  const page=await browser.newPage({viewport:{width:1024,height:900},hasTouch:true}),errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>{
@@ -236,9 +266,16 @@ async function run(type){const browser=await type.launch({headless:true});try{
  if(preview&&type.name()==='webkit')await page.screenshot({path:preview+'/header-main.png',fullPage:true});
  if(preview&&type.name()==='webkit')await page.locator('.admin-main-tabs').screenshot({path:preview+'/main-menu.png'});
  assert.deepEqual(await page.locator('.admin-main-tabs [role="tab"]:visible').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.tab)),['invites','events','venues','households','food','photos','other']);
+ const homeIndicator = await tabIndicator(page.locator('.admin-main-tabs'));
  await page.locator('#mainPhotosTab').click();
  assert.equal(await page.locator('#mainPhotosTab').getAttribute('aria-selected'),'true');
  await page.locator('#photoReviewHost').getByText('Photo sharing is unavailable.',{exact:true}).waitFor();
+ const photoTabs=page.locator('#photoReviewHost').getByRole('tablist',{name:'Photos'});
+ await checkSectionTabs(page, 'Photos');
+ const sectionIndicator = await tabIndicator(photoTabs);
+ assert.notDeepEqual(homeIndicator, sectionIndicator, 'primary and nested tabs have distinct selection markers');
+ assert.equal(await photoTabs.getByRole('tab',{selected:true,name:'Review',exact:true}).count(),1);
+ assert.equal(await photoTabs.getByRole('tab',{disabled:true}).count(),2,'Albums and Comments stay visible while the service is unavailable');
  await page.locator('#settingsToggle').click();
  await page.locator('#settingsMenuPhotos').click();
  assert.equal(await page.locator('#settingsMenuPhotos').textContent(),'Photos');
@@ -250,17 +287,20 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await page.locator('#photoGuestSettings').isVisible(),false);
  await page.locator('#photoSharingSettings').getByRole('tabpanel',{name:'Storage plan',exact:true})
   .getByText('Photo sharing is unavailable.',{exact:true}).waitFor();
+ await checkSectionTabs(page, 'Storage');
  await page.locator('#mainSectionToggle').click();
  assert.equal(await page.locator('[data-tab=overview],[data-panel=overview]').count(),0,'Overview remains merged into Invites');
  await selectWorkTab(page,'venues');
  const venueTab=page.locator('[data-venue-tab="venues"]'),sessionTab=page.locator('[data-venue-tab="sessions"]');
  assert.equal(await venueTab.getAttribute('aria-selected'),'true');
  assert.ok(await page.locator('#venueLocationsPanel').isVisible());
+ await checkSectionTabs(page, 'Venues & sessions');
  assert.equal(await page.locator('#venueSessionsPanel').isVisible(),false);
  await venueTab.press('ArrowRight');
  assert.equal(await sessionTab.getAttribute('aria-selected'),'true');
  assert.ok(await sessionTab.evaluate(tab=>document.activeElement===tab));
  assert.ok(await page.locator('#venueSessionsPanel').isVisible());
+ await checkSectionTabs(page, 'Venues & sessions');
  assert.equal(await page.locator('#venueLocationsPanel').isVisible(),false);
  await sessionTab.press('Home');
  assert.equal(await sessionTab.getAttribute('tabindex'),'-1');
@@ -280,6 +320,8 @@ async function run(type){const browser=await type.launch({headless:true});try{
 
  await selectContentTranslation(page,'welcome');
  assert.deepEqual(await page.locator('#contentTranslationTabs button').allTextContents(),['Welcome Message','Venues','Sessions','Guests','Food']);
+ await checkSectionTabs(page, 'Translation categories', '#foodTranslationGrid');
+ assert.deepEqual(await tabIndicator(page.locator('#contentTranslationTabs')), homeIndicator, 'Languages categories use the Home tab indicator');
  assert.equal(await page.locator('#foodTranslationGrid textarea').count(),3);
  assert.equal(await page.locator('#translationSearch').isVisible(),false);
  assert.equal(await page.locator('#settingLanguage').count(),0);
@@ -287,6 +329,12 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await page.locator('#wordingCategoryTabs').isVisible(),false);
  if(preview&&type.name()==='webkit'){await page.evaluate(()=>document.documentElement.dataset.theme='dark');await page.locator('[data-panel="language"]').screenshot({path:preview+'/main-language-tabs.png'});await page.screenshot({path:preview+'/header-languages.png',fullPage:true});}
  await selectContentTranslation(page,'food');assert.deepEqual(await page.locator('#foodTranslationTabs button').allTextContents(),['Food','Categories','Units']);
+ await checkSectionTabs(page, 'Food translations', '#foodTranslationGrid');
+ const foodCategories=page.getByRole('tablist',{name:'Food categories',exact:true});
+ const categoryIndicator=await tabIndicator(foodCategories);
+ assert.ok(await foodCategories.evaluate(row=>row.closest('.panel')===document.querySelector('#foodTranslationGrid').closest('.panel')),
+  'food categories filter the items inside their card');
+ assert.deepEqual(await tabIndicator(page.locator('#foodTranslationTabs')), sectionIndicator, 'Food translations use the nested tab indicator');
  await selectContentTranslation(page,'guests');assert.equal(await page.locator('#foodTranslationTabs').isVisible(),false);
  await openBox(page,'translations:food-interest-reply');const replies=page.locator('[data-translation-record="food-interest-reply"]');assert.equal(await replies.locator('textarea').count(),6);assert.equal(await replies.locator('output').count(),3);
  await selectWorkTab(page,'other');const task=page.locator('[data-other-id="task"]');
@@ -376,30 +424,43 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await typeManager.getByRole('button',{name:'Translate · Basket(s)',exact:true}).click();
  assert.equal(await page.locator('#foodTranslationGrid [data-translation-record="ui:Food type: Basket(s)"]').evaluate(row=>row.open),true);
  assert.equal(await page.locator('#foodTranslationGrid [data-translation-record="ui:Food type: Basket(s)"]').getByLabel('Unit · English',{exact:true}).inputValue(),'Basket(s)');
- await page.locator('#settingsToggle').click();await page.locator('[data-settings-tab="checklist"]').click();
+ await page.locator('#settingsToggle').click();
+ await page.locator('[data-settings-tab="backups"]').click();
+ await checkSectionTabs(page, 'Database');
+ await page.locator('[data-settings-tab="placeholders"]').click();
+ await checkSectionTabs(page, 'Placeholder categories', '.placeholder-reference-browser');
+ await page.locator('[data-settings-tab="checklist"]').click();
+ await checkSectionTabs(page, 'Interface');
  assert.match(await page.locator('#adminModeLabel').textContent(),/^Manage application settings and administrator access/);
  assert.ok(await page.locator('[data-preference-choices="language"]').isVisible());assert.ok(await page.locator('[data-preference-choices="appearance"]').isVisible());assert.equal(await page.locator('#languageToggle,#themeMenu,#closeSettings').count(),0);
  if(preview&&type.name()==='webkit'){await page.locator('[data-preference-choices="appearance"] [data-preference-choice="dark"]').click();await page.mouse.move(0,0);await page.screenshot({path:preview+'/settings-interface.png',fullPage:true});}
  await page.locator('[data-settings-tab="languages"]').click();
  assert.equal(await page.locator('.settings-tabs').getAttribute('role'),'tablist');
  const languageTab=page.locator('#settingsLanguageTabLanguages'), translationTab=page.locator('#settingsLanguageTabTranslations');
+ await checkSectionTabs(page, 'Language');
  assert.equal(await languageTab.getAttribute('aria-selected'),'true');
  assert.equal(await page.locator('#languageRows').isVisible(),true);
  assert.equal(await page.locator('#translationEditor').isVisible(),false);
  await languageTab.press('ArrowRight');
  assert.equal(await translationTab.getAttribute('aria-selected'),'true');
  assert.equal(await page.evaluate(()=>document.activeElement.id),'settingsLanguageTabTranslations');
+ await checkSectionTabs(page, 'Language');
+ await checkSectionTabs(page, 'Translation languages', '#foodTranslationGrid');
+ for (const row of ['#settingsLanguageTabs', '#interfaceLanguageTabs']) {
+  assert.deepEqual(await tabIndicator(page.locator(row)), sectionIndicator, row + ' remains a submenu in Settings');
+ }
  assert.equal(await page.locator('#languageRows').isVisible(),false);
  assert.equal(await page.locator('#contentTranslationTabs').isVisible(),false);
  assert.deepEqual(await page.locator('#interfaceLanguageTabs button').allTextContents(),['Føroyskt','English','Deutsch']);
  const categoryTabs=page.locator('#wordingCategoryTabs');assert.ok(await categoryTabs.isVisible());
+ assert.deepEqual(categoryIndicator,await tabIndicator(categoryTabs),'food items and wording use the same compact category tabs');
  const counts=await categoryTabs.locator('.wording-category-count').allTextContents();assert.equal(counts.slice(1).reduce((sum,count)=>sum+Number(count),0),Number(counts[0]),'each phrase has exactly one category');
  assert.equal(await page.locator('.wording-row').count(),25);assert.equal(await page.locator('.wording-edit-form:visible').count(),0);
  await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByText(/Page 2 of/).waitFor();
  await categoryTabs.locator('[data-translation-tab="households"]').click();await page.getByText(/Page 1 of/).waitFor();
  if(!await page.locator('#translationSearch').isVisible())await page.locator('#translationSearchToggle').click();
  await page.locator('#translationSearch').fill('Households');await page.locator('[data-wording-key="interface.messages.households"]').waitFor();
- await categoryTabs.locator('[data-translation-tab="backups"]').click();await page.locator('[data-wording-key="interface.messages.backup_sections_help"]').waitFor();assert.equal(await page.locator('[data-wording-key="interface.messages.households"]').count(),0);
+ await categoryTabs.locator('[data-translation-tab="backups"]').click();await page.locator('[data-wording-key="interface.messages.backup_drafts_require_households"]').waitFor();assert.equal(await page.locator('[data-wording-key="interface.messages.households"]').count(),0);
  await page.locator('#translationSearch').fill('');await categoryTabs.locator('[data-translation-tab="all"]').click();
  await page.getByRole('combobox',{name:'Rows per page',exact:true}).selectOption('10');assert.equal(await page.locator('.wording-row').count(),10);
  let wording=await openWordingEditor(page,'de','interface.messages.households');
@@ -444,8 +505,20 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await item.getByRole('button',{name:'Show less',exact:true}).click();
  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'mobile width');
  for(const icon of await page.locator('.topbar .admin-icon-btn:visible').all()){const box=await icon.boundingBox();assert.ok(box.width>=44&&box.height>=44,'toolbar touch targets');}
+ const phoneIndicator = await tabIndicator(page.locator('.admin-main-tabs'));
  await page.locator('[data-tab="language"]').click();assert.equal(await page.locator('.admin-main-tabs').isVisible(),false);assert.equal(await page.locator('#contentLanguagesToggle').getAttribute('aria-pressed'),'true');
+ assert.deepEqual(await tabIndicator(page.locator('#contentTranslationTabs')), phoneIndicator, 'returning to Languages on a phone restores the primary tab indicator');
  assert.equal(await page.locator('#tabOverflowHint').isVisible(),false);
+ const languageTabs=page.locator('#contentTranslationTabs');
+ for(const [key,value] of [['End','food'],['Home','welcome']]){
+  await languageTabs.getByRole('tab',{selected:true}).press(key);
+  await page.waitForFunction(value=>{
+   const tabs=document.querySelector('#contentTranslationTabs'),selected=tabs.querySelector('[aria-selected="true"]');
+   if(selected?.dataset.translationTab!==value)return false;
+   const row=tabs.getBoundingClientRect(),tab=selected.getBoundingClientRect();
+   return tab.left>=row.left-1&&tab.right<=row.right+1;
+  },value);
+ }
  await page.locator('#mainSectionToggle').click();
  await page.locator('[data-tab=events]').click();
 

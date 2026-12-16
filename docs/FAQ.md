@@ -42,11 +42,11 @@ No. It saves willingness immediately. Eligible households can then select items 
 
 **Why do confirmed replies remain visible?**
 
-Open **Your responses** to review confirmed RSVP and Food answers separately. If the organizer turns off **Collapse completed responses**, your saved answers stay in the RSVP and Food sections. Contact the organizer if you need a correction. [Review your responses](Guests.md#your-responses)
+Under **Personal invitation**, open **RSVP** or **Food** to review each saved answer. If the organizer turns off **Collapse completed responses**, your answers stay expanded. Contact the organizer if you need a correction. [Review your invitation](Guests.md#your-responses)
 
 **Why can I see the album but no longer choose photos?**
 
-Your household may have reached its limit, or the organizer may have closed uploads at this RSVP stage. Your household total remains visible. The organizer can keep the album open separately. [When uploads close](Guests.md#when-uploads-close)
+Your household may have reached its limit, or the organizer may have closed uploads at this RSVP stage. At the limit, you’ll see your household total. When uploads are off, only the gallery remains if the organizer has enabled it. [When uploads close](Guests.md#when-uploads-close)
 
 **Why is Google Drive disabled in Storage plan?**
 

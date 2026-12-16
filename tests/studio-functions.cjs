@@ -171,8 +171,27 @@ function boot(name, extra = {}) {
   }}));
   assert.equal(batchResponse.status, 200);
   assert.equal((await batchResponse.json()).schema_version, 1);
+  const photo = boot("photo-sharing", {
+    fetch: () => assert.fail("Unexpected provider request"),
+    createClient: () => ({
+      storage: { from: name => assert.equal(name, "rsvp-photos") },
+      rpc: () => assert.fail("Unexpected database request"),
+    }),
+  });
+  const endpoint = "https://api.example.invalid/functions/v1/photo-sharing";
+  const origin = "https://site.example.invalid";
+  const preflight = await photo(new Request(endpoint, { method: "OPTIONS", headers: { origin } }));
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  const preview = await photo(new Request(endpoint, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ action: "preview-state", householdId: null }),
+  }));
+  assert.equal(preview.status, 403);
+  assert.deepEqual(await preview.json(), { error: "forbidden" });
   console.log(
-    "PASS Studio bundles: fresh generation, executable TypeScript, origin/payload checks, missing invitation rejection, administrator login/membership and trusted email redirects.",
+    "PASS Studio bundles: generation, guest access, administrator invitations, Shortcuts and Photo Sharing preflight and access checks.",
   );
 })().catch((error) => {
   console.error(error);

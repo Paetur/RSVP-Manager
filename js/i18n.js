@@ -143,7 +143,12 @@
     const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_TEXT);
     while(walker.nextNode()){
       const node=walker.currentNode;if(node.parentElement.closest('script,style,textarea,pre,code'))continue;
-      const source=node.nodeValue.trim();if(!Object.hasOwn(catalog,source))continue;
+      // Match exact phrases first. HTML folds line breaks and indentation in wrapped text.
+      let source=node.nodeValue.trim();
+      if(!Object.hasOwn(catalog,source)){
+        source=source.replace(/[ \t\r\n\f]+/g,' ');
+        if(!Object.hasOwn(catalog,source))continue;
+      }
       const before=node.nodeValue.match(/^\s*/)[0],after=node.nodeValue.match(/\s*$/)[0];textNodes.push([node,source,before,after]);
     }
     document.querySelectorAll('[title],[aria-label],[placeholder]').forEach(node=>{

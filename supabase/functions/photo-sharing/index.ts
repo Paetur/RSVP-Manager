@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.50.0";
-import { createPhotoDisk } from "./disk.mjs";
-import { photoSharingHandler } from "./handler.mjs";
+import { createPhotoDisk } from "./disk.ts";
+import { photoSharingHandler } from "./handler.ts";
 
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 

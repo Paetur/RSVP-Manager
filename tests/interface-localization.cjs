@@ -74,10 +74,14 @@ async function run(browserType){
    const profilePicker=databaseConnection.getByRole('combobox',{name:localized('Backend profile'),exact:true});
    for(const width of [320,390]){
     await page.setViewportSize({width,height:844});
-    assert.equal(await databaseTabs.getByRole('tab').evaluateAll(tabs=>tabs.every(tab=>{
-     const bounds=tab.getBoundingClientRect();
-     return bounds.left>=0&&bounds.right<=innerWidth+1;
-    })),true,`all Database tabs fit at ${width} px`);
+    await page.waitForFunction(()=>{
+     const row=document.getElementById('databaseTabs'), bounds=row.getBoundingClientRect();
+     const active=row.querySelector('[aria-selected=true]').getBoundingClientRect();
+     return bounds.left>=0&&bounds.right<=innerWidth+1&&active.left>=bounds.left-1&&active.right<=bounds.right+1;
+    });
+    assert.ok(await databaseTabs.evaluate(row=>[...row.children].every(tab=>
+     tab.offsetTop===row.firstElementChild.offsetTop&&tab.offsetHeight>=44
+    )),`Database keeps a single scrollable row at ${width} px`);
     assert.equal(await profilePicker.isVisible(),false);
     await manageProfiles.click();
     assert.equal(await profilePicker.isVisible(),true);
@@ -119,7 +123,21 @@ async function run(browserType){
    assert.equal(await page.evaluate(()=>{try{window.RSVP_I18N.applyWording('Quantity for {item}','de','Menge');return false;}catch{return true;}}),true);
    const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('body *')).filter(n=>n.getBoundingClientRect().right>innerWidth+1).map(n=>n.tagName+'#'+n.id+'.'+n.className).slice(0,12));
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Mobile admin overflow: '+overflow.join(', '));
-   await page.goto(base+'/setup.html');const setupTitle=lang==='en'?'Make this event yours.':catalog['Make this event yours.'][lang];await page.waitForFunction(expected=>document.querySelector('h1')?.textContent===expected,setupTitle);assert.equal(await page.locator('h1').textContent(),setupTitle);
+   await page.goto(base+'/setup.html');
+   await page.evaluate(()=>window.RSVP_I18N.load());
+   assert.equal(await page.locator('h1').textContent(),localized('Make this event yours.'));
+   // Both setup pages wrap instructions across multiple lines in the original HTML.
+   const existing=page.locator('input[name="dbMode"][value="existing"] ~ span');
+   assert.equal((await existing.textContent()).trim(),readLeaf(lang,'interface.messages.setup_existing_installation'));
+   if(lang==='en'){
+    await page.goto(base+'/setup-automatic.html');
+    await page.evaluate(()=>window.RSVP_I18N.load());
+    const command='interface.messages.setup_auto_run_this_command_from_your_downloaded_release_on_your_own_compute_8f2c4';
+    for(const code of ['de','fo','en']){
+     await page.locator('#automaticLanguage').selectOption(code);
+     await page.locator('#companionUnavailable').getByText(readLeaf(code,command),{exact:true}).waitFor();
+    }
+   }
    await page.goto(base+'/?ABCDEFGH');
    await page.locator('#invitationCard:not(.hidden) #householdName').filter({hasText:/^Food$/}).waitFor();
    assert.equal(await page.locator('#guestEventName').textContent(),'Settings');assert.equal(await page.locator('#householdName').textContent(),'Food');

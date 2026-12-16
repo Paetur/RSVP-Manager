@@ -293,6 +293,33 @@
       button.classList.toggle("section-current", label === section);
     }
   }
+  function bindSectionTabs(id, allowed) {
+    const tabs = [...$(id).querySelectorAll('[role="tab"]')];
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => {
+        if (tab.disabled || !allowed()) return;
+        // Switching between panes keeps their forms and unsaved drafts mounted.
+        for (const item of tabs) {
+          const active = item === tab;
+          item.classList.toggle("active", active);
+          item.setAttribute("aria-selected", String(active));
+          item.tabIndex = active ? 0 : -1;
+          $(item.getAttribute("aria-controls")).hidden = !active;
+        }
+        if (tab.id === "settingsTabEventMessages" && notificationMode === null)
+          $("notification-tab-" + window.RSVP_GUEST_INTERFACE.viewport())?.click();
+      });
+    }
+  }
+  function revealSectionTab(nav) {
+    if (!nav.clientWidth || nav.scrollWidth <= nav.clientWidth) return;
+    const tab = nav.querySelector('[role="tab"][aria-selected="true"]');
+    if (!tab) return;
+    // Only pan the tab row. Switching a view must not scroll the whole page.
+    const row = nav.getBoundingClientRect(), active = tab.getBoundingClientRect();
+    if (active.left < row.left) nav.scrollLeft += active.left - row.left - 8;
+    else if (active.right > row.right) nav.scrollLeft += active.right - row.right + 8;
+  }
   function updateTabOverflow() {
     for (const [selector, id, visible] of [
       [".admin-main-tabs", "tabOverflowHint", !["settings", "language"].includes(activeTab)],
@@ -301,6 +328,7 @@
       const nav = document.querySelector(selector), hint = $(id);
       if (nav && hint) hint.classList.toggle("hidden", !visible || nav.scrollWidth <= nav.clientWidth + 1);
     }
+    document.querySelectorAll(".section-workspace .translation-tabs").forEach(revealSectionTab);
   }
 
   function returnToInvitesAfterDatabaseChange(message) {
@@ -627,6 +655,11 @@
       save: ["M5 12l4 4L19 6"],
       download: ["M12 3v12", "m7 10 5 5 5-5", "M4 17v4h16v-4"],
       upload: ["M12 15V3", "m7 8 5-5 5 5", "M4 17v4h16v-4"],
+      select: ["M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z", "m7.5 12 3 3 6-6"],
+      repair: [
+        "M21.35 6.6A6.4 6.4 0 0 1 13 14.95L6.65 21.3a2.85 2.85 0 0 1-4.03-4.03L9 10.9A6.4 6.4 0 0 1 17.37 2.6l-4.1 4.1.75 3.2 3.23.78 4.1-4.08Z",
+        "M5 18.92h.1",
+      ],
       language: [
         "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0",
         "M3 12h18",
@@ -2603,7 +2636,7 @@
       // Saving reloads the list. Find the replacement for the old dialog trigger.
       const row = $("inviteRows").querySelector('[data-invite-household="' + CSS.escape(householdId) + '"]');
       const focus = [row?.querySelector(".invite-edit-household:enabled"), row?.querySelector(".invite-preview"),
-        row?.querySelector(":scope > summary"), $("inviteShownFieldsHost").querySelector("summary")]
+        row?.querySelector(":scope > summary"), $("inviteViewOptions")]
         .find(control => control?.getClientRects().length);
       focus?.focus({ preventScroll: true });
     });
@@ -2682,6 +2715,10 @@
     onQueueChange: counts => adminActivity?.update("invites", counts),
     primaryContact: householdPrimaryContact, primaryGuest: householdPrimaryGuest, invitationDraft,
     getVisibleHouseholdIds: () => invitesView.getVisibleHouseholdIds(),
+    getListContext: () => invitesView.listContext(),
+    followUp: (kind, id, trigger) => invitesView.followUp(kind, id, trigger),
+    foodAccessForSelection: (ids, trigger) => foodAccess.open(trigger, undefined, new Set(ids)),
+    exportResponses: ids => invitesView.exportResponses(ids),
     onSelectionChange: () => invitesView.render(),
   });
   const compactRead = window.RSVP_ADMIN_READ_SUMMARIES.create({ R, T, getStore: () => store, adminTime, planningName });
@@ -4858,9 +4895,9 @@
       range = R.dom("p", { class: "micro screen-profile-range", id: "notification-screen-range" }),
       columns = R.dom("div", { class: "notification-mode-settings" }), sections = new Map();
     const label = T("interface.messages.event_messages");
-    heading.append(R.dom("h2", {}, label));
+    heading.append(modes);
     modes.setAttribute("role", "tablist"); modes.setAttribute("aria-label", label);
-    host.append(heading, modes, range, columns);
+    host.append(heading, range, columns);
     const updateMode = () => {
       const activeMode = notificationMode ?? window.RSVP_GUEST_INTERFACE.viewport(),
         busy = !!host.querySelector('form[aria-busy="true"]');
@@ -5724,6 +5761,10 @@
       }
     });
     window.addEventListener("resize", updateTabOverflow);
+    document.addEventListener("click", (event) => {
+      const nav = event.target.closest('.section-workspace .translation-tabs');
+      if (nav) requestAnimationFrame(() => revealSectionTab(nav));
+    });
     document.addEventListener("keydown", (event) => {
       const nav = event.target.closest('[role="tablist"]');
       if (
@@ -5818,25 +5859,9 @@
       .forEach((b) => b.addEventListener("click", () => {
         if (!b.disabled) settingsTab(b.dataset.settingsTab);
       }));
-    for (const [navId, section] of [["settingsLanguageTabs", "languages"], ["settingsInterfaceTabs", "checklist"]]) {
-      const tabs = [...$(navId).querySelectorAll('[role="tab"]')];
-      for (const tab of tabs) {
-        tab.addEventListener("click", () => {
-          if (tab.disabled || !A.settingsAllowed(section)) return;
-          // Keep open forms and drafts mounted when switching panels.
-          for (const item of tabs) {
-            const active = item === tab;
-            item.classList.toggle("active", active);
-            item.setAttribute("aria-selected", String(active));
-            item.tabIndex = active ? 0 : -1;
-            $(item.getAttribute("aria-controls")).hidden = !active;
-          }
-          if (navId === "settingsInterfaceTabs") tab.scrollIntoView({ block: "nearest", inline: "nearest" });
-          if (tab.id === "settingsTabEventMessages" && notificationMode === null)
-            $("notification-tab-" + window.RSVP_GUEST_INTERFACE.viewport())?.click();
-        });
-      }
-    }
+    bindSectionTabs("venueWorkspaceTabs", () => A.tabAllowed("venues"));
+    bindSectionTabs("settingsLanguageTabs", () => A.settingsAllowed("languages"));
+    bindSectionTabs("settingsInterfaceTabs", () => A.settingsAllowed("checklist"));
     $("settingsToggle").addEventListener("click", () => tab("settings"));
     const logForm = $("logFilters");
     window.RSVP_ADMIN_LOG_DATES.attach(logForm, T);

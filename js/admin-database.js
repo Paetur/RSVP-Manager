@@ -1,4 +1,4 @@
-// Standalone application-data wipe. Tokens/backup payloads remain in memory;
+// Connection, privacy cleanup and wipe. Tokens and backup payloads remain in memory;
 // existing backup encoding and the destructive writes are controller-owned.
 (function () {
   "use strict";
@@ -636,6 +636,90 @@
       render,
     };
   }
+  function createPrivacyCleanup({ R, T, getActor, allowed, rpc, onChange }) {
+    const details = R.byId("databasePrivacyDetails");
+    if (!details) return null;
+    const refresh = R.byId("databaseRefreshPrivacy"), apply = R.byId("databaseApplyPrivacy");
+    const review = R.byId("databasePrivacyReview"), feedback = R.byId("databasePrivacyStatus");
+    const cells = [...details.querySelectorAll("[data-privacy-count]")];
+    const removable = ["deleted_drafts", "historical_copies", "orphan_pictures", "orphan_templates"];
+    const stale = "The cleanup preview has changed. Refresh the preview and try again.";
+    let session = null, preview = null, pending = false;
+
+    function active(ticket) {
+      return ticket && ticket === session && ticket.actor === getActor() && allowed();
+    }
+    function canRemove() {
+      return preview && removable.some(field => preview[field] > 0);
+    }
+    function render(message, kind = "") {
+      refresh.disabled = pending || !active(session);
+      apply.disabled = refresh.disabled || !canRemove();
+      feedback.dataset.state = kind;
+      feedback.textContent = message;
+      details.hidden = !preview;
+      review.hidden = !preview?.manual_review;
+      const number = new Intl.NumberFormat(document.documentElement.lang || "en", { maximumFractionDigits: 1 });
+      for (const cell of cells) {
+        const field = cell.dataset.privacyCount;
+        if (!preview) cell.textContent = "";
+        else if (field === "estimated_bytes") {
+          const bytes = preview[field], units = ["B", "KiB", "MiB", "GiB", "TiB"];
+          const unit = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
+          cell.textContent = number.format(bytes / 1024 ** unit) + " " + units[unit];
+        } else cell.textContent = number.format(preview[field]);
+      }
+    }
+    async function request(remove = false) {
+      const ticket = session, checked = preview;
+      if (!active(ticket) || pending || (remove && !canRemove())) return;
+      pending = true;
+      try {
+        if (remove) {
+          const accepted = await window.RSVP_INLINE.confirm(
+            T("Permanently remove the draft content and unused copies listed in the preview? This cannot be undone."),
+            { trigger: apply, action: "Remove permanently" });
+          if (!accepted || !active(ticket) || preview !== checked) return;
+          onChange();
+        } else preview = null;
+        render(T(remove ? "Removing draft data…" : "Checking deleted drafts…"), "saving");
+        const result = remove
+          ? await rpc("admin_apply_privacy_cleanup", { p_expected_state: checked.state })
+          : await rpc("admin_preview_privacy_cleanup", {});
+        if (!active(ticket)) return;
+        // Reject incomplete responses. The server also verifies the reviewed state under lock.
+        if (typeof result?.state !== "string" || !result.state.trim() ||
+            cells.some(cell => !Number.isSafeInteger(result[cell.dataset.privacyCount]) || result[cell.dataset.privacyCount] < 0))
+          throw Error("Invalid cleanup response");
+        preview = result;
+        pending = false;
+        if (remove) render(T("Cleanup complete. The counts have been updated."), "saved");
+        else render(canRemove() ? "" : T("No draft data to remove."));
+      } catch (error) {
+        if (!active(ticket)) return;
+        pending = false;
+        preview = null;
+        render(T(!remove ? "Could not load the cleanup preview. Refresh the preview and try again." :
+          error?.message === stale ? stale :
+          "Could not confirm the cleanup result. Refresh the preview before trying again."), "error");
+      } finally {
+        if (ticket === session) pending = false;
+      }
+    }
+    refresh.addEventListener("click", () => request());
+    apply.addEventListener("click", () => request(true));
+    return {
+      show(visible) {
+        if (visible && active(session)) return;
+        if (!visible && !session) return;
+        session = visible && allowed() ? { actor: getActor() } : null;
+        pending = false;
+        preview = null;
+        if (session) void request();
+        else render("");
+      },
+    };
+  }
   function create({ R, T, getStore, can, rpc, reload, signOut, getActor = () => null,
     confirm, downloadSafetyBackup, adminTime = value => new Date(value).toLocaleString(), onMessage }) {
     let actor = getActor(), generation = 0, keep = true, busy = false;
@@ -643,13 +727,19 @@
     let activeTab = "backup";
     const tabList = R.byId("databaseTabs");
     const tabs = Array.from(tabList?.querySelectorAll("[data-database-tab]") || []);
-    const powers = { backup: "exportBackup", restore: "restoreBackup", wipe: "full" };
+    const powers = { backup: "exportBackup", restore: "restoreBackup", privacy: "full", wipe: "full" };
     const canViewConnection = () => getActor() && getStore().settings?.show_database_connection === true &&
       (can("exportBackup") || can("restoreBackup"));
     const host = () => R.byId("databaseWipeHost");
     const allowed = () => Boolean(getActor() && can("full"));
     const connection = createConnection({ R, T, getActor, canView: canViewConnection, canManage: allowed });
     const gate = () => allowed() && getStore().settings?.is_published === false && !cleared;
+    const privacy = createPrivacyCleanup({ R, T, getActor, rpc, allowed: () => allowed() && !cleared,
+      onChange() {
+        // A cleanup invalidates any wipe review or safety download for this event.
+        invalidate(); status(""); render();
+      },
+    });
     function availableTabs() {
       return getActor() ? tabs.filter(tab => {
         const name = tab.dataset.databaseTab;
@@ -669,6 +759,7 @@
         R.byId(tab.getAttribute("aria-controls")).hidden = !active;
       }
       connection?.show(selected?.dataset.databaseTab === "connection");
+      privacy?.show(selected?.dataset.databaseTab === "privacy");
     }
     tabList?.addEventListener("click", event => {
       const button = event.target.closest("[data-database-tab]");
@@ -778,8 +869,7 @@
       if (ready()) R.byId("databaseWipeAll")?.focus({ preventScroll: true });
     }
     function render() {
-      showTab();
-      sync(); connection?.render();
+      sync(); showTab(); connection?.render();
       const box = host();
       if (!box) return;
       box.hidden = !allowed();

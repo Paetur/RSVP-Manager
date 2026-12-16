@@ -143,7 +143,7 @@ async function toolbarGeometry(page, width) {
  const mode=heading.locator('#inviteSelectionToggle');
  assert.equal(await selection.isVisible(),false,'the action strip is hidden while browsing');
  assert.equal(await hint.isVisible(),true,'unpublished guidance remains visible without a selection');
- assert.equal(await heading.locator('#inviteSearchPanel').isVisible(),false,'the Search field starts collapsed');
+ assert.equal(await heading.locator('#inviteSearchPanel').isVisible(),false,'Search starts collapsed on every screen');
  assert.equal(await page.locator('#inviteRows [data-bulk-select-all],#inviteRows #inviteSelectionCount').count(),0,'selection controls stay hidden while browsing');
  await mode.press('Enter');
  assert.equal(await mode.getAttribute('aria-pressed'),'true');
@@ -152,28 +152,28 @@ async function toolbarGeometry(page, width) {
  assert.equal(await selection.locator('.bulk-invite-count').innerText(),'1 selected');
  assert.deepEqual(await selection.locator('.bulk-invite-actions button').allTextContents(),['Make draft(s)','Make invitation(s)','Mark sent']);
  const result=await page.locator('[data-panel=invites]').evaluate(host=>{
-  const heading=host.querySelector('.invite-box-heading'),toolbar=host.querySelector('.invite-heading-toolbar');
-  const stats=host.querySelector('#statsGrid'),overview=host.querySelector('#overviewPanel');
+  const box=selector=>host.querySelector(selector).getBoundingClientRect();
+  const heading=box('.invite-box-heading'),toolbar=box('.invite-heading-toolbar'),search=box('#inviteSearchToggle');
+  const title=box('.invite-heading-title'), view=box('#inviteViewOptions'), select=box('#inviteSelectionToggle');
+  const tabs=box('#inviteViewTabs'), quick=box('#inviteQuickFilters'), action=box('#bulkInvitesHost');
+  const group=box('#inviteQuickGrouping > summary'), sort=box('#inviteSort > summary');
+  const stats=host.querySelector('#statsGrid');
   const overviewControls=['#inviteGroupTrees','#inviteSessionTree','#inviteLanguageFilter','#inviteChannelFilter'];
-  const box=node=>node.getBoundingClientRect(), h=box(heading), title=box(host.querySelector('.invite-heading-title'));
-  const group=box(host.querySelector('#inviteQuickGrouping summary')), view=box(host.querySelector('#inviteShownFieldsHost summary')), select=box(host.querySelector('#inviteSelectionToggle'));
-  const action=box(host.querySelector('#bulkInvitesHost'));
-  const icon=box(host.querySelector('#inviteSearchToggle')), rows=box(host.querySelector('#inviteRows'));
-  const status=box(host.querySelector('#bulkInviteStatus'));
   return {
    adminContainsRows:document.getElementById('adminApp').contains(host.querySelector('#inviteRows')),
-   statsBeforeInvites:box(overview).bottom<=h.top+1&&overview.contains(stats)&&!host.querySelector('.invite-sorting'),
-   desktop:title.right<=group.left+1&&Math.abs(box(toolbar).top+box(toolbar).height/2-title.top-title.height/2)<2,
-   narrow:title.bottom<=group.top+1,
-   groupingBesideView:Math.abs(group.top-view.top)<2&&view.left>=group.right-1&&view.left-group.right<=12&&group.height>=44,
-   compact:[view,select,icon].every((item,i,items)=>Math.abs(item.top-view.top)<2&&(!i||item.left>=items[i-1].right-1&&item.left-items[i-1].right<=12)),
-   rightAligned:Math.abs(icon.right-h.right)<2&&icon.right<=innerWidth+1,
-   actionBelow:Math.abs(action.left-h.left)<2&&Math.abs(action.right-h.right)<2&&action.top>=box(toolbar).bottom-1&&rows.top>=action.bottom-1,
-   statusBelow:status.top>=box(host.querySelector('.bulk-invite-actions')).bottom-1,
+   statsBeforeInvites:box('#overviewPanel').bottom<=heading.top+1&&host.querySelector('#overviewPanel').contains(stats),
+   titleClear:title.right<=toolbar.left+1||title.bottom<=toolbar.top+1,
+   compact:Math.abs(select.top-search.top)<2&&search.left>=select.right-1&&search.left-select.right<=12,
+   rightAligned:Math.abs(search.right-heading.right)<2&&search.right<=innerWidth+1,
+   controlsInOrder:tabs.top>=Math.max(toolbar.bottom,view.bottom)-1&&quick.top>=tabs.bottom-1,
+   choicesVisible:[group,sort,view].every(choice=>choice.width>0&&choice.left>=heading.left-1&&choice.right<=heading.right+1&&
+    Math.abs(group.top-choice.top)<2&&Math.abs(group.bottom-choice.bottom)<2)&&group.right<=sort.left+1&&sort.right<=view.left+1,
+   actionBelow:Math.abs(action.left-heading.left)<2&&Math.abs(action.right-heading.right)<2&&action.top>=quick.bottom-1&&box('#inviteRows').top>=action.bottom-1,
+   statusBelow:box('#bulkInviteStatus').top>=box('.bulk-invite-actions').bottom-1,
    overviewControls:overviewControls.every(selector=>stats.contains(host.querySelector(selector))),
   };
  });
- assert.deepEqual(result,{adminContainsRows:true,statsBeforeInvites:true,desktop:width>750,narrow:width<=750,groupingBesideView:true,compact:true,rightAligned:true,actionBelow:true,statusBelow:true,overviewControls:true});
+ assert.deepEqual(result,{adminContainsRows:true,statsBeforeInvites:true,titleClear:true,compact:true,rightAligned:true,controlsInOrder:true,choicesVisible:true,actionBelow:true,statusBelow:true,overviewControls:true},'toolbar at '+width+'px');
  const calls=await page.evaluate(()=>window.__calls.filter(({name})=>name!=='admin_guest_overview').length);
  await selection.getByRole('button',{name:'Clear',exact:true}).press('Enter');
  assert.equal(await selection.isVisible(),false,'clearing the selection closes the action strip');
@@ -192,85 +192,89 @@ async function toolbarGeometry(page, width) {
   const rows=document.querySelector('#inviteRows').getBoundingClientRect();
   return { height:box.height, gap:rows.top-box.bottom };
  });
- const menu=page.locator('#inviteShownFieldsHost details'),overlay=menu.locator('.template-choice-menu');
- const summary=menu.locator('summary'), before=await headerGeometry();
- assert.equal(await summary.innerText(),'View');
- await summary.press('Enter');
- assert.equal(await overlay.evaluate(node=>getComputedStyle(node).position),'absolute');
- assert.deepEqual(await headerGeometry(),before,'the open menu overlays the page without changing the layout');
- assert.ok(await overlay.evaluate(node=>{const b=node.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1;}),'overlay fits the page width');
- if(width>=750)await overlay.hover();
- await page.keyboard.press('Escape');
- assert.equal(await menu.evaluate(node=>node.open),false);
- assert.equal(await overlay.evaluate(node=>getComputedStyle(node).display),'none','closing removes the overlay from painting and hit testing');
- assert.equal(await summary.evaluate(node=>node===document.activeElement),true);
+ const view=heading.locator('#inviteOrderMenus > details#inviteView'), button=view.locator('summary#inviteViewOptions');
+ const fields=view.locator('#inviteShownFieldsHost'), before=await headerGeometry();
+ assert.equal(await fields.isVisible(),false);
+ await button.press('Enter');
+ assert.equal(await fields.isVisible(),true,'View opens the field menu');
+ assert.deepEqual(await headerGeometry(),before,'opening View leaves the list in place');
+ assert.ok(await fields.evaluate(node=>{
+  const bounds=node.getBoundingClientRect(), trigger=document.querySelector('#inviteViewOptions').getBoundingClientRect();
+  return bounds.left>=0&&bounds.right<=innerWidth+1&&bounds.top>=trigger.bottom-1&&bounds.height>0;
+ }),'View opens below its summary and fits at '+width+'px');
+ assert.equal(await fields.locator('select,input[type=radio],[data-invite-done]').count(),0,'View only edits the visible fields');
+ assert.equal(await heading.locator('input[name=inviteQuickRowLayout]').count(),0,'Rows is governed by the saved screen preference');
+ await fields.locator('button[data-value]').first().press('Escape');
+ assert.equal(await fields.isVisible(),false);
+ assert.equal(await button.evaluate(node=>node===document.activeElement),true,'Escape returns focus to View');
+ assert.deepEqual(await headerGeometry(),before,'closing View leaves the toolbar unchanged');
 }
 
 async function searchDisclosure(page, width) {
  const heading=page.locator('.invite-box-heading'), toggle=heading.locator('#inviteSearchToggle');
  const panel=heading.locator('#inviteSearchPanel'), search=panel.locator('#inviteSearch');
- const close=panel.getByRole('button',{name:'Close',exact:true});
+ const close=panel.locator('#inviteSearchClose');
  const rows=page.locator('#inviteRows .invite-household'), original=await rows.count();
  const measure=()=>heading.evaluate(node=>{
-  const rects=[node,node.querySelector('#inviteShownFieldsHost summary'),node.querySelector('#inviteSelectionToggle'),node.querySelector('#inviteSearchToggle'),
-   node.querySelector('#inviteSearch'),node.querySelector('#inviteSearchClose')].map(el=>el.getBoundingClientRect());
-  const [header,view,select,icon,field,closeButton]=rects;
+  const box=selector=>node.querySelector(selector).getBoundingClientRect();
+  const field=box('#inviteSearch'), close=box('#inviteSearchClose'), tab=box('#inviteViewTabs');
+  const heading=node.getBoundingClientRect(), icon=box('#inviteSearchToggle'), select=box('#inviteSelectionToggle');
   return {
-   height:header.height, left:view.left, compact:icon.left-select.right<=12&&icon.left>=select.right-1,
-   rightAligned:Math.abs((field.width?closeButton:icon).right-header.right)<2,
-   fieldWidth:field.width, hiddenWidth:node.querySelector('#inviteSearchPanel').getBoundingClientRect().width,
-   inline:[icon,field,closeButton].every((item,i,items)=>Math.abs(item.bottom-icon.bottom)<2&&(!i||item.left>=items[i-1].right-1)),
-   onNewRow:icon.top>=view.bottom,
-   viewport:document.documentElement.scrollWidth<=innerWidth+1,
+   height:heading.height,
+   searchLast:Math.abs(icon.right-heading.right)<2&&icon.left>=select.right-1&&icon.top<select.bottom&&select.top<icon.bottom,
+   belowHeading:field.top>=Math.max(icon.bottom,box('h2').bottom,box('.invite-heading-toolbar').bottom)-1,
+   fieldWidth:field.width,
+   panelWidth:box('#inviteSearchPanel').width,
+   inline:close.left>=field.right-1&&field.top<close.bottom&&close.top<field.bottom,
+   clear:Math.max(field.bottom,close.bottom)<=tab.top+1,
+   viewport:field.left>=0&&close.right<=innerWidth+1&&document.documentElement.scrollWidth<=innerWidth+1,
   };
  });
  assert.equal(await toggle.getAttribute('aria-controls'),'inviteSearchPanel');
  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
- assert.equal(await panel.isVisible(),false);
- const collapsed=await measure();
- assert.equal(collapsed.hiddenWidth,0,'collapsed Search reserves no input space');
- assert.equal(collapsed.compact,true,'Search sits next to Select');
- assert.equal(collapsed.rightAligned,true,'the closed toolbar aligns to the right');
+ const initial=await measure();
+ assert.equal(initial.searchLast,true,'Search starts at the far right after Select at '+width+'px');
+ assert.equal(initial.panelWidth,0,'collapsed Search reserves no input space');
  await toggle.click();
  assert.equal(await search.evaluate(node=>node===document.activeElement),true);
  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
  const opened=await measure();
- assert.ok(opened.fieldWidth>80&&opened.inline&&opened.viewport&&opened.rightAligned,
-  'Search, field and × fit at '+width+'px: '+JSON.stringify(opened));
- assert.equal(opened.onNewRow,width<=600,'narrow screens give the Search field its own row');
- if(width>600)assert.ok(opened.left<collapsed.left,'opening Search grows the toolbar into available space');
- if(width>750)assert.equal(opened.height,collapsed.height,'opening Search does not add a row on wide screens');
- const view=heading.locator('#inviteShownFieldsHost summary');
- await view.press('Enter');
- const overlay=heading.locator('#inviteShownFieldsHost .template-choice-menu');
- assert.ok(await overlay.evaluate(node=>{const b=node.getBoundingClientRect();return b.width>0&&b.left>=0&&b.right<=innerWidth+1;}),
-  'the View menu fits while Search is open at '+width+'px');
- await view.press('Escape');
- assert.equal(await panel.isVisible(),true,'closing View leaves the Search disclosure open');
- const grouping=heading.locator('#inviteQuickGrouping');
- await grouping.locator('summary').press('Enter');
- assert.ok(await grouping.locator('.template-choice-menu').evaluate(node=>{const b=node.getBoundingClientRect();return b.width>0&&b.left>=0&&b.right<=innerWidth+1;}),
-  'the Group by menu fits while Search is open at '+width+'px');
- await grouping.locator('summary').press('Escape');
+ assert.ok(opened.searchLast&&opened.belowHeading,'Search stays at the far right and opens below the heading at '+width+'px');
+ assert.ok(opened.fieldWidth>80&&opened.inline&&opened.clear&&opened.viewport,
+   'Search field and close control fit at '+width+'px: '+JSON.stringify(opened));
+ await heading.locator('#inviteViewOptions').press('Enter');
+ for(const id of ['#inviteQuickGrouping > summary','#inviteSort > summary','#inviteViewOptions','#inviteShownFieldsHost']){
+  assert.ok(await heading.locator(id).evaluate(node=>{
+   const b=node.getBoundingClientRect();return b.width>0&&b.left>=0&&b.right<=innerWidth+1;
+  }),id+' fits while Search is open at '+width+'px');
+ }
+ await heading.locator('#inviteViewOptions').click();
+ assert.equal(await heading.locator('#inviteShownFieldsHost').isVisible(),false);
+ assert.equal(await panel.isVisible(),true,'closing View leaves Search open');
  const filter=async()=>{
   await search.fill('synthetic no match');
   assert.equal(await rows.count(),0);
  };
- const expectClosed=async()=>{
+ const expectCleared=async()=>{
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   assert.equal(await search.inputValue(),'');
   assert.equal(await panel.isVisible(),false);
-  assert.equal(await toggle.evaluate(node=>node===document.activeElement),true,'closing Search restores icon focus');
-  assert.equal(await rows.count(),original,'closing Search restores the original rows');
-  assert.deepEqual(await measure(),collapsed,'closing Search restores compact geometry');
+  assert.equal(await toggle.evaluate(node=>node===document.activeElement),true,'clearing Search restores focus');
+  assert.equal(await rows.count(),original,'clearing Search restores the original rows');
+  assert.deepEqual(await measure(),initial,'clearing Search restores the initial geometry');
  };
- await filter(); await close.click(); await expectClosed();
- await toggle.press('Enter'); await filter(); await search.press('Escape'); await expectClosed();
- await toggle.click(); await filter(); await toggle.click(); await expectClosed();
+ await filter(); await close.click(); await expectCleared();
+ await toggle.press('Enter');
+ await filter(); await search.press('Escape'); await expectCleared();
+ await toggle.click(); await filter(); await toggle.click(); await expectCleared();
 }
 
 async function groupingChoices(page) {
- const grouping=page.locator('#inviteQuickGrouping'), button=grouping.locator('summary');
+ const grouping=page.locator('#inviteQuickGrouping'), button=grouping.locator(':scope > summary');
+ const closed=async()=>{
+  assert.equal(await grouping.evaluate(menu=>menu.open),false);
+  assert.equal(await button.evaluate(node=>node===document.activeElement),true,'closing Group by restores focus');
+ };
  const rows=page.locator('#inviteRows');
  const selected=rows.locator('[data-bulk-select]:checked');
  const guestId=await page.evaluate(()=>{
@@ -288,24 +292,36 @@ async function groupingChoices(page) {
  await button.press('Enter');
  assert.equal(await grouping.getByRole('radio',{name:'Relational',exact:true}).isChecked(),true);
  await grouping.getByRole('radio',{name:'Service',exact:true}).click();
+ await closed();
+ assert.equal(await button.locator('strong').textContent(),'Service');
  assert.ok(await rows.locator('[data-invite-service]').count()>0,'choosing Service groups the visible households immediately');
  assert.equal(await selected.count(),1,'grouping preserves the selected household');
+ await button.press('Enter');
  await grouping.getByRole('radio',{name:'Service',exact:true}).press('ArrowRight');
- assert.equal(await grouping.getByRole('radio',{name:'Aa-Zz',exact:true}).isChecked(),true);
- assert.equal(await rows.locator('.invite-overview-group').count(),0,'Aa-Zz shows a single list');
+ await closed();
+ assert.equal(await grouping.locator('input:checked').inputValue(),'none');
+ assert.equal(await button.locator('strong').textContent(),'None','keyboard selection updates the closed summary');
+ assert.equal(await rows.locator('.invite-overview-group').count(),0,'None shows a single list');
  assert.deepEqual(await rows.locator('.invite-compact-name').allTextContents(),['Example child','Example hill family'],
-  'Aa-Zz sorts by household name despite the opposite saved order');
+  'ungrouped households default to name order despite the opposite saved order');
  assert.deepEqual(await state(),before,'toolbar grouping is a view choice and performs no writes');
- await grouping.getByRole('radio',{name:'Aa-Zz',exact:true}).press('Escape');
- assert.equal(await button.evaluate(node=>node===document.activeElement),true,'Escape returns focus to Group by');
+ await button.press('Enter');
+ await grouping.getByRole('radio',{name:'None',exact:true}).press('Escape');
+ await closed();
  await refresh(page);
  assert.equal(await rows.locator('.invite-overview-group').count(),0,'data refresh preserves the current grouping');
+ assert.equal(await button.locator('strong').textContent(),'None');
  await button.press('Enter');
  await grouping.getByRole('radio',{name:'Relational',exact:true}).click();
+ await closed();
  assert.ok(await rows.locator('[data-relation-group-id]').count()>0);
- await page.locator('#inviteShownFieldsHost summary').click();
- assert.equal(await grouping.evaluate(node=>node.open),false,'opening View closes Group by');
- await page.locator('#inviteShownFieldsHost summary').press('Escape');
+ const fields=page.locator('#inviteShownFieldsHost');
+ assert.equal(await fields.isVisible(),false,'grouping is independent of Shown fields');
+ await page.locator('#inviteViewOptions').click();
+ assert.equal(await fields.isVisible(),true);
+ await page.locator('#inviteMoreFilters').press('Enter');
+ assert.equal(await fields.isVisible(),false,'opening Filters closes View');
+ await page.locator('#inviteFiltersPanel [data-invite-done]').press('Escape');
  await page.locator('#bulkInviteContent').getByRole('button',{name:'Clear',exact:true}).click();
  await page.evaluate(id=>{fixtures.guests=fixtures.guests.filter(guest=>guest.id!==id);},guestId);
  await refresh(page);
@@ -321,8 +337,8 @@ async function rowsGeometry(page) {
   selected:[...document.querySelectorAll('#inviteRows [data-bulk-select]:checked')].map(n=>n.dataset.bulkSelect),
   calls:window.__calls.filter(({name})=>name!=='admin_guest_overview').length,
  }));
- const fields=page.locator('#inviteShownFieldsHost .invite-shown-fields');
- const toggle=async key=>{if(!await fields.evaluate(node=>node.open))await fields.locator('summary').click();await fields.locator('[data-value="'+key+'"]').click();await page.keyboard.press('Escape');};
+ const fields=page.locator('#inviteShownFieldsHost'), options=page.locator('#inviteViewOptions');
+ const toggle=async key=>{if(!await fields.isVisible())await options.click();await fields.locator('[data-value="'+key+'"]').click();await page.keyboard.press('Escape');};
  const optionalColumns=['reply'];
  const availableColumns=phone?['householdInfo','serviceInfo','reply']:optionalColumns;
  if(!phone) await toggle('recipient');
@@ -389,24 +405,17 @@ async function rowsGeometry(page) {
  assert.equal(await rows.locator('.invite-household > summary > .invite-overview-household-info').count()>0,!phone,'one row restores enabled info columns on larger screens');
  assert.equal(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta,#inviteRows .invite-overview-recipient small').count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'one-row presentation remains within the viewport');
- const oneRow=fields.getByRole('radio',{name:'1 Row',exact:true}),twoRows=fields.getByRole('radio',{name:'2 Row',exact:true});
  const savedRows=()=>page.evaluate(()=>['phone','tablet','desktop'].map(screen=>window.RSVP_ADMIN_PREFERENCES.getInvitesProfile(screen).rows));
  const saved=await savedRows(),quickBefore=await state();
- await fields.locator('summary').click();
- assert.equal(await fields.getByRole('button',{name:/^(All|None)$/}).count(),0,'row controls replace the All and None actions');
- assert.equal(await oneRow.isChecked(),true);
- await twoRows.click();
- assert.equal(await rows.getAttribute('data-rows'),'2','the dropdown changes layout immediately');
- assert.equal(await twoRows.isChecked(),true);
- assert.equal(await twoRows.evaluate(node=>document.activeElement===node),true,'the active choice keeps focus after rebuilding fields');
- assert.deepEqual(await state(),{...quickBefore,shown:optionalColumns},'the quick choice preserves selection and application state');
- await twoRows.press('ArrowLeft');
- assert.equal(await rows.getAttribute('data-rows'),'1','arrow keys switch the radio group and list together');
- assert.equal(await oneRow.isChecked(),true);
- assert.deepEqual(await state(),quickBefore,'returning with the quick choice restores one-row fields');
- assert.deepEqual(await savedRows(),saved,'the quick choice does not write either layout preference');
- await oneRow.press('Escape');
- assert.equal(await fields.locator('summary').evaluate(node=>document.activeElement===node),true);
+ if(!await fields.isVisible())await options.click();
+ assert.equal(await fields.getByRole('radio').count(),0,'Shown fields contains no temporary row picker');
+ const reply=fields.locator('button[data-value="reply"]');
+ await reply.press('Space');
+ await reply.press('Space');
+ assert.deepEqual(await state(),quickBefore,'toggling a field twice restores the view without changing selection or writing data');
+ assert.deepEqual(await savedRows(),saved,'changing visible fields never changes saved row preferences');
+ await reply.press('Escape');
+ assert.equal(await options.evaluate(node=>document.activeElement===node),true);
 }
 
 async function mergedInvitesGeometry(page) {
@@ -466,19 +475,11 @@ async function mergedInvitesGeometry(page) {
    assert.equal(await first.locator('.invite-expanded-popup-actions').isVisible(),false);
    if([320,820,1366].includes(width))await expandedHouseholdGeometry(page,initialRows);
    if(width===1024){
-    const fields=page.locator('#inviteShownFieldsHost .invite-shown-fields');
-    await fields.locator('summary').click();
-    await fields.getByRole('radio',{name:'1 Row',exact:true}).click();
-    await page.waitForFunction(()=>document.querySelector('#inviteRows').dataset.rows==='1');
-    await page.setViewportSize({width:1023,height:1050});
-    await page.waitForFunction(()=>document.querySelector('#inviteRows').dataset.screen==='tablet');
-    await page.setViewportSize({width:511,height:1050});
-    await page.waitForFunction(()=>document.querySelector('#inviteRows').dataset.screen==='phone');
-    await page.setViewportSize({width:512,height:1050});
-    await page.waitForFunction(()=>document.querySelector('#inviteRows').dataset.screen==='tablet');
-    await page.setViewportSize({width:1024,height:1050});
-    await page.waitForFunction(defaultRows=>document.querySelector('#inviteRows').dataset.screen==='desktop'&&
-     document.querySelector('#inviteRows').dataset.rows===String(defaultRows),initialRows);
+    for(const [size,screen,layout] of [[1023,'tablet',2],[511,'phone',1],[512,'tablet',2],[1024,'desktop',2]]){
+     await page.setViewportSize({width:size,height:1050});
+     await page.waitForFunction(expected=>document.getElementById('inviteRows').dataset.screen===expected,screen);
+     assert.equal(await rows.getAttribute('data-rows'),String(layout),'resizing uses the saved '+screen+' row layout');
+    }
    }
    // The remaining layout checks exercise an account with Recipient enabled.
    await page.evaluate(()=>{
@@ -500,13 +501,14 @@ async function mergedInvitesGeometry(page) {
     await toggleFixtureTheme(page);
     await page.waitForFunction(previous=>document.documentElement.dataset.theme===previous,theme);
    }
-   const fields=page.locator('#inviteShownFieldsHost .invite-shown-fields');
-   const summary=fields.locator('summary'), selection=summary.locator('.filter-choice-selection');
+   const fields=page.locator('#inviteShownFieldsHost');
+   const options=page.locator('#inviteViewOptions');
    const field=key=>fields.locator('button[data-value='+key+']');
    const toggleField=async(key,visible)=>{
-    if(!await fields.evaluate(node=>node.open))await summary.click();
+    if(!await fields.isVisible())await options.click();
     await field(key).click();
     assert.equal(await field(key).getAttribute('aria-pressed'),String(visible));
+    assert.equal(await fields.isVisible(),true,'View stays open for further field changes');
    };
    if(screen==='phone') {
     await geometry(page);
@@ -523,20 +525,20 @@ async function mergedInvitesGeometry(page) {
     await toggleField('reply',true);
     await rowsGeometry(page);
    } else {
-   assert.doesNotMatch(await selection.innerText(),/Household info/);
+   assert.doesNotMatch(await options.innerText(),/Household info/);
    assert.equal(await page.locator('#inviteRows .invite-overview-household-info').count(),0,'household detail starts hidden');
    assert.ok(await page.locator('#inviteRows .invite-overview-service-info .invite-copy-recipient').count()>0,'Service is always present as the contact-value copy chip');
    assert.equal(await field('serviceInfo').count()+await field('delivery').count(),0,'required Service and Invitation are absent from optional Shown choices');
    assert.equal(await field('lastSent').count()+await field('replyInfo').count(),0,'retired details are absent from View');
    assert.equal(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta,#inviteRows .invite-overview-recipient small').count(),0,'primary lines no longer contain secondary details');
-   await summary.press('Enter');
-   assert.equal(await fields.evaluate(node=>node.open),true);
+   await options.press('Enter');
+   assert.equal(await fields.isVisible(),true);
    await field('food').press('Space');await geometry(page);
    assert.equal(await field('food').getAttribute('aria-pressed'),'false');
    assert.equal(await page.locator('#inviteRows .invite-overview-heading').getByText('Food',{exact:true}).count(),0);
    await page.keyboard.press('Escape');
-   assert.equal(await fields.evaluate(node=>node.open),false);
-   assert.equal(await summary.evaluate(node=>document.activeElement===node),true);
+   assert.equal(await fields.isVisible(),false);
+   assert.equal(await options.evaluate(node=>document.activeElement===node),true);
    await refresh(page);
    assert.equal(await field('food').getAttribute('aria-pressed'),'false','refresh retains the temporary one-row Food setting');
    await toggleField('food',true);await geometry(page);
@@ -553,7 +555,7 @@ async function mergedInvitesGeometry(page) {
    assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Service','Invitation']);
    assert.equal(await page.locator('#inviteRows .invite-overview-heading > span').count(),4,'required Household, Service, Invitation and selection remain');
    for(const key of ['recipient','reply','food'])await toggleField(key,true);
-   assert.doesNotMatch(await selection.innerText(),/Household info/);
+   assert.doesNotMatch(await options.innerText(),/Household info/);
    await toggleField('householdInfo',true);
    assert.equal(await fields.locator('button[aria-pressed=false]').count(),0);
    assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Household info','Recipient','Service','Invitation','RSVP']);
@@ -564,8 +566,8 @@ async function mergedInvitesGeometry(page) {
    await geometry(page);
    await rowsGeometry(page);
    await toggleField('householdInfo',false);
-   await page.locator('.invite-heading-title h2').click();
-   assert.equal(await fields.evaluate(node=>node.open),false);
+   await options.click();
+   assert.equal(await fields.isVisible(),false);
    await page.evaluate(()=>{
     fixtures.event_settings[0].food_stage='selection';
     fixtures.food_claims.push({household_id:h2,food_item_id:fixtures.food_items[0].id,quantity:2});
@@ -575,6 +577,7 @@ async function mergedInvitesGeometry(page) {
    assert.equal(await page.locator('#inviteRows .invite-overview-interest .invite-food-interest').getByText('2',{exact:true}).count(),1);
    assert.match(await page.locator('#inviteRows .invite-overview-reply').allTextContents().then(text=>text.join(' ')),/F: Y/,'a saved answer still appears with RSVP after food choices open');
    await toggleField('food',false);await geometry(page);await toggleField('food',true);await geometry(page);
+   await options.click();
    }
    if(width===820)await expandedHouseholdPermissions(page);
    await page.evaluate(()=>{
@@ -628,7 +631,7 @@ async function mergedInvitesGeometry(page) {
      await page.screenshot({path:path.join(process.env.RSVP_INVITE_PREVIEW_DIR,'invites-full-'+width+'-'+theme+'.png'),fullPage:true});
      await page.locator('[data-panel=invites]').screenshot({path:path.join(process.env.RSVP_INVITE_PREVIEW_DIR,'invites-'+width+'-'+theme+'.png')});
      if(width===820&&theme==='light'){
-      await page.locator('#inviteShownFieldsHost summary').click();
+      if(!await fields.isVisible())await options.click();
       await page.locator('[data-panel=invites]').screenshot({path:path.join(process.env.RSVP_INVITE_PREVIEW_DIR,'invites-shown-open-820.png')});
       await page.keyboard.press('Escape');
      }

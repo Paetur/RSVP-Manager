@@ -76,7 +76,7 @@ const { server, mock, extra, stageExtra, out, cleanup } =
           async function checkPencils() {
             for (const button of await page
               .locator(
-                ":is([data-panel=events],.settings-subsection):not(.hidden) .settings-card-heading > :is([data-record-pencil],[data-local-edit]):visible",
+                ":is([data-panel=events],[data-settings-panel]):not(.hidden) .settings-card-heading > :is([data-record-pencil],[data-local-edit]):visible",
               )
               .all()) {
               const geometry = await button.evaluate((n) => {

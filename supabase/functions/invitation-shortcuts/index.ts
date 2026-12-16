@@ -1,4 +1,4 @@
-import { shortcutHandler } from "./handler.mjs";
+import { shortcutHandler } from "./handler.ts";
 
 const backend = Deno.env.get("SUPABASE_URL");
 let secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");

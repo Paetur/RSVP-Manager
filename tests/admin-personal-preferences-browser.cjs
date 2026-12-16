@@ -119,7 +119,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     ), "the Interface editor fits a phone");
     const interfaceTabs = page.locator("#settingsInterfaceTabs");
     assert.deepEqual(await interfaceTabs.getByRole("tab").allTextContents(),
-      ["Interface", "Invites appearance", "Photo appearance", "Overview appearance", "Event messages"]);
+      ["General", "Invites appearance", "Photo appearance", "Overview appearance", "Event messages"]);
     assert(await interfaceTabs.evaluate(nav => nav.scrollWidth > nav.clientWidth &&
       [...nav.children].every(tab => tab.offsetTop === nav.firstElementChild.offsetTop && tab.offsetHeight >= 44)),
     "the Interface tabs fit a single horizontally scrolling row on phones");
@@ -134,7 +134,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     assert.equal(await page.locator("#settingsInvitesAppearance").isVisible(), false);
     assert.equal(await page.locator("#settingsOverviewAppearance").isVisible(), false);
     assert.equal(await page.locator("#settingsEventMessages").isVisible(), false);
-    const interfaceTab = interfaceTabs.getByRole("tab", { name: "Interface", exact: true });
+    const interfaceTab = interfaceTabs.getByRole("tab", { name: "General", exact: true });
     const invitesAppearanceTab = interfaceTabs.getByRole("tab", { name: "Invites appearance", exact: true });
     const eventMessagesTab = interfaceTabs.getByRole("tab", { name: "Event messages", exact: true });
     await interfaceTab.press("ArrowRight");
@@ -285,9 +285,9 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     const photoAppearanceTab = interfaceTabs.getByRole("tab", { name: "Photo appearance", exact: true });
     await invitesAppearanceTab.press("ArrowRight");
     await photoAppearanceTab.and(page.locator('[aria-selected="true"]:focus')).waitFor();
-    const phoneColumns = ["thumb", "household", "status", "action"];
-    const tabletColumns = ["thumb", "household", "guest", "dateTaken", "storage", "status", "action"];
-    const desktopColumns = ["thumb", "household", "guest", "dateTaken", "resolution", "size", "storage", "status", "action"];
+    const phoneColumns = ["thumb", "household", "comments", "status", "action"];
+    const tabletColumns = ["thumb", "household", "comments", "dateTaken", "storage", "status", "action"];
+    const desktopColumns = ["thumb", "household", "comments", "dateTaken", "resolution", "storage", "status", "action"];
     const photoSave = page.locator("#savePhotoAppearance");
     assert(await photoSave.isDisabled());
     assert.deepEqual(await selectedPhotoColumns(page), phoneColumns);
@@ -299,7 +299,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     assert.deepEqual(await selectedPhotoColumns(page), desktopColumns);
     await page.locator("#photoScreenPhone").click();
     const savedPhotoProfiles = {
-      phone: ["thumb", "household", "dateTaken", "status", "action"],
+      phone: ["thumb", "household", "comments", "dateTaken", "status", "action"],
       tablet: tabletColumns.filter(key => key !== "storage"),
       desktop: desktopColumns,
     };
@@ -318,6 +318,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     assert.deepEqual(await cardOrder(page), defaultCards);
     const inviteRows = page.locator("#inviteRows .invite-household");
     const allCount = await inviteRows.count();
+    await page.locator("#inviteOverviewToggle").click();
     await page.locator('#inviteLanguageFilter [data-value="de"]').click();
     const filteredCount = await inviteRows.count();
     assert.ok(filteredCount > 0 && filteredCount < allCount, "the Language card actively narrows the list");
@@ -384,7 +385,12 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     assert.equal(await visibleLanguage.isChecked(), false, "the saved visibility is reflected in the editor");
     await openOverview(page);
     assert.deepEqual(await cardOrder(page), savedCards);
-    assert.equal(await inviteRows.count(), allCount, "hiding the Language card clears its active filter");
+    assert.equal(await inviteRows.count(), filteredCount, "hiding an Overview card preserves its active toolbar filter");
+    await page.locator('#inviteMoreFilters').click();
+    assert.equal(await page.locator('[data-invite-facet="language"]').inputValue(), "de");
+    await page.locator('#inviteFiltersPanel [data-invite-done]').click();
+    await page.locator('[data-invite-remove="Language:de"]').click();
+    assert.equal(await inviteRows.count(), allCount, "the Language filter can still be cleared while its card is hidden");
     await page.setViewportSize({ width: 390, height: 844 });
     assert.deepEqual(await cardOrder(page), savedCards, "phone and desktop use the same saved order");
 
@@ -427,6 +433,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
       { id: "invites", shown: true },
     ];
     profiles.b.user_metadata.rsvp_overview_tab_names = { information: "Community", invitation: "Delivery" };
+    profiles.b.user_metadata.rsvp_photo_profiles = { tablet: ["household", "guest", "size", "status"] };
     const b = await device("b", {
       "event-appearance": "dark",
       "rsvp-time-format": "12",
@@ -434,6 +441,10 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     }, true);
     await b.page.locator("#settingsTabPhotoAppearance").click();
     assert.deepEqual(await selectedPhotoColumns(b.page), phoneColumns, "another account keeps its own photo defaults");
+    await b.page.locator("#photoScreenTablet").click();
+    assert.deepEqual(await selectedPhotoColumns(b.page), ["household", "comments", "resolution", "status"],
+      "legacy Guest and Size selections map to the combined columns without resetting other choices");
+    assert(await b.page.locator("#savePhotoAppearance").isDisabled());
     assert.deepEqual(await cardOrder(b.page), ["food", "households", "services", "language", "invites"],
       "legacy preferences keep the prior visual order and saved Households choice");
     await b.page.evaluate(() => { window.__accessPermissions.sections.food = "none"; });

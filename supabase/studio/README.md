@@ -1,10 +1,23 @@
 # Paste-ready Studio functions
 
-These generated TypeScript entrypoints combine the canonical shared helpers and handlers without changing their request/authentication checks. See [Studio setup](../../docs/StudioSetup.md).
+Each TypeScript file combines a function’s entrypoint, handler and shared helpers for the Studio editor. Use the complete file as `index.ts`. Keep all files from the same build together. See [Studio setup](../../docs/StudioSetup.md).
 
-- Paste all of `guest-gateway.ts` into `index.ts` for `guest-gateway`.
-- Paste all of `admin-invitations.ts` into `index.ts` for `admin-invitations`.
-- Save the required server-side site secrets first; set platform Verify JWT OFF for both functions, matching the release configuration.
-- `manifest.json` records the version and SHA-256 hashes of each canonical source and generated file.
+| Function | Studio file | When to deploy |
+|---|---|---|
+| `guest-gateway` | [guest-gateway.ts](guest-gateway.ts) | Required for guest invitations |
+| `admin-invitations` | [admin-invitations.ts](admin-invitations.ts) | Required for administrator invitations |
+| `photo-sharing` | [photo-sharing.ts](photo-sharing.ts) | [Photo Sharing](../../docs/PhotoSharing.md#enable-photo-sharing) |
+| `invitation-shortcuts` | [invitation-shortcuts.ts](invitation-shortcuts.ts) | [Experimental Apple Shortcuts](../../docs/ShortcutBatches.md#https-and-credentials) |
 
-Run `node tools/build-studio-functions.cjs` from the project root after changing any input; CI uses `--check`. For earlier release packages without these files, obtain a release-matching copy from the installation maintainer. Never combine files from different releases.
+Save the required server-side site secrets first and set platform **Verify JWT** to **OFF** for these functions, matching the release configuration. Each handler performs its own access checks.
+
+## Regenerate and verify
+
+Edit the modules under `supabase/functions/`. Run these commands from the project root to regenerate all exports and the [hash manifest](manifest.json), check both forms with Deno and exercise the Studio files with simulated services.
+
+```sh
+node tools/build-studio-functions.cjs
+node tools/build-studio-functions.cjs --check
+deno check --no-config --no-lock supabase/functions/*/index.ts supabase/studio/*.ts
+node tests/studio-functions.cjs
+```

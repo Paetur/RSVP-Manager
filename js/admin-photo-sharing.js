@@ -26,9 +26,9 @@
       return control;
     }
 
-    function heading(title) {
+    function heading(title, tag = "h3") {
       const node = R.dom("div", { class: "settings-card-heading" });
-      node.append(R.dom("h2", {}, title));
+      node.append(R.dom(tag, {}, title));
       return node;
     }
 
@@ -149,7 +149,6 @@
         }
       }
       storageEditor = null;
-      const panel = R.dom("section", { class: "panel settings-card" });
       const summary = R.dom("dl", { class: "record-read-grid compact-read-grid" });
       const storagePlan = configuredPlan(settings);
       for (const [key, value] of [
@@ -158,9 +157,8 @@
         [tr("plan_approach"), tr(approachLabels[storagePlan.approach])],
         ...(storagePlan.targets.length ? [[tr("destination"), providerList(storagePlan.targets)]] : []),
       ]) summary.append(R.dom("dt", {}, key), R.dom("dd", {}, value));
-      panel.append(heading(tr("plan_title")), summary);
-      if (!ready) panel.append(R.dom("p", { class: "micro" }, T("Photo sharing is unavailable.")));
-      settingsCard.replaceChildren(panel);
+      settingsCard.replaceChildren(summary);
+      if (!ready) settingsCard.append(R.dom("p", { class: "micro" }, T("Photo sharing is unavailable.")));
     }
 
     function choiceFieldset(label, columns, help) {
@@ -191,7 +189,7 @@
     }
 
     function buildStorageEditor(actor, settings) {
-      const form = R.dom("form", { class: "panel settings-card stacked-form photo-plan-form" });
+      const form = R.dom("form", { class: "stacked-form photo-plan-form" });
       const providers = choiceFieldset(tr("plan_providers"), "photo-plan-three-choices");
       const providerPanel = R.dom("section", { class: "photo-plan-providers" });
       providerPanel.append(providers.fieldset);
@@ -219,7 +217,7 @@
 
       const planProblem = R.dom("p", { class: "micro photo-sharing-error" });
       planProblem.setAttribute("role", "status");
-      planPanel.append(heading(tr("plan_title")), defaultStorage.fieldset, approach.fieldset,
+      planPanel.append(defaultStorage.fieldset, approach.fieldset,
         copies.fieldset, move.fieldset, planProblem);
 
       const flowPanel = R.dom("section", { class: "photo-plan-side" });
@@ -236,13 +234,13 @@
       steps.append(firstStep, nextStep);
       const flowNote = R.dom("p", { class: "micro" });
       flow.append(steps, flowNote);
-      flowPanel.append(heading(tr("plan_route")), flow);
+      flowPanel.append(R.dom("h3", {}, tr("plan_route")), flow);
 
       const layout = R.dom("div", { class: "photo-plan-layout" });
       layout.append(planPanel, flowPanel);
       const feedback = R.dom("p", { class: "micro form-feedback" });
       feedback.setAttribute("role", "status");
-      const actions = R.dom("div", { class: "form-actions interface-preference-actions" });
+      const actions = R.dom("div", { class: "form-actions" });
       const cancel = button("Cancel", () => {
         if (!current() || saving) return;
         plan = baseline;
@@ -423,6 +421,16 @@
       return editor;
     }
 
+    const albumOptions = [
+      ["albumsEnabled", "Enable albums", "Disabling albums keeps approved photos in All photos."],
+      ["allowCaptions", "Allow photo captions", "Guests can add captions to uploads and see captions on approved photos."],
+      ["showPhotographer", "Show photographer’s name", "Show only the first name."],
+      ["allowComments", "Allow guest comments"],
+      ["requireCommentApproval", "Require comment approval"],
+      ["allowDownloads", "Allow original downloads"],
+      ["highlightNew", "Highlight new photos"],
+    ];
+
     function guestAccessValues(settings) {
       const legacyUploads = settings.uploadsOpen === true;
       const legacyAlbum = settings.guestAlbumVisible === true;
@@ -432,6 +440,7 @@
         maxPerHousehold: settings.maxPerHousehold || 20,
         guestAlbumBeforeRsvp: settings.guestAlbumBeforeRsvp ?? legacyAlbum,
         guestAlbumAfterRsvp: settings.guestAlbumAfterRsvp ?? legacyAlbum,
+        ...settings.albumPreferences,
       };
     }
 
@@ -450,7 +459,7 @@
         guestOptionsHost.replaceChildren(guestEditor.form);
       } else if (!guestEditor && !unavailableGuestOptions?.isConnected) {
         unavailableGuestOptions = R.dom("section", { class: "panel settings-card" });
-        unavailableGuestOptions.append(heading(T("Guest access")),
+        unavailableGuestOptions.append(heading(T("Guest access"), "h2"),
           R.dom("p", { class: "muted" }, T("Photo sharing is unavailable.")));
         guestOptionsHost.replaceChildren(unavailableGuestOptions);
       }
@@ -488,7 +497,7 @@
         return input;
       }
       function section(id, key, help) {
-        const panel = R.dom("section", { class: "panel settings-card" });
+        const panel = R.dom("section");
         const title = heading(tr(key));
         title.firstElementChild.id = id;
         panel.setAttribute("aria-labelledby", id);
@@ -541,7 +550,7 @@
       organizerFields.append(field(tr("storage_provider"), provider), field(tr("uploads_organizer_parallel"), limit));
       organizer.append(organizerFields);
       const bandwidth = R.dom("section", { class: "photo-upload-bandwidth" });
-      const bandwidthTitle = R.dom("h3", { id: "photo-upload-bandwidth-title" }, tr("bandwidth_title"));
+      const bandwidthTitle = R.dom("h4", { id: "photo-upload-bandwidth-title" }, tr("bandwidth_title"));
       bandwidth.setAttribute("aria-labelledby", bandwidthTitle.id);
       const bandwidthDescription = R.dom("div");
       bandwidthDescription.append(bandwidthTitle, R.dom("p", { class: "muted" }, tr("uploads_bandwidth_help")));
@@ -581,7 +590,7 @@
 
       const feedback = R.dom("p", { class: "micro form-feedback" });
       feedback.setAttribute("role", "status");
-      const footer = R.dom("div", { class: "form-actions photo-upload-footer" });
+      const footer = R.dom("div", { class: "form-actions" });
       const cancel = button("Cancel", () => {
         if (!current() || !mayEdit || saving) return;
         baseline = uploadPreferences(photoSharing.getSettings());
@@ -796,7 +805,12 @@
         return { upload: uploadOutcome.lastElementChild, album: albumOutcome.lastElementChild };
       });
       preview.append(R.dom("summary", {}, T("Preview guest access")), previewStages);
-      form.append(heading(T("Guest access")), uploadRow, album.fieldset, preview);
+      form.append(heading(T("Guest access"), "h2"), uploadRow, album.fieldset, preview);
+      const preferences = choiceFieldset(T("Albums and guest contributions"), "photo-guest-stage-choices");
+      const preferenceInputs = Object.fromEntries(albumOptions.map(([key, label, help]) => [
+        key, addChoice(preferences, "photo-album-options", key, T(label), "checkbox", help ? T(help) : undefined).input,
+      ]));
+      form.append(preferences.fieldset);
 
       const feedback = R.dom("p", { class: "micro form-feedback" });
       feedback.setAttribute("role", "status");
@@ -815,7 +829,7 @@
         form.append(actions);
       } else form.append(feedback);
 
-      const inputs = [uploadBefore, uploadAfter, limit, albumBefore, albumAfter];
+      const inputs = [uploadBefore, uploadAfter, limit, albumBefore, albumAfter, ...Object.values(preferenceInputs)];
       let baseline = guestAccessValues(photoSharing.getSettings()), available = true, saving = false;
       const editor = { actor, mayEdit, form, sync };
       const current = () => guestEditor === editor && currentActor() === actor && editable();
@@ -825,6 +839,8 @@
         maxPerHousehold: limit.valueAsNumber,
         guestAlbumBeforeRsvp: albumBefore.checked,
         guestAlbumAfterRsvp: albumAfter.checked,
+        ...(Object.hasOwn(baseline, "albumsEnabled") &&
+          Object.fromEntries(albumOptions.map(([key]) => [key, preferenceInputs[key].checked]))),
       });
       const changes = () => Object.fromEntries(Object.entries(read()).filter(([key, value]) => value !== baseline[key]));
 
@@ -840,12 +856,15 @@
           limit.value = Number.isFinite(values.maxPerHousehold) ? String(values.maxPerHousehold) : "";
         albumBefore.checked = values.guestAlbumBeforeRsvp;
         albumAfter.checked = values.guestAlbumAfterRsvp;
+        for (const [key] of albumOptions) preferenceInputs[key].checked = values[key];
       }
 
       function updateControls() {
         const disabled = saving || !available || !mayEdit;
         const dirty = mayEdit && Object.keys(changes()).length > 0;
         for (const input of inputs) input.disabled = disabled;
+        preferences.fieldset.disabled = disabled || !Object.hasOwn(baseline, "albumsEnabled");
+        preferenceInputs.requireCommentApproval.disabled = disabled || !preferenceInputs.allowComments.checked;
         cancel.disabled = saving || !dirty;
         save.disabled = disabled || !limit.validity.valid || !dirty;
         form.dataset.dirty = String(dirty);
@@ -890,7 +909,15 @@
         report(T("Saving…"));
         updateControls();
         try {
-          const result = await photoSharing.saveRealSettings(patch, { shouldContinue: current });
+          const payload = { ...patch };
+          if (albumOptions.some(([key]) => Object.hasOwn(patch, key))) {
+            const values = read();
+            payload.albumPreferences = Object.fromEntries(albumOptions.map(([key]) => [key, values[key]]));
+            // The Edge and SQL validators still require the stored legacy flag on every album preferences save.
+            payload.albumPreferences.allowSuggestions = baseline.allowSuggestions;
+            for (const [key] of albumOptions) delete payload[key];
+          }
+          const result = await photoSharing.saveRealSettings(payload, { shouldContinue: current });
           if (!current()) return;
           const confirmed = photoSharing.isReady() ? guestAccessValues(photoSharing.getSettings()) : null;
           if (result.ok || (confirmed && Object.entries(patch).every(([key, value]) => confirmed[key] === value))) {
@@ -1080,7 +1107,7 @@
     }
 
     function mountDriveManagement() {
-      const management = R.dom("details", { class: "panel settings-card photo-provider-manage" });
+      const management = R.dom("details", { class: "photo-provider-manage" });
       const disconnect = button("Disconnect Google Drive", async event => {
         const actor = currentActor();
         if (!actor || !editable() || !await window.RSVP_INLINE.confirm(T("Disconnect Google Drive?"), {
@@ -1145,14 +1172,14 @@
       const writable = result?.writable ?? (live && !!readiness);
       const display = !live ? T("Photo sharing is unavailable.") :
         writable ? tr("provider_disk_writable") : configured ? T("Unavailable") : tr("plan_disk_unavailable");
-      const identity = R.dom("section", { class: "panel settings-card" });
+      const identity = R.dom("section");
       const identityDetails = providerDetails();
       const folder = R.dom("code", {}, result?.folder || result?.label || readiness?.label || "–");
       if (result?.host) identityDetails.append(providerMetric(tr("provider_disk_host"), result.host));
       identityDetails.append(providerMetric(tr("provider_disk_folder"), folder), usedFor("disk"));
-      identity.append(providerHeading(providerName("disk"), display, writable), identityDetails);
+      identity.append(providerHeading(T("Status"), display, writable), identityDetails);
 
-      const health = R.dom("section", { class: "panel settings-card" });
+      const health = R.dom("section");
       const title = providerHeading(tr("provider_disk_check_title"));
       const checking = !!tab.pending?.check;
       if (live && configured) {
@@ -1181,15 +1208,15 @@
       const tab = settingsTabs?.get("supabase");
       if (!tab) return;
       const live = photoSharing.isReady(), result = live && tab.providerStatus?.ok ? tab.providerStatus : null;
-      const identity = R.dom("section", { class: "panel settings-card" });
+      const identity = R.dom("section");
       const environment = result?.deployment === "cloud" ? T("Supabase Cloud") :
         result?.deployment === "self-hosted" ? (result.host || tr("provider_supabase_self_hosted")) : "";
       const identityDetails = providerDetails();
       identityDetails.append(providerMetric(tr("provider_photo_bucket"), R.dom("code", {}, result?.bucket || "rsvp-photos")),
         usedFor("supabase"));
-      identity.append(providerHeading(providerName("supabase"), environment, true), identityDetails);
+      identity.append(providerHeading(T("Connection"), environment, true), identityDetails);
 
-      const capacity = R.dom("section", { class: "panel settings-card" });
+      const capacity = R.dom("section");
       const title = providerHeading(tr("provider_storage_usage"));
       if (result?.deployment === "cloud")
         title.append(externalLink(tr("provider_view_supabase_usage"), "https://supabase.com/dashboard/org/_/usage"));
@@ -1220,8 +1247,8 @@
         tab.setAttribute("aria-selected", String(active));
         tab.tabIndex = active ? 0 : -1;
         panel.hidden = !active;
-        if (active) {
-          if (focus) tab.focus({ preventScroll: true });
+        if (active && focus) {
+          tab.focus({ preventScroll: true });
           tab.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
       }
@@ -1233,9 +1260,12 @@
     }
 
     function mountSettings() {
-      const nav = R.dom("nav", { class: "translation-tabs settings-interface-tabs" });
+      const workspace = R.dom("div", { class: "section-workspace" });
+      const title = R.dom("h2", { id: "photo-storage-heading", class: "section-heading" }, T("Storage"));
+      title.hidden = true;
+      const nav = R.dom("nav", { class: "translation-tabs section-tabs" });
       nav.setAttribute("role", "tablist");
-      nav.setAttribute("aria-label", T("Storage"));
+      nav.setAttribute("aria-labelledby", title.id);
       settingsTabs = new Map();
       for (const [id, label] of [
         ["plan", tr("plan_title")], ["uploads", tr("uploads_title")], ["drive", tr("drive")], ["disk", providerName("disk")],
@@ -1243,7 +1273,7 @@
       ]) {
         const prefix = "photo-settings-" + id;
         const tab = R.dom("button", { type: "button", id: prefix + "-tab" }, label);
-        const panel = R.dom("section", { id: prefix + "-panel", class: "settings-interface-panel" });
+        const panel = R.dom("section", { id: prefix + "-panel", class: "panel section-pane settings-card" });
         tab.setAttribute("role", "tab");
         tab.setAttribute("aria-controls", panel.id);
         panel.setAttribute("role", "tabpanel");
@@ -1256,14 +1286,15 @@
         settingsTabs.set(id, { tab, panel, providerCards, providerStatus: null, pending: null });
       }
       settingsCard = settingsTabs.get("plan").panel;
-      driveCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive" });
-      driveQuotaCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive-quota" });
+      driveCard = R.dom("section", { id: "photo-storage-drive" });
+      driveQuotaCard = R.dom("section", { id: "photo-storage-drive-quota" });
       driveQuotaCard.setAttribute("aria-labelledby", "photo-drive-quota-title");
-      driveScanCard = R.dom("section", { class: "panel settings-card", id: "photo-storage-drive-scan" });
+      driveScanCard = R.dom("section", { id: "photo-storage-drive-scan" });
       driveManagement = mountDriveManagement();
       settingsTabs.get("drive").providerCards.append(driveCard, driveQuotaCard, driveScanCard, driveManagement);
       selectSettingsTab("plan");
-      settingsHost.replaceChildren(nav, ...Array.from(settingsTabs.values(), ({ panel }) => panel));
+      workspace.append(title, nav, ...Array.from(settingsTabs.values(), ({ panel }) => panel));
+      settingsHost.replaceChildren(workspace);
     }
 
     function canScanDrive(scan = driveScan) {
@@ -1334,7 +1365,7 @@
         }
         const syncActions = R.dom("div", { class: "form-actions" });
         if (editable()) syncActions.append(sync);
-        report.append(R.dom("h3", {}, tr("provider_drive_recovery_title")), list, syncActions);
+        report.append(R.dom("h4", {}, tr("provider_drive_recovery_title")), list, syncActions);
       }
       for (const [kind, entries] of groups) {
         if (kind === "recoverable" || !entries.length) continue;
@@ -1843,8 +1874,10 @@
       const status = R.dom("p", { class: "micro photo-review-notice", role: "status" });
       const repairNotice = R.dom("p", { class: "micro photo-review-notice" });
       repairNotice.setAttribute("role", "status");
-      const photosHost = R.dom("section", { class: "panel settings-card photo-review-browser-card" });
-      reviewHost.replaceChildren(photosHost, input);
+      const workspace = R.dom("div", { class: "section-workspace" });
+      const photosHost = R.dom("section", { class: "panel section-pane photo-review-browser-card" });
+      workspace.append(photosHost);
+      reviewHost.replaceChildren(workspace, input);
       const view = {
         actor: currentActor(), input, add, status, repairNotice, repairing: false,
         upload: null, lastUpload: null, completedUploads: [],

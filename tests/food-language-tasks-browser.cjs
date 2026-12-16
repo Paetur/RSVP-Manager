@@ -206,6 +206,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await page.locator('#newFoodType').inputValue(),'Basket(s)');
  if(process.env.FOOD_SETTINGS_PREVIEW&&type.name()==='chromium')await page.locator('#addFoodForm').screenshot({path:process.env.FOOD_SETTINGS_PREVIEW+'/food-add-type.png'});
  await page.evaluate(()=>{
+   window.__fixtures.food_categories.push({id:'empty-category',name:'Drinks',sort_order:3});
    const items=window.__fixtures.food_items;
    items.push({id:'dessert-example',category:'Desserts',name_en:'Sample dessert',sort_order:0,quantity_needed:1,active:true});
    items.push({id:'first-example',category:'Main dishes',name_en:'First dish',sort_order:0,quantity_needed:1,active:true});
@@ -217,10 +218,35 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await selectContentTranslation(page,'food');
  const translationGrid=page.locator('#foodTranslationGrid'); let grid=translationGrid;
  const selectCard=async(title)=>{assert.ok((await translationGrid.locator('h3').allTextContents()).includes(title),title+' in '+JSON.stringify(await translationGrid.locator('h3').allTextContents()));const card=translationGrid.locator('.translation-record-card').filter({has:page.locator('h3').filter({hasText:title})});await openBox(page,await card.locator('[data-local-edit]').getAttribute('data-local-edit'));grid=card;};
- assert.deepEqual(await translationGrid.locator('.translation-record-card').evaluateAll(cards=>cards.map(card=>card.dataset.translationRecord.slice(5))),foodOrder);
- await translationGrid.getByLabel('Food categories',{exact:true}).selectOption('category:Desserts');
- assert.equal(await translationGrid.locator('[data-translation-record="food:dessert-example"]').count(),1);
- await translationGrid.getByLabel('Food categories',{exact:true}).selectOption('category:Main dishes');
+ const categoryTabs=page.getByRole('tablist',{name:'Food categories',exact:true});
+ const categoryTab=name=>categoryTabs.getByRole('tab',{name,exact:true});
+ const checkCategoryCounts=async()=>{
+  assert.equal(await categoryTab('Drinks').count(),0,'categories with no items are omitted from the food filter');
+  for(const [name,count] of [['All categories','3'],['Main dishes','2'],['Desserts','1']]){
+   const badge=categoryTab(name).locator('.wording-category-count');
+   assert.ok(await badge.isVisible(),name+' count is visible');
+   assert.equal(await badge.innerText(),count,name+' shows its full item count');
+  }
+ };
+ const foodRecords=()=>translationGrid.locator('.translation-record-card').evaluateAll(cards=>cards.map(card=>card.dataset.translationRecord.slice(5)));
+ assert.equal(await categoryTab('All categories').getAttribute('aria-selected'),'true');
+ await checkCategoryCounts();
+ assert.deepEqual(await foodRecords(),foodOrder);
+ await categoryTab('Desserts').click();
+ assert.deepEqual(await foodRecords(),['dessert-example']);
+ await categoryTab('Desserts').press('Home');
+ await categoryTab('All categories').and(page.locator(':focus')).waitFor();
+ assert.deepEqual(await foodRecords(),foodOrder);
+ await page.locator('#translationSearchToggle').click();
+ await page.locator('#translationSearch').fill('Sample dessert');
+ await translationGrid.locator('.translation-record-card').nth(1).waitFor({state:'detached'});
+ assert.deepEqual(await foodRecords(),['dessert-example']);
+ await categoryTab('Main dishes').click();
+ await translationGrid.getByText('No matching food items.',{exact:true}).waitFor();
+ assert.equal(await page.locator('#translationSearch').inputValue(),'Sample dessert');
+ await checkCategoryCounts();
+ await page.locator('#translationSearch').press('Escape');
+ assert.deepEqual(await foodRecords(),foodOrder.filter(id=>id!=='dessert-example'));
  await selectCard('Sample dish');
 
  await openBox(page,await grid.locator('[data-local-edit]').first().getAttribute('data-local-edit'));
@@ -228,9 +254,16 @@ async function run(type){const browser=await type.launch({headless:true});try{
  for(const row of await grid.locator('.food-translation-row').all())assert.equal(await row.getByRole('textbox').count(),2);
  if(process.env.RSVP_LAYOUT_PREVIEW&&type.name()==='chromium')await page.locator('[data-panel="language"]').screenshot({path:process.env.RSVP_LAYOUT_PREVIEW+'/food-language-grid.png'});
  await grid.locator('.food-translation-row input').first().fill('Updated sample dish');
+ await categoryTab('Desserts').click();
+ const discard=page.getByRole('dialog',{name:'Discard and continue'});
+ await discard.getByRole('button',{name:'Stay here',exact:true}).click();
+ await discard.waitFor({state:'hidden'});
+ assert.equal(await categoryTab('Main dishes').getAttribute('aria-selected'),'true');
+ assert.equal(await grid.locator('.food-translation-row input').first().inputValue(),'Updated sample dish');
  await grid.getByRole('button',{name:'Save',exact:true}).click();
  await page.waitForFunction(()=>window.__savedTranslations?.p_changes.length===1&&!document.querySelector('#foodTranslationGrid form[aria-busy]'));
  await selectContentTranslation(page,'food-types');
+ assert.equal(await categoryTabs.isVisible(),false,'the food category filter is only for food items');
  const typeKeys=await translationGrid.locator('.translation-record-card').evaluateAll(cards=>cards.map(card=>card.dataset.translationRecord));
  for(const name of ['Batches','Pieces','Trays','Packets','kg','Grams'])assert.ok(typeKeys.includes('ui:'+name));
  assert.deepEqual(await page.evaluate(()=>window.RSVP.foodTypes),['Batch(s)','Piece(s)','Tray(s)','Packet(s)','Kg','Grams'],'Persisted unit identities stay unchanged');
@@ -251,6 +284,11 @@ async function run(type){const browser=await type.launch({headless:true});try{
  ];
  for(const section of sections){
   await selectContentTranslation(page,section.category);
+  assert.equal(await categoryTabs.isVisible(),false);
+  if(section.category==='food-category'){
+   const emptyCategory=translationGrid.locator('[data-translation-record="food-category:empty-category"]');
+   assert.ok(await emptyCategory.locator('[data-local-edit]').isVisible(),'empty categories can still be translated');
+  }
   await selectCard(section.label);
   assert.equal(await page.locator('#translationLanguage').count(),0,'no separate language selector');
   await openBox(page,await grid.locator('[data-local-edit]').first().getAttribute('data-local-edit'));

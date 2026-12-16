@@ -1,5 +1,5 @@
-import { siteOrigin, siteURL, corsHeaders } from "../_shared/site-origin.mjs";
-import { readLimitedBody } from "../_shared/request-body.mjs";
+import { siteOrigin, siteURL, corsHeaders } from "../_shared/site-origin.ts";
+import { readLimitedBody } from "../_shared/request-body.ts";
 // Factory keeps privileged email behavior testable without sending real messages.
 export function invitationHandler({
   createClient,
@@ -7,6 +7,12 @@ export function invitationHandler({
   serviceKey,
   origin: configuredOrigin,
   siteUrl,
+}: {
+  createClient: typeof import("npm:@supabase/supabase-js@2.50.0").createClient;
+  url?: string;
+  serviceKey: unknown;
+  origin?: string;
+  siteUrl?: string;
 }) {
   const origin = siteOrigin(configuredOrigin);
   const redirectTo = new URL(
@@ -14,7 +20,7 @@ export function invitationHandler({
     siteURL(siteUrl, origin),
   ).href;
   const cors = corsHeaders(origin);
-  const reply = (status, body) =>
+  const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
       status,
       headers: { ...cors, "Content-Type": "application/json" },
@@ -26,7 +32,7 @@ export function invitationHandler({
       detectSessionInUrl: false,
     },
   };
-  return async (req) => {
+  return async (req: Request) => {
     if (req.headers.get("origin") && req.headers.get("origin") !== origin)
       return reply(403, { error: "Origin not allowed" });
     if (req.method === "OPTIONS")
@@ -42,7 +48,7 @@ export function invitationHandler({
       return reply(401, {
         error: "Sign in again before sending an invitation",
       });
-    if (!url || !serviceKey)
+    if (!url || typeof serviceKey !== "string" || !serviceKey)
       return reply(503, {
         error: "Invitation email service is not configured",
       });
@@ -124,7 +130,7 @@ export function invitationHandler({
           error:
             "This invitation changed while sending. Refresh the invitation list.",
         });
-      if (sent.error) return reply(400, { error: emailError(code) });
+      if (sent.error) return reply(400, { error: emailError(code || "email_failed") });
       return reply(200, {
         id: reservation.id,
         message:
@@ -152,7 +158,7 @@ export function invitationHandler({
     }
   };
 }
-function safeCode(code) {
+function safeCode(code = "") {
   return [
     "email_address_not_authorized",
     "over_email_send_rate_limit",
@@ -165,7 +171,7 @@ function safeCode(code) {
     ? code
     : "email_failed";
 }
-function emailError(code) {
+function emailError(code: string) {
   if (code === "email_address_not_authorized")
     return "Email sending is restricted. Configure custom SMTP in Supabase Authentication before inviting this address.";
   if (["over_email_send_rate_limit", "over_request_rate_limit"].includes(code))

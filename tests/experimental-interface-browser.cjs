@@ -223,6 +223,7 @@ client.rpc=async(name,args)=>{
     assert.equal(await selection.isDisabled(), true, "opt-in does not bypass publication");
     assert.match(await page.locator("#shortcutBatchHost").innerText(), /publish/i);
     const serviceFilter = page.locator("#inviteChannelFilter");
+    await page.locator("#inviteOverviewToggle").click();
     await serviceFilter.locator('[data-value="email"]').click();
     assert.equal(await selection.isVisible(), true, "filter changes leave the opened Shortcuts workspace intact");
     await serviceFilter.locator('[data-value="email"]').click();

@@ -31,8 +31,10 @@
       return node;
     }
     function canDeleteDraft(q) {
-      // Handoff audit stays server-owned; the RPC also rejects any prior handoff.
+      // The RPC also checks for protected history that the queue view does not expose.
       return q.id && q.status === "draft" && can("invites", "edit") &&
+        !q.share_handoff_at && !q.shortcut_linked && !q.handed_to_shortcuts_at && !q.shortcuts_batch_id &&
+        !q.shortcuts_attempt_id && !q.shortcuts_processed_at && !q.verified_sent_at &&
         !getStore().deliveries.some(delivery => delivery.queue_id === q.id);
     }
     function deleteDraftButton(q) {
@@ -50,7 +52,8 @@
         form?.cleanSaveUpdate?.();
         let failed = false;
         try {
-          if (!await window.RSVP_INLINE.confirm(T("Delete draft?"), { action: "Delete", trigger: remove })) return;
+          const warning = T("Delete draft?") + " " + T("This permanently removes the draft’s message and saved recipient details.");
+          if (!await window.RSVP_INLINE.confirm(warning, { action: "Delete", trigger: remove })) return;
           if (!canDeleteDraft(q) || !remove.isConnected) return;
           await managementRpc("admin_delete_delivery_draft", { p_id: q.id, p_expected_revision: q.revision });
           form?.dispatchEvent(new Event("rsvp:form-saved", { bubbles: true }));

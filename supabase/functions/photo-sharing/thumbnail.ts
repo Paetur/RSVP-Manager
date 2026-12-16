@@ -11,7 +11,18 @@ const thumbnailMaxBytes = 512 * 1024;
 const thumbnailCodec = () => import("npm:@cf-wasm/photon@0.4.0/node");
 const invalidThumbnailSource = () => new Error("Photo cannot be decoded for a thumbnail");
 
-async function readThumbnailOriginal(stream, size) {
+type ThumbnailStream = ReadableStream<Uint8Array> | null;
+type ThumbnailInput = { type: string; size: number };
+type ThumbnailExif = { orientation?: number; takenAt?: string };
+type ThumbnailSource = ThumbnailExif & {
+  width: number;
+  height: number;
+  encoded?: Uint8Array<ArrayBuffer>;
+  scaledJpeg?: boolean;
+};
+type ThumbnailImage = Awaited<ReturnType<typeof thumbnailCodec>>["PhotonImage"];
+
+async function readThumbnailOriginal(stream: ThumbnailStream, size: number) {
   if (!Number.isSafeInteger(size) || size < 12 || size > thumbnailMaxOriginalBytes || !stream)
     throw invalidThumbnailSource();
   const bytes = new Uint8Array(size);
@@ -33,13 +44,13 @@ async function readThumbnailOriginal(stream, size) {
   return bytes;
 }
 
-function thumbnailDimensions(width, height, maxPixels = thumbnailMaxPixels) {
+function thumbnailDimensions(width: number, height: number, maxPixels = thumbnailMaxPixels) {
   if (!width || !height || width > thumbnailMaxDimension || height > thumbnailMaxDimension ||
       width * height > maxPixels) throw invalidThumbnailSource();
   return { width, height };
 }
 
-function exifField(data, start, end, offset, littleEndian, tag) {
+function exifField(data: DataView, start: number, end: number, offset: number, littleEndian: boolean, tag: number) {
   const directory = start + offset;
   if (offset < 8 || directory > end - 2) return null;
   const count = Math.min(data.getUint16(directory, littleEndian), Math.floor((end - directory - 2) / 12));
@@ -50,7 +61,7 @@ function exifField(data, start, end, offset, littleEndian, tag) {
   return null;
 }
 
-function exifCaptureTime(data, start, end, directory, littleEndian) {
+function exifCaptureTime(data: DataView, start: number, end: number, directory: number, littleEndian: boolean) {
   const subdirectory = exifField(data, start, end, directory, littleEndian, 0x8769);
   if (subdirectory === null || data.getUint16(subdirectory + 2, littleEndian) !== 4 ||
       data.getUint32(subdirectory + 4, littleEndian) !== 1) return;
@@ -69,7 +80,7 @@ function exifCaptureTime(data, start, end, directory, littleEndian) {
   if (Number.isFinite(+date) && date.toISOString().slice(0, 19) === captured) return captured;
 }
 
-function thumbnailExif(data, start, end) {
+function thumbnailExif(data: DataView, start: number, end: number): ThumbnailExif {
   if (end - start >= 6 && data.getUint32(start) === 0x45786966 && data.getUint16(start + 4) === 0) start += 6;
   if (end - start < 8) return {};
   const tiff = data.getUint16(start);
@@ -78,7 +89,7 @@ function thumbnailExif(data, start, end) {
   if (data.getUint16(start + 2, littleEndian) !== 42) return {};
   const directory = data.getUint32(start + 4, littleEndian);
   const entry = exifField(data, start, end, directory, littleEndian, 0x0112);
-  const result = {};
+  const result: ThumbnailExif = {};
   if (entry !== null && data.getUint16(entry + 2, littleEndian) === 3 &&
       data.getUint32(entry + 4, littleEndian) === 1) {
     const value = data.getUint16(entry + 8, littleEndian);
@@ -89,10 +100,10 @@ function thumbnailExif(data, start, end) {
   return result;
 }
 
-function thumbnailJpeg(data, bytes) {
+function thumbnailJpeg(data: DataView, bytes: Uint8Array) {
   if (data.getUint16(0) !== 0xffd8) throw invalidThumbnailSource();
   let offset = 2, dimensions, baselineComponents = 0, progressive = false;
-  const metadata = {};
+  const metadata: ThumbnailExif = {};
   for (let index = 0; index < 1024 && offset < bytes.length; index++) {
     if (bytes[offset++] !== 0xff) break;
     while (bytes[offset] === 0xff) offset++;
@@ -128,12 +139,12 @@ function thumbnailJpeg(data, bytes) {
   throw invalidThumbnailSource();
 }
 
-function thumbnailPng(data, bytes) {
+function thumbnailPng(data: DataView, bytes: Uint8Array) {
   if (data.byteLength < 33 || data.getUint32(0) !== 0x89504e47 || data.getUint32(4) !== 0x0d0a1a0a ||
       data.getUint32(8) !== 13 || data.getUint32(12) !== 0x49484452) throw invalidThumbnailSource();
   const dimensions = thumbnailDimensions(data.getUint32(16), data.getUint32(20));
   let encodedSize = 33, offset = 33;
-  const metadata = {};
+  const metadata: ThumbnailExif = {};
   const parts = [bytes.subarray(0, offset)];
   for (let index = 0; index < 8192 && offset + 12 <= data.byteLength; index++) {
     const length = data.getUint32(offset), end = offset + length + 12;
@@ -161,11 +172,11 @@ function thumbnailPng(data, bytes) {
   throw invalidThumbnailSource();
 }
 
-function thumbnailWebp(data) {
+function thumbnailWebp(data: DataView) {
   if (data.getUint32(0) !== 0x52494646 || data.getUint32(8) !== 0x57454250 ||
       data.getUint32(4, true) + 8 !== data.byteLength) throw invalidThumbnailSource();
   let dimensions, canvas;
-  const metadata = {};
+  const metadata: ThumbnailExif = {};
   for (let offset = 12; offset + 8 <= data.byteLength;) {
     const chunk = data.getUint32(offset), length = data.getUint32(offset + 4, true);
     const start = offset + 8, next = start + length + (length % 2);
@@ -193,7 +204,7 @@ function thumbnailWebp(data) {
   return { ...dimensions, ...metadata };
 }
 
-function thumbnailSource(bytes, type) {
+function thumbnailSource(bytes: Uint8Array, type: string): ThumbnailSource {
   const data = new DataView(bytes.buffer);
   if (type === "image/jpeg") return thumbnailJpeg(data, bytes);
   if (type === "image/png") return thumbnailPng(data, bytes);
@@ -201,7 +212,8 @@ function thumbnailSource(bytes, type) {
   throw invalidThumbnailSource();
 }
 
-function orientThumbnail(image, width, height, orientation, PhotonImage) {
+function orientThumbnail(image: InstanceType<ThumbnailImage>, width: number, height: number,
+  orientation: number, PhotonImage: ThumbnailImage) {
   const bytes = image.get_raw_pixels();
   const pixels = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height);
   const swap = orientation >= 5;
@@ -219,7 +231,7 @@ function orientThumbnail(image, width, height, orientation, PhotonImage) {
   return new PhotonImage(new Uint8Array(output.buffer), stride, swap ? width : height);
 }
 
-async function decodeCameraJpeg(bytes) {
+async function decodeCameraJpeg(bytes: Uint8Array<ArrayBuffer>) {
   const { transform, collect } = await import("npm:@standardagents/sip@1.0.1");
   const scaled = transform(bytes, { width: thumbnailSide, height: thumbnailSide, quality: 92 });
   // Observe the metadata and stats promises even when the streaming decode fails.
@@ -228,11 +240,17 @@ async function decodeCameraJpeg(bytes) {
   return new Uint8Array(data);
 }
 
-function photoMetadata({ width, height, orientation = 1, takenAt = null }) {
+function photoMetadata({ width, height, orientation = 1, takenAt: captured }: ThumbnailSource) {
+  const takenAt = captured ?? null;
   return orientation >= 5 ? { width: height, height: width, takenAt } : { width, height, takenAt };
 }
 
-export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thumbnailCodec) {
+// The codec types allow shared memory, but Fetch uploads need an ordinary ArrayBuffer.
+function hasThumbnailArrayBuffer(bytes: Uint8Array): bytes is Uint8Array<ArrayBuffer> {
+  return bytes.buffer instanceof ArrayBuffer;
+}
+
+export async function makePhotoThumbnail(stream: ThumbnailStream, { type, size }: ThumbnailInput, loadCodec = thumbnailCodec) {
   const bytes = await readThumbnailOriginal(stream, size);
   const source = thumbnailSource(bytes, type);
   const { width, height, orientation = 1, encoded = bytes, scaledJpeg = false } = source;
@@ -250,7 +268,7 @@ export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thu
     if (orientation !== 1) oriented = orientThumbnail(scaled || original, scaledWidth, scaledHeight, orientation, PhotonImage);
     const thumbnail = (oriented || scaled || original).get_bytes_webp();
     if (thumbnail.byteLength > thumbnailMaxBytes) throw invalidThumbnailSource();
-    return { bytes: thumbnail, ...photoMetadata(source) };
+    return { bytes: hasThumbnailArrayBuffer(thumbnail) ? thumbnail : thumbnail.slice(), ...photoMetadata(source) };
   } finally {
     oriented?.free();
     scaled?.free();
@@ -258,7 +276,7 @@ export async function makePhotoThumbnail(stream, { type, size }, loadCodec = thu
   }
 }
 
-export async function readPhotoMetadata(stream, { type, size }) {
+export async function readPhotoMetadata(stream: ThumbnailStream, { type, size }: ThumbnailInput) {
   const bytes = await readThumbnailOriginal(stream, size);
   return photoMetadata(thumbnailSource(bytes, type));
 }

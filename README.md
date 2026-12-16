@@ -4,13 +4,15 @@ A private invitation and event-planning app for keeping guests, replies, venues,
 
 Guests use their own invitation link. Organizers sign in to manage the event, with access that can be tailored to each administrator.
 
+[What’s new in 0.16.0](docs/ReleaseNotes.md#0160)
+
 ## Screenshots
 
-A fictional event in Dark mode, shown at iPad landscape width.
+Examples from fictional events at iPad landscape width.
 
 ### Invites
 
-![Invitation overview and household list with invitation and RSVP statuses](docs/images/ipad-invites.png)
+![Invites in Responses view with attendance and Food status, and the View menu open](docs/images/ipad-invites.png)
 
 ### Food access
 
@@ -33,17 +35,18 @@ A fictional event in Dark mode, shown at iPad landscape width.
 - Open shared read-only recipe dialogs with Print and Close, including printable PDFs.
 - Track practical jobs and things to bring in Other.
 - Filter households that need a draft and generate selected drafts from service/language-matched templates. Review drafts and move selected invitations between Draft and Ready. Copy recipients and invitations for manual sending, then mark the selected households Sent in the background.
+- Switch between Combined, Delivery and Responses in Invites. Find households that opened an invitation and still need to reply, prepare reminders and export selected responses.
 - Follow guest visits, replies and food activity in the Overview while you work. Receive a refresh notice when another administrator changes event data.
-- Collect photos from guests, review them, and share an approved album before or after RSVP submission. Store originals in private Supabase Storage, Google Drive, or Direct Disk on a configured host.
+- Collect photos and captions, organize approved photos into albums and moderate guest comments. Choose when guests can browse and upload. Store originals in private Supabase Storage, Google Drive, or Direct Disk on a configured host.
 - Manage event wording in multiple languages.
 - Give administrators Full, View only or Custom access.
 - Download Full or selected Partial backups, optionally protect them with password-based encryption, and restart planning on an unpublished installation with a Full safety backup.
 
 ## Downloads and installation
 
-Download **[0.15.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.15.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
+Download **[0.16.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.16.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
 
-Use the current installer for a fresh database. Version 0.15.0 adds automatic guest uploads, photo preparation for guests and organizers, and upload recovery in Photo Review. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
+Use the current installer for a fresh database. Version 0.16.0 adds albums, captions, moderated photo comments, new Invites views and privacy cleanup for deleted drafts. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
 
 For a new cloud project, the [trusted automatic setup companion](docs/AutomaticSetup.md) can perform first-time setup from your own computer. The manual wizard and Studio guides remain available. Encryption usage and requirements are in [Backup encryption](docs/BackupEncryption.md).
 
@@ -63,12 +66,13 @@ Use the [GitHub Pages deployment template](deployment/README.md) to publish a se
 |---|---|
 | Find my way around and understand View/Edit | [Getting started](docs/GettingStarted.md) |
 | Manage people, invitations and replies | [Households and invitations](docs/HouseholdsAndInvites.md) |
+| Follow up on outstanding invitations or export responses | [Invites views and filters](docs/HouseholdsAndInvites.md#find-households-to-follow-up-with) |
 | Arrange food, quantities and recipes | [Food and recipes](docs/FoodAndRecipes.md) |
 | Track practical jobs and things to bring | [Other](docs/Other.md) |
 | Translate event content and change my interface language | [Languages](docs/Languages.md) |
 | Add administrators or adjust their access | [Administrators](docs/Administrators.md) |
 | Keep a backup and understand restoration | [Backups](docs/Backups.md) |
-| Collect and review event photos | [Photo Sharing](docs/PhotoSharing.md) |
+| Collect photos, organize albums and review comments | [Photo Sharing](docs/PhotoSharing.md) |
 | Find a quick answer | [Frequently asked questions](docs/FAQ.md) |
 
 These guides are organized as individual pages so they can later form a wiki.

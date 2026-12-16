@@ -14,6 +14,10 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+When updating from 0.15.0 to **0.16.0** with [albums and comments](docs/PhotoSharing.md#albums-captions-and-comments), protect the database, configuration and [private photo records and files](docs/PhotoSharing.md#recover-existing-photos). The installer is for empty application schemas only. Prepare and test a scoped update for the invitation queue and restore routines, photo albums, captions, comments and translation registry. Deploy matching functions and website files. Review existing organizer comments before enabling the guest gallery because they can appear as captions.
+
+The new queue columns change the exact backup manifest even though the format remains 3. Keep the previous build with its backup for recovery. After updating, download a fresh [Full backup](docs/Backups.md#current-format-and-infrastructure-recovery) and export fresh [translation files](docs/Languages.md#enabled-languages-and-interface-wording) before editing shared wording. [Release notes](docs/ReleaseNotes.md#0160)
+
 When updating from 0.14.0 to **0.15.0**, back up the database and private photo storage. Prepare a reviewed update for the upload preferences in `app_private.rsvp_photo_settings`, the image dimensions in `app_private.rsvp_photos`, the photo access and recovery routines, and the translation registry. Preserve existing photos and review states. The fresh installer is for empty application schemas only.
 
 Deploy the 0.15.0 `photo-sharing` Edge Function with the matching backend and website. Include the complete `js/vendor/photo-preparation/` directory, including the WebAssembly files and licenses. Check that a guest can upload and receive a receipt, then confirm the photo in organizer review. The application backup format remains 3. [Upload settings](docs/PhotoSharing.md#set-upload-limits-and-test-bandwidth) · [Release notes](docs/ReleaseNotes.md#0150)
@@ -65,7 +69,7 @@ Keep `public` in the Data API exposed schemas; do not expose `app_private`. For 
 
 ## Studio-first setup
 
-The [browser guide](docs/StudioSetup.html) provides complete, checksum-verified code to copy into Studio. [Plain instructions](docs/StudioSetup.md) and the generated `supabase/studio/*.ts` files are also included. Both functions come from the same canonical modules as CLI deployments.
+The [browser guide](docs/StudioSetup.html) verifies and copies the two required functions, `guest-gateway` and `admin-invitations`. The [Studio guide](docs/StudioSetup.md#optional-functions) also covers the separate downloads for Photo Sharing and Apple Shortcuts. All four generated `supabase/studio/*.ts` files use the same TypeScript modules as CLI deployments.
 
 The installer is a single current application baseline with RLS enabled. It runs atomically and refuses an existing application schema. No previous application version, migration chain or compatibility installation is required.
 

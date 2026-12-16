@@ -11,21 +11,19 @@
   margin: 0;
   flex: 0 0 auto;
 }
-#adminApp #translationEditor {
-  max-width: 62rem;
-  margin-inline: auto;
-}
 #adminApp .translation-editor-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
-#adminApp .translation-editor-heading h2 {
+#adminApp .translation-editor-heading .translation-tabs {
+  flex: 1;
   margin: 0;
 }
 #adminApp .translation-editor-heading .small-tool {
+  flex: none;
   margin: 0;
   width: 38px;
   height: 38px;

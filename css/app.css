@@ -1283,7 +1283,7 @@ textarea {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
-#adminApp .admin-main-tabs {
+#adminApp .admin-primary-tabs {
   display: flex;
   align-items: stretch;
   gap: clamp(16px, 4.2vw, 52px);
@@ -1293,7 +1293,7 @@ textarea {
   border-bottom: 2px solid #dce5de;
   scrollbar-width: thin;
 }
-#adminApp .admin-main-tabs button {
+#adminApp .admin-primary-tabs button {
   position: relative;
   flex: none;
   background: transparent;
@@ -1305,11 +1305,11 @@ textarea {
   white-space: nowrap;
   color: var(--muted);
 }
-#adminApp .admin-main-tabs button.active {
+#adminApp .admin-primary-tabs button.active {
   color: #126f5e;
   border: 0;
 }
-#adminApp .admin-main-tabs button.active::after {
+#adminApp .admin-primary-tabs button.active::after {
   content: "";
   position: absolute;
   bottom: 0;
@@ -1688,11 +1688,11 @@ textarea {
     width: auto;
     margin-left: auto;
   }
-  #adminApp .admin-main-tabs {
+  #adminApp .admin-primary-tabs {
     gap: clamp(11px, 4vw, 25px);
     padding: 0 4px;
   }
-  #adminApp .admin-main-tabs button {
+  #adminApp .admin-primary-tabs button {
     font-size: clamp(1rem, 4.8vw, 1.25rem);
     padding: 10px 5px 12px;
   }
@@ -2583,8 +2583,8 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
   }
 }
 
-/* Main and Settings share a single scrolling tab row. */
-#adminApp :is(.admin-main-tabs, .settings-tabs) {
+/* Home, Languages and Settings each use one scrolling tab row. */
+#adminApp :is(.admin-primary-tabs, .settings-tabs) {
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -2593,7 +2593,7 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
   gap: 4px;
   scrollbar-width: thin;
 }
-#adminApp :is(.admin-main-tabs, .settings-tabs) > button {
+#adminApp :is(.admin-primary-tabs, .settings-tabs) > button {
   flex: 0 0 auto;
   white-space: nowrap;
 }
@@ -2607,7 +2607,7 @@ html[data-theme="dark"] .topbar .admin-icon-btn .theme-moon {
     padding: 10px;
   }
   #adminApp :is(.small-tool, .btn, .text-button),
-  #adminApp :is(.admin-main-tabs, .settings-tabs) > button {
+  #adminApp :is(.admin-primary-tabs, .settings-tabs) > button {
     min-height: 44px !important;
     min-width: 44px;
   }
@@ -2689,16 +2689,16 @@ html[data-theme="dark"] #adminApp .settings-back {
   color: var(--ink);
   border-color: var(--line);
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs {
+html[data-theme="dark"] #adminApp .admin-primary-tabs {
   border-color: var(--line);
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs button {
+html[data-theme="dark"] #adminApp .admin-primary-tabs button {
   color: #a2b9ac;
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs button.active {
+html[data-theme="dark"] #adminApp .admin-primary-tabs button.active {
   color: #8bdfba;
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs button.active::after {
+html[data-theme="dark"] #adminApp .admin-primary-tabs button.active::after {
   background: #8bdfba;
 }
 html[data-theme="dark"] #adminApp .tree-planning-group {
@@ -2969,7 +2969,7 @@ html[data-theme="dark"] .data-table tbody tr:hover {
   .topbar-actions {
     gap: 8px;
   }
-  .admin-main-tabs button {
+  .admin-primary-tabs button {
     font-size: 0.9rem !important;
   }
 }
@@ -3061,7 +3061,7 @@ html[data-theme="dark"] code {
     right: auto;
     left: 0;
   }
-  #adminApp .admin-main-tabs {
+  #adminApp .admin-primary-tabs {
     gap: 5px;
   }
 }
@@ -3074,11 +3074,11 @@ html[data-theme="dark"] code {
   padding: 8px 0;
 }
 
-#adminApp .admin-main-tabs button {
+#adminApp .admin-primary-tabs button {
   font-size: clamp(1rem, 1.75vw, 1.4rem);
 }
 @media (max-width: 700px) {
-  #adminApp .admin-main-tabs button {
+  #adminApp .admin-primary-tabs button {
     font-size: 1rem;
   }
 }
@@ -4281,12 +4281,12 @@ summary.rsvp-history-entry-summary::before {
 }
 
 /* Dense navigation and single-line food disclosures. */
-#adminApp .admin-main-tabs button {
+#adminApp .admin-primary-tabs button {
   font-size: 0.82rem !important;
   padding: 8px 12px !important;
   min-height: 38px;
 }
-#adminApp .admin-main-tabs {
+#adminApp .admin-primary-tabs {
   gap: 4px;
 }
 .food-compact-item {
@@ -4747,23 +4747,6 @@ summary.rsvp-history-entry-summary::before {
 #translationForm.food-matrix-active > :nth-child(n + 3) {
   display: none !important;
 }
-.food-translation-picker {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0;
-}
-.food-translation-picker label {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.food-translation-picker select {
-  width: 100%;
-}
-[data-panel="language"] > .panel {
-  min-width: 0;
-}
 .food-translation-grid {
   min-width: 0;
   max-width: 100%;
@@ -5138,33 +5121,63 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   outline: 2px solid var(--teal);
   outline-offset: -2px;
 }
-:is(.settings-language-tabs, .settings-interface-tabs) {
-  margin-bottom: 0;
+/* The section menu sits between the main tabs and its content panel. */
+.section-workspace,
+.section-pane {
+  min-width: 0;
 }
-.settings-interface-tabs {
+#adminApp .section-workspace .panel.section-pane {
+  padding: 20px;
+  border-radius: 14px;
+}
+.section-workspace > .section-pane[hidden] {
+  display: none;
+}
+.section-workspace .translation-tabs {
   min-width: 0;
   max-width: 100%;
+  flex-wrap: nowrap;
   scroll-padding-inline: 14px;
   scrollbar-width: thin;
   /* Local layers cover each shadow when that edge is in view. */
   background:
-    linear-gradient(to right, var(--paper) 50%, transparent) left / 28px 100% no-repeat local,
-    linear-gradient(to left, var(--paper) 50%, transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to right, var(--tab-surface, var(--white)) 50%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--tab-surface, var(--white)) 50%, transparent) right / 28px 100% no-repeat local,
     linear-gradient(to right, var(--line), transparent) left / 14px 100% no-repeat scroll,
     linear-gradient(to left, var(--line), transparent) right / 14px 100% no-repeat scroll;
 }
-:is(.database-tabs, .venue-tabs, .settings-language-tabs, .settings-interface-tabs, .interface-edit-tabs) button {
+.section-tabs {
+  --tab-surface: var(--paper);
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 0;
+}
+:is(.section-tabs, .venue-tabs, .interface-edit-tabs) button {
   min-height: 44px;
   padding-inline: 14px;
   border-radius: 7px 7px 0 0;
 }
-@media (max-width: 700px) {
-  .settings-interface-tabs { gap: 4px; }
-  .settings-interface-tabs button { padding-inline: 10px; font-size: .83rem; }
-}
-:is(.database-tabs, .venue-tabs, .interface-edit-tabs) button.active {
+:is(.section-workspace .translation-tabs, .venue-tabs) button.active {
   background: var(--light);
   color: var(--action-text);
+}
+.section-tabs button {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: .9rem;
+}
+.section-tabs button.active {
+  border-color: color-mix(in srgb, var(--action-text) 45%, var(--line));
+}
+.section-tabs button.active::after {
+  content: none;
+}
+@media (hover: hover) {
+  .section-tabs button:not(:disabled):hover { background: var(--light); color: var(--action-text); }
+}
+@media (max-width: 700px) {
+  #adminApp .section-workspace .panel.section-pane { padding: 16px; }
+  .section-tabs button { padding-inline: 10px; font-size: .83rem; }
 }
 .translation-search {
   display: grid;
@@ -5567,8 +5580,9 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   font-size: 0.72rem;
   min-height: 32px;
 }
-#adminApp .admin-main-tabs {
-  scroll-behavior: smooth;
+/* Languages rebuilds its tabs as Search appears. Animated scrolling can leave the selected tab clipped in WebKit. */
+#adminApp .admin-main-tabs { scroll-behavior: smooth; }
+#adminApp .admin-primary-tabs {
   scroll-padding-inline: 12px;
   background:
     linear-gradient(to right, var(--paper), transparent 16px),
@@ -5577,8 +5591,6 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
 }
 .wording-category-tabs {
   gap: 5px;
-  flex-wrap: wrap;
-  overflow-x: visible;
   margin-top: -4px;
 }
 .wording-category-tabs button {
@@ -5689,13 +5701,6 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
 .form-feedback[data-state="error"] {
   color: var(--danger, #b85248);
 }
-.venue-workspace {
-  min-width: 0;
-}
-.venue-workspace > [role="tabpanel"][hidden] {
-  display: none;
-}
-
 .record-read-grid {
   display: grid;
   grid-template-columns: minmax(110px, 0.35fr) minmax(0, 1fr);
@@ -6923,24 +6928,55 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
   margin-inline-start: auto;
 }
 /* Guest food categories, bundled choices and add-person forms. */
-.guest-completed-responses.panel {
+#invitationCard.guest-invitation-complete {
   padding: clamp(16px, 3vw, 24px);
+  padding-bottom: 8px;
 }
-.guest-completed-responses > h2 {
-  font-size: 1.2rem;
-  margin: 0 0 8px;
+.guest-invitation-complete > .eyebrow {
+  margin-bottom: 7px;
 }
-.guest-completed-response:not(.hidden) + .guest-completed-response {
+.guest-invitation-complete .guest-invitation-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-bottom: 17px;
+}
+.guest-invitation-complete .guest-invitation-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+body.guest-customized .guest-completed-responses {
+  --action-text: var(--ink);
+}
+.guest-completed-response {
+  container-type: inline-size;
   border-top: 1px solid var(--line);
 }
 .guest-completed-response > summary {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-weight: 600;
+  gap: 11px;
+  padding: 13px 2px;
+  min-height: 51px;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
   cursor: pointer;
   list-style: none;
+}
+.guest-completed-response > summary > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  color: var(--action-text);
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .guest-completed-response > summary::-webkit-details-marker {
   display: none;
@@ -6950,7 +6986,8 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
   width: 8px;
   height: 8px;
   flex: none;
-  margin: -3px 5px 0 auto;
+  margin: -3px 4px 0 7px;
+  color: var(--muted);
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: rotate(45deg);
@@ -6959,8 +6996,40 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
   margin-top: 3px;
   transform: rotate(225deg);
 }
+.guest-completed-label {
+  flex: none;
+  max-width: 44%;
+  margin-right: auto;
+}
+.guest-completed-status {
+  color: var(--muted);
+  font-size: 0.83rem;
+  font-weight: 500;
+}
 .guest-completed-check {
   color: var(--action-text);
+  margin-right: -6px;
+}
+.guest-completed-check + .guest-completed-status {
+  color: var(--action-text);
+  font-weight: 600;
+}
+@container (max-width: 305px) {
+  .guest-completed-response > summary {
+    gap: 5px;
+    font-size: clamp(0.81rem, 5.2cqi, 0.95rem);
+  }
+  .guest-completed-status {
+    font-size: clamp(0.75rem, 4.8cqi, 0.83rem);
+  }
+  .guest-completed-check,
+  .guest-completed-response > summary::after {
+    margin-inline: 0;
+  }
+}
+.guest-completed-response > .guest-attending-venues,
+.guest-completed-response #rsvpReviewRows {
+  margin: 0 0 16px;
 }
 .guest-completed-response > #foodCard {
   padding: 0;
@@ -8048,10 +8117,9 @@ body.guest-photo .rsvp-inline .radio-pill:has(input:checked)::before { color: #b
 html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:checked)::before { color: var(--teal); }
 
 .guest-photo-sharing {
-  display: grid;
-  gap: 24px;
   min-width: 0;
 }
+.guest-photo-upload > h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .guest-photo-allowance {
   display: grid;
   gap: 8px;
@@ -8195,10 +8263,7 @@ html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:che
   justify-content: space-between;
   gap: 8px 12px;
 }
-.guest-photo-album-heading > h2 { margin: 0; }
-.guest-photo-album-choice {
-  margin-inline-start: auto;
-}
+.guest-photo-album-heading > h3 { margin: 0; }
 .guest-photo-album-groups {
   display: grid;
   gap: 16px;
@@ -8250,7 +8315,6 @@ html[data-theme="light"] body.guest-photo .rsvp-inline .radio-pill:has(input:che
   object-fit: cover;
 }
 @media (max-width: 545px) {
-  .guest-photo-sharing { gap: 16px; }
   .guest-photo-controls .btn { min-height: 44px; }
 }
 
@@ -8394,16 +8458,32 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
 .guest-review-actions > #editRsvp {
   margin-inline-start: auto;
 }
+.guest-response-footer {
+  position: fixed;
+  z-index: 10;
+  inset-inline: 0;
+  inset-block-end: var(--guest-response-keyboard-inset, 0px);
+  padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+  background: var(--guest-box, var(--paper));
+  border-block-start: 1px solid var(--line);
+}
+#guestFixedResponseActions {
+  display: flex;
+  justify-content: center;
+}
+#guestFixedResponseActions .btn {
+  inline-size: min(100%, 20rem);
+  min-block-size: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html.has-guest-response-footer {
+  scroll-padding-block-end: calc(var(--guest-response-footer-height, 66px) + var(--guest-response-keyboard-inset, 0px) + 12px);
+}
+html.has-guest-response-footer body {
+  padding-block-end: calc(var(--guest-response-footer-height, 66px) + var(--guest-response-keyboard-inset, 0px));
+}
 @media (max-width: 545px) {
-  .guest-response-footer {
-    position: fixed;
-    z-index: 10;
-    inset-inline: 0;
-    inset-block-end: var(--guest-response-keyboard-inset, 0px);
-    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
-    background: var(--paper);
-    border-block-start: 1px solid var(--line);
-  }
   #guestFixedResponseActions:has(> #editRsvp:not(.hidden)) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8411,14 +8491,6 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
   }
   #guestFixedResponseActions .btn {
     inline-size: 100%;
-    min-block-size: 44px;
-    white-space: normal;
-  }
-  html.has-guest-response-footer {
-    scroll-padding-block-end: calc(var(--guest-response-footer-height, 66px) + var(--guest-response-keyboard-inset, 0px) + 12px);
-  }
-  html.has-guest-response-footer body {
-    padding-block-end: calc(var(--guest-response-footer-height, 66px) + var(--guest-response-keyboard-inset, 0px));
   }
 }
 /* Local preview: shared inline checks, compact summaries and aligned maps. */
@@ -8798,7 +8870,6 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
 /* Consistent settings cards and header pencils, including legacy record read views. */
 #adminApp [data-panel="events"]:not(.hidden),
 #adminApp [data-settings-panel="application"]:not(.hidden),
-#adminApp [data-settings-panel="languages"]:not(.hidden),
 #adminApp [data-settings-panel="interface"]:not(.hidden) {
   display: grid;
   gap: 16px;
@@ -8949,15 +9020,19 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
 .household-inline-editor > .household-compact-reading { margin-top: 0; }
 .form-actions .form-feedback { flex-basis: 100%; }
 
-/* Interface settings panels share the same card spacing. */
-.settings-interface-panel:not([hidden]) {
-  display: grid;
-  gap: 15px;
-  min-width: 0;
+/* Forms within one pane retain their own controls and draft boundaries. */
+#adminApp .section-pane > :is(.settings-card, .admin-sessions-panel) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
-#adminApp .settings-interface-panel :is([data-settings-card="personal-preferences"], [data-settings-card="invites-appearance"], [data-settings-card="overview-appearance"]) > .settings-card-heading {
-  align-items: center;
-  margin-block-end: 8px;
+#adminApp .section-pane > .settings-card ~ :is(.settings-card, .admin-sessions-panel) {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+#adminApp .settings-interface-panel .notification-mode-tabs {
+  margin: 0;
 }
 #adminApp .settings-interface-panel .local-editor-summary {
   min-width: 0;
@@ -9462,6 +9537,7 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
   padding-inline-start: 16px;
   border-inline-start: 1px solid var(--line);
 }
+.photo-plan-side > h3 { margin: 0; font-size: 1rem; }
 .photo-plan-form .photo-plan-three-choices {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -9568,10 +9644,23 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
 }
 .photo-guest-preview-stages dd { margin: 0; color: var(--muted); }
 .photo-guest-preview-stages dd[data-enabled="true"] { color: var(--action-text); font-weight: 650; }
-.photo-provider-cards { display: grid; gap: 15px; min-width: 0; }
-.photo-upload-settings { display: grid; gap: 14px; min-width: 0; }
+.photo-provider-cards,
+.photo-upload-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.photo-provider-cards > * + *,
+.photo-upload-settings > section + section {
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--line);
+}
 .photo-upload-settings [hidden] { display: none; }
-.photo-upload-settings :is(.settings-card > p, .photo-upload-bandwidth-heading p) { margin: 2px 0 0; }
+.photo-upload-settings :is(section > p, .photo-upload-bandwidth-heading p) { margin: 2px 0 0; }
+#adminApp .photo-upload-settings .settings-card-heading {
+  min-height: 0;
+  margin-block-end: 6px;
+}
 .photo-upload-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -9601,7 +9690,7 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
   padding-block-start: 14px;
   border-block-start: 1px solid var(--line);
 }
-.photo-upload-bandwidth h3 { margin: 0; font-size: 1rem; }
+.photo-upload-bandwidth h4 { margin: 0; font-size: 1rem; }
 .photo-upload-bandwidth-heading,
 .photo-upload-test-results {
   display: flex;
@@ -9628,11 +9717,6 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
 }
 :is(.photo-guest-access-form, .photo-plan-form, .photo-upload-settings) .form-feedback:empty {
   position: absolute;
-}
-/* Match the inset of the two cards above this shared footer. */
-.photo-upload-settings > .photo-upload-footer { margin-inline: 21px; }
-@media (max-width: 700px) {
-  .photo-upload-settings > .photo-upload-footer { margin-inline: 17px; }
 }
 .photo-bandwidth-results { margin-block-start: 12px; }
 .photo-bandwidth-results caption { margin-block-end: 4px; text-align: start; font-weight: 650; }
@@ -9862,17 +9946,28 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
   align-items: center;
   gap: 6px;
 }
-.photo-sharing-review-tools [data-photo-selection-toggle][aria-pressed="true"] {
-  background: var(--light);
-  color: var(--action-text);
+.photo-review-toolbar,
+.photo-review-filters,
+.photo-review-toolbar-options,
+.photo-review-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  max-width: 100%;
 }
+.photo-review-filters { flex: 1 1 auto; }
+.photo-review-view-tools { display: flex; align-items: center; gap: inherit; }
+.photo-review-view-tools:has(.admin-search-toggle[aria-expanded="true"]) { display: contents; }
+.photo-review-toolbar-actions:not(:has(> button:not([hidden]))) { display: none; }
 #photoReviewHost .photo-review-toolbar {
   position: relative;
+  flex: 1 1 auto;
   justify-content: flex-end;
-  min-width: 0;
+  gap: 8px;
 }
-#photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary,
-#photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair]) {
+#photoReviewHost .photo-review-toolbar .photo-review-column-menu > summary {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -9881,13 +9976,12 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
   line-height: 1.15;
   text-align: center;
 }
-#photoReviewHost .photo-review-toolbar .photo-album-group-choice[data-active="true"] > summary {
-  background: var(--light);
-  color: var(--action-text);
-}
 #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu {
   inset-inline: auto 0;
   z-index: 9;
+}
+#photoReviewHost .photo-review-toolbar .photo-album-group-choice[open] > .template-choice-menu {
+  inset-inline: 0 auto;
 }
 .photo-review-column-host:not([hidden]) { display: contents; }
 .photo-review-column-menu { position: relative; }
@@ -10170,34 +10264,32 @@ body.guest-photo .food-interest-choice[aria-pressed="true"]:before {
   align-items: center;
   gap: 8px;
 }
-#photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair])[hidden],
+#photoReviewHost .photo-review-toolbar-action[hidden],
 #photoReviewHost .photo-sharing-bulk-bar[hidden] { display: none; }
 #adminApp #photoReviewHost .photo-review-browser-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
   padding-block-end: 12px;
   border-bottom: 1px solid var(--line);
 }
-#adminApp #photoReviewHost .photo-review-browser-heading:has(.admin-search-toggle[aria-expanded="true"]) {
-  --invite-toolbar-width: minmax(0, min(42rem, 78%));
-}
-.photo-review-browser-heading > .photo-sharing-bulk-bar { grid-column: 1 / -1; }
+.photo-review-browser-heading > .photo-sharing-bulk-bar { flex-basis: 100%; }
 .photo-review-heading { justify-content: space-between; }
-.photo-review-browser-heading h2,
-.photo-review-heading h3 { margin: 0; }
-#adminApp #photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair]):not([hidden]) {
-  padding-inline: 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--white);
-  color: var(--ink);
-  font-size: .84rem;
-  font-weight: 650;
+.photo-review-count {
+  flex: 1 1 5rem;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
+.photo-review-column-host:empty { display: none; }
+.photo-review-heading h3 { margin: 0; overflow-wrap: anywhere; }
 #adminApp #photoReviewHost [data-photo-selection-toggle][aria-pressed="true"] {
   background: var(--light);
+  border-color: var(--action-text);
   color: var(--action-text);
 }
-.photo-review-view-tools { display: flex; align-items: center; gap: 8px; }
-#adminApp #photoReviewHost :is(.photo-review-upload-button, .photo-review-layout-toggle) {
+#adminApp #photoReviewHost :is(.photo-review-toolbar-action, .photo-review-upload-button, .photo-review-layout-toggle) {
   flex: 0 0 44px;
   width: 44px;
   min-width: 44px;
@@ -10386,15 +10478,26 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
 .photo-review-list td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
 .photo-review-list th { color: var(--muted); font-size: .8rem; }
 .photo-review-list th[data-photo-column="thumb"] { width: 64px; white-space: nowrap; }
-.photo-review-list th:is([data-photo-column="household"], [data-photo-column="guest"]) { min-width: 76px; }
+.photo-review-list th[data-photo-column="household"] { min-width: 7rem; }
+.photo-review-list th[data-photo-column="comments"] { min-width: 8rem; }
 .photo-review-list th[data-photo-column="dateTaken"] { width: 112px; }
 .photo-review-list th[data-photo-column="storage"] { width: 124px; }
 .photo-review-list th[data-photo-column="status"] { width: 94px; }
-.photo-review-list th[data-photo-column="action"] { width: calc(2 * var(--photo-review-icon-size) + 20px); }
+.photo-review-list th[data-photo-column="action"] { width: calc(3 * var(--photo-review-icon-size) + 24px); }
 .photo-review-list:has(.photo-review-open-image) th[data-photo-column="action"] {
-  width: calc(3 * var(--photo-review-icon-size) + 24px);
+  width: calc(4 * var(--photo-review-icon-size) + 28px);
 }
-.photo-review-list :is([data-photo-column="resolution"], [data-photo-column="size"]) { white-space: nowrap; }
+.photo-review-list [data-photo-column="resolution"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.photo-review-stack { display: grid; gap: 2px; line-height: 1.35; }
+.photo-review-stack small { font-size: .78rem; }
+.photo-review-list [data-photo-column="household"] .photo-review-stack > span,
+.photo-review-comments strong { font-weight: 650; }
+.photo-review-comments > * {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .photo-review-list-preview:has([data-photo-order-grip]),
 .photo-review-list-reorder { display: flex; align-items: center; gap: 4px; }
 .photo-review-list :is(.photo-review-list-preview, .photo-review-list-reorder) > [data-photo-order-grip] { flex: none; }
@@ -10429,18 +10532,22 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
 }
 .photo-review-storage small { display: block; margin: 2px 0 0 20px; color: var(--muted); }
 .photo-review-row-actions { flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
-@media (max-width: 750px) {
-  #adminApp #photoReviewHost .photo-review-toolbar { flex-wrap: wrap; justify-content: flex-start; }
-  #adminApp #photoReviewHost .photo-review-toolbar-options { position: relative; }
+@media (max-width: 800px) {
+  #adminApp #photoReviewHost .photo-review-toolbar { justify-content: flex-start; }
+  #adminApp #photoReviewHost .photo-review-filters { flex-basis: 100%; }
+  #adminApp #photoReviewHost .photo-review-toolbar-options { position: relative; margin-inline-start: auto; }
+  #adminApp #photoReviewHost :is(.photo-review-view-tools, .photo-review-upload-button) { margin-inline-start: auto; }
   #adminApp #photoReviewHost .photo-review-toolbar-options :is(.photo-album-group-choice, .photo-review-column-menu) { position: static; }
-  #adminApp #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu { inset-inline: 0 auto; }
+  #adminApp #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu { inset-inline: auto 0; }
   #adminApp #photoReviewHost .photo-review-search:has(.admin-search-toggle[aria-expanded="true"]) {
     flex-basis: 100%;
     width: 100%;
   }
 }
 @media (max-width: 620px) {
-  .photo-review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .photo-review-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); gap: 8px; }
+  .photo-review-card-footer { padding-inline: 5px; }
+  .photo-review-card-footer .photo-review-row-actions { gap: 2px; }
 }
 @media (max-width: 700px), (pointer: coarse) {
   :is(#adminApp #photoReviewHost, .photo-sharing-photo-view) :is(.photo-review-approve, .photo-review-delete, .photo-review-visibility, .photo-review-edit, .photo-review-open-image),
@@ -10702,22 +10809,32 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
   .photo-sharing-review-state { align-self: start; }
 }
 @media (max-width: 540px) {
-  #photoReviewHost :is(.photo-review-toolbar, .photo-review-view-tools) { gap: 5px; }
-  #adminApp #photoReviewHost .photo-review-toolbar-options { display: contents; }
-  #photoReviewHost .photo-review-toolbar [open] > .template-choice-menu { inset-block-start: 46px; }
-  #photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary,
-  #photoReviewHost :is([data-photo-selection-toggle], [data-photo-repair]) {
+  #photoReviewHost .photo-review-toolbar { gap: 5px; }
+  #photoReviewHost .photo-review-toolbar-options { flex-basis: 100%; align-items: stretch; }
+  #photoReviewHost .photo-review-toolbar .photo-review-group-menu { flex: 1 1 0; }
+  #photoReviewHost .photo-review-toolbar .photo-review-sort-menu { flex: 1.2 1 0; }
+  #photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary {
+    height: 100%;
     min-width: 44px;
     padding-inline: 6px;
     font-size: .76rem;
   }
   #photoReviewHost .photo-review-toolbar .filter-choice-label { font-size: .76rem; }
-  #photoReviewHost .photo-review-toolbar :is(.photo-album-group-choice, .photo-review-column-menu) > summary::after { display: none; }
+  #photoReviewHost .photo-review-toolbar .photo-review-column-menu > summary::after { display: none; }
   #photoReviewHost .photo-review-search:has(.admin-search-toggle[aria-expanded="true"]) { flex-basis: min(300px, 100%); }
   .photo-review-secondary .btn { padding-inline: 6px; font-size: .78rem; }
   .photo-review-secondary .photo-review-hidden { font-size: .78rem; }
   .photo-review-group-actions { inset-inline-end: 4px; }
   .photo-review-list :is(th, td) { padding-inline: 4px; }
+}
+@media (max-width: 380px) {
+  #photoReviewHost .photo-review-toolbar-options:has(.photo-review-column-host:not([hidden])) .photo-album-group-choice > summary {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4px;
+    font-size: .71rem;
+  }
+  #photoReviewHost .photo-review-toolbar-options:has(.photo-review-column-host:not([hidden])) .photo-album-group-choice > summary::after { display: none; }
+  #photoReviewHost .photo-review-toolbar .filter-choice-label { font-size: .71rem; }
 }
 @media (max-width: 420px) {
   .photo-sharing-limit-grid {
@@ -10842,12 +10959,345 @@ span.photo-review-preview { display: grid; place-items: center; color: var(--mut
 
   .photo-storage-dialog.photo-sharing-delete-dialog.record-popup { width: 100%; }
 }
-
-.photo-review-browser-heading > .invite-heading-title {
-  display: flex;
+.photo-guest-access-form .photo-storage-choice-copy { min-width: 0; overflow-wrap: anywhere; }
+.photo-guest-access-form .photo-storage-choice-copy > small { font-weight: 400; }
+.photo-guest-access-form > .photo-storage-fieldset:last-of-type {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+#photoReviewHost .photo-review-notice:empty,
+.photo-collection-count:empty { display: none; }
+#photoReviewHost .section-workspace > .photo-review-notice { margin: 0 0 10px; }
+.photo-collection-count {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  font-size: .85em;
+  font-variant-numeric: tabular-nums;
+  color: var(--action-text);
+  background: color-mix(in srgb, var(--teal) 15%, var(--white));
+  border-radius: 6px;
+}
+#photoReviewHost .photo-storage-bar-menus { flex-wrap: wrap; justify-content: flex-end; }
+.photo-review-metadata-fields input[type="checkbox"] { width: auto; }
+.photo-viewer-comment > small { display: block; }
+.photo-viewer-comment, .photo-collection-panel, .photo-collection-dialog { overflow-wrap: anywhere; }
+.photo-card-caption {
+  display: grid;
+  gap: 3px;
+  padding: 0 10px 10px;
+  overflow-wrap: anywhere;
+  font-size: .84rem;
+}
+.photo-card-caption > * {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.photo-card-caption strong { font-weight: 650; }
+.photo-collection-panel > :is(.photo-collection-toolbar, p) { margin: 0 0 12px; }
+.photo-collection-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.photo-collection-toolbar p { margin: 0; flex: 1 1 18rem; }
+.photo-collection-row {
+  display: grid;
   align-items: center;
-  flex-wrap: wrap;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(140px, auto);
+  gap: 10px 16px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.photo-collection-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--light);
+  border-radius: 7px;
+}
+.photo-collection-info { display: grid; gap: 4px; min-width: 0; }
+.photo-collection-info :is(h3, p) { margin: 0; }
+.photo-collection-info p { white-space: pre-wrap; }
+.photo-collection-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+#adminApp .photo-collection-actions .btn { min-height: 38px; padding: 6px 10px; font-size: .85rem; }
+.photo-collection-dialog.record-popup { width: min(660px, calc(100vw - 24px)); }
+.photo-collection-dialog :is(h2, h3, p) { margin: 0; }
+.photo-collection-dialog .stacked-form { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.photo-collection-dialog .form-feedback:empty { display: none; }
+.photo-collection-dialog .form-actions { margin: 0; justify-content: flex-end; }
+.photo-collection-dialog .stacked-form > label:not(.checkbox-label) { display: grid; gap: 4px; margin: 0; }
+.photo-collection-dialog :is(input[type="text"], textarea, select) { width: 100%; margin: 0; }
+.photo-collection-dialog .checkbox-label { display: flex; align-items: center; gap: 6px; min-height: 34px; margin: 0; }
+.photo-collection-dialog input:is([type="radio"], [type="checkbox"]) { margin: 0; flex: none; }
+.photo-collection-choices { display: grid; gap: 8px; }
+.photo-collection-choices label { min-height: 44px; align-items: center; margin: 0; }
+.photo-collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 122px), 1fr));
+  align-content: start;
+  max-height: 40dvh;
+  overflow-y: auto;
   gap: 8px;
+}
+.photo-collection-choice {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 6px;
+  font-size: .85rem;
+}
+.photo-collection-choice:has(:checked) { background: var(--light); border-color: var(--teal); }
+.photo-collection-choice .checkbox-label:first-child { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.photo-collection-choice .photo-collection-thumb { grid-column: 1 / -1; }
+.photo-collection-choice > .micro { margin-top: 6px; }
+@media (max-width: 780px) {
+  .photo-collection-row { grid-template-columns: 68px minmax(0, 1fr); gap: 10px; }
+  .photo-collection-actions { grid-column: 1 / -1; }
+  #adminApp .photo-collection-actions :is(.btn, .admin-row-icon),
+  .photo-collection-dialog .checkbox-label { min-height: 44px; }
+  #adminApp .photo-collection-actions .admin-row-icon { min-width: 44px; }
+  .photo-collection-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 106px), 1fr)); }
+}
+/* Guest gallery, upload suggestions and the discussion below the photo viewer. */
+.guest-photo-panel,
+.guest-photo-album,
+.guest-photo-upload { container-type: inline-size; }
+.guest-photo-panel > h2 { margin: 0 0 16px; }
+.guest-photo-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+html .guest-photo-panel .guest-photo-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 8px;
+  padding: 9px 14px;
+  color: var(--muted);
+  font-size: .95rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+}
+.guest-photo-tabs svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.guest-photo-panel .guest-photo-tabs button:is(:hover, [aria-selected="true"]) {
+  background: var(--light);
+  color: var(--action-text);
+}
+.guest-photo-panel .guest-photo-tabs button[aria-selected="true"] { border-bottom-color: currentColor; }
+.guest-photo-tabs button:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
+.guest-photo-album:not(.hidden) + .guest-photo-upload:not(.hidden) {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+@container (max-width: 500px) {
+  .guest-photo-tabs { gap: 0; margin-bottom: 14px; }
+  .guest-photo-tabs svg { display: none; }
+  html .guest-photo-panel .guest-photo-tabs button {
+    flex: 1 1 auto;
+    padding-inline: 3px;
+    font-size: clamp(.76rem, 5cqi, .82rem);
+  }
+}
+.guest-photo-album { overflow-wrap: anywhere; }
+.guest-photo-album-filters,
+.guest-photo-album-meta,
+.guest-photo-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.guest-photo-album-filters { margin-inline-start: auto; gap: 8px; }
+.guest-photo-album > .guest-photo-album-heading:not(.sr-only) { margin-bottom: 12px; }
+.guest-photo-album-filters .btn,
+.guest-photo-recent .btn {
+  padding: 7px 12px;
+  line-height: 1.3;
+}
+html[data-theme] .guest-photo-upload-info .text-button {
+  background: transparent;
+  min-height: 44px;
+  font-size: .85rem;
+}
+.guest-photo-album-covers,
+.guest-photo-recent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px;
+}
+.guest-photo-album-card,
+.guest-photo-recent-entry {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+}
+.guest-photo-album-card:hover,
+.guest-photo-album-entry:has(button:hover),
+.guest-photo-recent-entry:hover { border-color: var(--teal); }
+.guest-photo-album-card:focus-visible,
+.guest-photo-recent-entry:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.guest-photo-album-card { flex-direction: column; }
+.guest-photo-album-card img {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+.guest-photo-album-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+  padding: 12px;
+}
+.guest-photo-album-copy strong { font-size: 1rem; line-height: 1.25; }
+.guest-photo-album-meta { margin-top: auto; padding-top: 6px; font-weight: 700; color: var(--action-text); }
+.guest-photo-album-meta::after {
+  content: "";
+  margin: 0 4px 0 auto;
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.guest-photo-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 1rem;
+  font-size: .72rem;
+  font-weight: 700;
+  background: var(--light);
+  color: var(--action-text);
+}
+.guest-photo-recent {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.guest-photo-recent h3 { margin: 0; }
+.guest-photo-recent-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.guest-photo-recent-entry { align-items: center; padding: 6px; gap: 10px; font-size: .86rem; }
+.guest-photo-recent-entry img {
+  width: 62px;
+  height: 62px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.guest-photo-recent-entry strong { color: var(--action-text); }
+.guest-photo-album-section { display: grid; gap: 12px; min-width: 0; }
+.guest-photo-album-section + .guest-photo-album-section {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 16px;
+}
+.guest-photo-album-section > h3 { margin: 0; font-size: 1.15rem; }
+.guest-photo-album-group > h4 { margin: 0 0 8px; color: var(--muted); font-size: .88rem; }
+.guest-photo-album-entries { grid-template-columns: repeat(auto-fill, minmax(min(100%, 152px), 1fr)); }
+.guest-photo-album-entry { aspect-ratio: auto; }
+.guest-photo-album-open {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: start;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.guest-photo-album-open img { height: auto; aspect-ratio: 4 / 3; }
+.guest-photo-album-open .guest-photo-badge { position: absolute; top: 6px; inset-inline-start: 6px; }
+.guest-photo-caption {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: .87rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.guest-photo-album-open .guest-photo-caption { margin: 8px; }
+.guest-photo-byline { margin-top: auto; padding: 6px 8px; font-size: .76rem; }
+.guest-photo-album-open .guest-photo-caption + .guest-photo-byline { padding-top: 0; }
+.guest-photo-thread,
+.guest-photo-comment-editor,
+.guest-photo-upload-info,
+.guest-photo-upload-editor {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.guest-photo-thread { margin-top: 12px; }
+.photo-sharing-photo-view:has(.guest-photo-discussion) .photo-viewer-review-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.photo-sharing-photo-view:has(.guest-photo-discussion) .photo-viewer-review-details > :only-child,
+.photo-sharing-photo-view:has(.guest-photo-discussion) .photo-viewer-review-details > :has(.photo-viewer-comment) + :last-child {
+  grid-column: 1 / -1;
+}
+.guest-photo-thread :is(h3, p, ul),
+.guest-photo-comment-editor .form-actions,
+.guest-photo-upload-editor .form-actions { margin: 0; }
+.guest-photo-thread ul { padding: 0; list-style: none; }
+.guest-photo-thread li {
+  padding: 8px 0;
+  font-size: .9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guest-photo-thread li + li { border-top: 1px solid var(--line); }
+.guest-photo-thread > button { justify-self: start; }
+.guest-photo-upload-info { grid-column: 1 / -1; gap: 4px; }
+.guest-photo-upload-info > .text-button { justify-self: start; }
+.guest-photo-upload-editor { padding: 8px 0; border-top: 1px solid var(--line); }
+.guest-photo-upload-editor label,
+.guest-photo-comment-editor label { font-weight: 700; }
+.guest-photo-upload-editor textarea,
+.guest-photo-comment-editor textarea { min-width: 0; font-size: 1rem; }
+.guest-photo-upload-editor .form-actions,
+.guest-photo-comment-editor .form-actions { justify-content: flex-end; flex-wrap: wrap; }
+.guest-photo-upload-editor .form-actions .btn { padding-inline: 14px; }
+@container (max-width: 569px) {
+  .guest-photo-controls:has(.guest-photo-batch-credit:not(.hidden)) { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 459px) {
+  .guest-photo-album-filters { flex-basis: 100%; }
+  .guest-photo-album-filters .btn { flex: 1 1 auto; padding-inline: 8px; }
+  .guest-photo-album-covers,
+  .guest-photo-recent-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .guest-photo-album-card { flex-direction: row; }
+  .guest-photo-album-card img { width: 32%; min-height: 108px; }
+  .guest-photo-album-copy { padding: 10px; }
+  .guest-photo-album-entries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Private invitation customization; null design retains the approved legacy treatment. */
 html[data-theme] body.guest-customized {
@@ -10925,6 +11375,14 @@ html[data-theme] body.guest-customized .btn.secondary {
   background: var(--guest-box);
   border-color: var(--line);
   color: var(--guest-text);
+}
+body.guest-customized .guest-photo-sharing {
+  --action-text: var(--guest-text);
+}
+html[data-theme] body.guest-customized .guest-photo-sharing :is(select, textarea) {
+  background-color: var(--guest-box);
+  color: var(--guest-text);
+  border-color: var(--line);
 }
 html[data-theme]
   body.guest-customized
@@ -11378,18 +11836,18 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   white-space: normal;
 }
 .invite-delivery-time { font-size: .74rem; }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-column-label { display: none; }
-#inviteRows[data-screen="phone"][data-rows="2"][data-selecting="false"] > .invite-overview-heading { display: none; }
-#inviteRows[data-screen="phone"][data-rows="2"][data-selecting="false"] .invite-overview-group:first-child {
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-column-label { display: none; }
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"][data-selecting="false"] > .invite-overview-heading { display: none; }
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"][data-selecting="false"] .invite-overview-group:first-child {
   border-start-start-radius: 12px;
   border-start-end-radius: 12px;
 }
-#adminApp #inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-row {
+#adminApp #inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-row {
   grid-template-columns: var(--invite-phone-details);
   align-items: start;
 }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-identity { grid-column: 1 / -1; }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-identity:has(.invite-overview-select) {
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-identity { grid-column: 1 / -1; }
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-identity:has(.invite-overview-select) {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
@@ -11790,6 +12248,43 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   transform: translateY(-2px) rotate(45deg);
 }
 .template-choice[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+/* Invites and Photo Review keep the current choice visible in each menu. */
+#adminApp .order-choice { background: var(--light); }
+#adminApp .order-choice > summary {
+  width: 100%;
+  display: inline-flex;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 2px 6px;
+  margin: 0;
+  line-height: 1.15;
+  color: var(--action-text);
+  font-size: .84rem;
+  text-align: start;
+}
+#adminApp .order-choice > summary::after {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+#adminApp .order-choice .filter-choice-label {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--muted);
+}
+.order-choice-value {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  margin-inline-end: auto;
+}
+@media (max-width: 960px) {
+  #adminApp .order-choice > summary {
+    display: grid;
+    column-gap: 7px;
+    padding: 4px 9px;
+    font-size: .8rem;
+  }
+  #adminApp .order-choice .filter-choice-label { font-size: .75rem; }
+}
 .template-choice-values {
   display: flex;
   flex-wrap: wrap;
@@ -11879,124 +12374,267 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 .invitation-template { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; }
 .invitation-template .local-editor-summary { min-width: 0; }
 
-/* Invites groups its list controls above the bulk actions. */
-#adminApp .invite-box-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--invite-toolbar-width, auto);
-  align-items: center;
-  gap: 10px 16px;
-  margin-block-end: 6px;
-}
-#adminApp .invite-box-heading:has(.admin-search-toggle[aria-expanded="true"]) {
-  --invite-toolbar-width: minmax(0, 33rem);
-}
-.invite-heading-title { min-width: 0; }
-.invite-heading-toolbar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-width: 0;
-}
-.invite-heading-options { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-.invite-heading-search { min-width: 0; }
-.invite-heading-search:has(.admin-search-toggle[aria-expanded="true"]),
-#adminApp .invite-heading-search .admin-search-panel {
-  flex: 1 1 0;
-  min-width: 0;
-}
-#adminApp .invite-heading-search .admin-search-panel input { margin: 0; }
-#adminApp .invite-heading-search input::-webkit-search-cancel-button { appearance: none; }
-#adminApp .invite-heading-title .invite-seen-summary {
-  margin-block: 4px 0;
-  font-variant-numeric: tabular-nums;
-}
-.invite-active-filters:not([hidden]) {
-  display: grid;
-  grid-template-columns: fit-content(30%) minmax(0, 1fr);
-  align-items: center;
-  gap: 0 10px;
-  margin-block-end: 6px;
-  font-size: .8rem;
-  line-height: 1.35;
-}
-.overview-panel > .invite-active-filters:not([hidden]) { margin-block: 6px 0; }
-.invite-filter-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 14px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  padding-inline-start: 10px;
-  border-inline-start: 1px solid var(--line);
-  list-style: none;
-}
-.invite-filter-summary > li {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.invite-clear-filters {
-  justify-self: start;
-  max-width: 100%;
-  min-height: 28px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--action-text);
-  font-weight: 650;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: .16em;
-  overflow-wrap: anywhere;
-}
-.invite-clear-filters:focus-visible {
-  outline: 2px solid var(--action-text);
-  outline-offset: 2px;
-}
-@media (max-width: 700px), (pointer: coarse) {
-  .invite-clear-filters { min-width: 44px; min-height: 44px; }
-}
-@media (max-width: 600px) {
-  .invite-active-filters:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
-  .invite-filter-summary { padding: 0; border: 0; }
-}
-#adminApp [data-invite-seen="seen"] { color: var(--action-text); }
-.invite-heading-options .invite-toolbar-choice > summary {
+/* The overview cards and list filters share a model, but each can be used on its own. */
+#adminApp #statsGrid[hidden],
+#adminApp .invite-box-heading [hidden] { display: none; }
+#adminApp #overviewPanel:has(#statsGrid[hidden]) .overview-panel-heading { margin: 0; }
+#adminApp .overview-panel-heading h2 { flex: 1; min-width: 0; }
+#inviteOverviewToggle {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
-  padding-inline: 11px;
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
 }
-#adminApp #inviteSelectionToggle {
+#inviteOverviewTotals {
+  margin-inline-start: auto;
+  text-align: end;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 500;
+}
+#inviteOverviewToggle svg, .invite-box-heading :is(.invite-tool, [data-invite-view]) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#inviteOverviewToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+#adminApp .panel-heading.invite-box-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px 7px;
+  margin-block-end: 12px;
+}
+.invite-box-heading > :not(.invite-heading-title, #inviteOrderMenus, .invite-heading-toolbar) { grid-column: 1 / -1; min-width: 0; }
+.invite-heading-title, .invite-heading-toolbar { min-width: 0; }
+#adminApp .invite-heading-title .invite-seen-summary { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.invite-heading-toolbar, .invite-filter-bar, #inviteQuickFilters,
+.invite-active-filters, .invite-filter-summary, .invite-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.invite-heading-toolbar { justify-content: end; }
+#inviteOrderMenus { display: flex; gap: 7px; min-width: 0; }
+#inviteOrderMenus summary { height: 100%; }
+#inviteView { position: relative; min-width: 46px; }
+#inviteView > summary {
+  width: 100%;
   display: inline-flex;
+  justify-content: center;
   align-items: center;
   min-height: 44px;
-  padding-inline: 11px;
+  margin: 0;
+  line-height: 1.15;
+}
+#inviteView .filter-choice-selection { display: none; }
+#inviteView[open] > .template-choice-menu { inset-block-start: calc(100% + 4px); }
+/* Invites also needs room for the household counts and filter controls. */
+@media (max-width: 1080px) {
+  #inviteOrderMenus .invite-order-menu > summary { display: grid; }
+}
+#inviteOrderMenus .invite-layout-choices { grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; }
+#inviteOrderMenus .invite-order-menu[open] > .template-choice-menu {
+  inline-size: min(13rem, 100vw - 6rem);
+  inset-block-start: calc(100% + 4px);
+  inset-inline: 0 auto;
+}
+/* Keep the search button at the right edge as its field opens below the toolbar. */
+#adminApp .invite-box-heading > .admin-search-control { display: contents; }
+#inviteSearchPanel { grid-column: 1 / -1; grid-row: 2; justify-self: end; width: min(100%, 30rem); }
+#adminApp #inviteSearch { margin: 0; }
+#inviteSearch::-webkit-search-cancel-button { appearance: none; }
+#adminApp .invite-box-heading button:where(.invite-tool, .invite-filter-bar button, .invite-filter-chip, [data-invite-view]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: .84rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--white);
   color: var(--ink);
-  font-size: .84rem;
+}
+#adminApp .invite-box-heading .invite-tool { min-height: 44px; }
+#adminApp .invite-box-heading :is(.invite-tool, #inviteQuickFilters button):is([aria-pressed="true"], [aria-expanded="true"], :hover),
+#adminApp .invite-box-heading .invite-filter-chip {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--white));
+  color: var(--action-text);
+}
+#adminApp #inviteSelectionToggle { width: 44px; height: 44px; }
+#adminApp #inviteSelectionToggle[aria-pressed="true"],
+#adminApp #inviteSearchToggle[aria-expanded="true"] {
+  color: var(--action-text);
+  background: var(--light);
+  border-color: var(--action-text);
+}
+#inviteViewTabs { display: flex; gap: 8px; border-block-end: 1px solid var(--line); }
+#adminApp .invite-box-heading [data-invite-view] {
+  background: transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  padding-block: 9px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  font-size: .94rem;
+}
+#adminApp .invite-box-heading [data-invite-view][aria-selected="true"] {
+  border-bottom-color: var(--teal);
+  color: var(--action-text);
+}
+#adminApp .invite-box-heading [data-invite-view]:hover { color: var(--action-text); }
+#adminApp .invite-box-heading #inviteQuickFilters button { font-size: .8rem; color: var(--muted); }
+#adminApp .invite-box-heading #inviteQuickFilters button[aria-pressed="true"] { color: var(--action-text); }
+#inviteQuickFilters b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.invite-filter-summary { padding: 0; margin: 0; list-style: none; }
+.invite-filter-summary li { max-width: 100%; min-width: 0; }
+#adminApp .invite-box-heading .invite-filter-chip { font-size: .78rem; min-height: 30px; border-color: transparent; }
+.invite-filter-chip::after { content: "×"; font-size: 1rem; }
+.invite-clear-filters {
+  min-height: 32px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--action-text);
+  background: none;
+  border: 0;
+  font-size: .82rem;
   font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .16em;
 }
-#adminApp #inviteSelectionToggle[hidden] { display: none; }
-#adminApp #inviteSelectionToggle[aria-pressed="true"] { background: var(--light); color: var(--action-text); }
-#inviteShownFieldsHost .filter-choice-selection { display: none; }
-.invite-grouping-choices { grid-template-columns: minmax(0, 1fr); border: 0; padding: 0; }
-@media (max-width: 600px) {
-  .invite-heading-toolbar { flex-wrap: wrap; }
-  .invite-heading-toolbar .invite-heading-search:has(.admin-search-toggle[aria-expanded="true"]) { flex-basis: 100%; }
+.invite-toolbar-panel {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--light);
 }
-@media (max-width: 360px) {
-  .invite-heading-toolbar, .invite-heading-options { gap: 5px; }
-  .invite-heading-options .invite-toolbar-choice > summary, #adminApp #inviteSelectionToggle { gap: 4px; padding-inline: 6px; }
-  .invite-heading-options .invite-toolbar-choice > summary::after { display: none; }
+.invite-panel-heading { justify-content: space-between; margin-bottom: 10px; }
+#adminApp .invite-panel-heading h3 { font-size: 1rem; margin: 0; }
+#adminApp .invite-panel-heading .btn { min-height: 36px; font-size: .85rem; padding: 5px 12px; }
+#inviteFacets {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+#adminApp .invite-toolbar-panel label { min-width: 0; margin: 0; font-size: .83rem; overflow-wrap: anywhere; }
+#adminApp .invite-toolbar-panel select { margin: 5px 0 0; min-height: 44px; max-width: 100%; width: 100%; }
+#adminApp .invite-box-heading :is(.invite-tool, button):focus-visible, #inviteOverviewToggle:focus-visible {
+  outline: 2px solid var(--action-text);
+  outline-offset: 2px;
+}
+#adminApp [data-invite-seen="seen"] { color: var(--action-text); }
+#inviteRows :is(.invite-visits, .invite-activity, .invite-response-notes) {
+  display: grid;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#inviteRows :is(.invite-answer-number, [data-invite-column="attending"], [data-invite-column="pending"], [data-invite-column="declined"]) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#inviteRows .invite-status {
+  justify-self: start;
+  font-size: .77rem;
+  font-weight: 650;
+  padding: 4px 6px;
+  border-radius: 7px;
+  line-height: 1.3;
+  background: var(--light);
+  color: var(--muted);
+}
+#inviteRows .invite-status[data-tone="positive"] { color: var(--action-text); background: color-mix(in srgb, var(--teal) 11%, var(--white)); }
+#inviteRows .invite-status[data-tone="pending"] { color: var(--warning-text, var(--ink)); background: color-mix(in srgb, #cf9125 14%, var(--white)); }
+#inviteRows .invite-response-notes button { background: transparent; border: 0; color: var(--action-text); padding: 0; font-size: .78rem; overflow-wrap: anywhere; }
+#adminApp #inviteRows :is(.invite-column-label, .invite-status, .invite-attendance) { hyphens: auto; }
+#inviteRows .invite-overview-identity > .invite-overview-recipient { color: var(--muted); font-size: .77rem; }
+@media (max-width: 840px) {
+  #adminApp .panel-heading.invite-box-heading { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #inviteOrderMenus { grid-column: 1 / -1; grid-row: 2; justify-content: end; }
+  #inviteOrderMenus .invite-order-menu[open] > .template-choice-menu { inset-inline: auto 0; }
+  #inviteSearchPanel { grid-row: 3; }
+}
+@media (max-width: 700px) {
+  #adminApp .invite-heading-title .invite-seen-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #adminApp .panel-heading.invite-box-heading { gap: 10px 5px; }
+  #adminApp .invite-heading-toolbar { gap: 5px; }
+  #adminApp .invite-box-heading [data-invite-view] { flex: 1; padding-inline: 2px; font-size: .83rem; }
+  #adminApp .invite-box-heading [data-invite-view] svg { display: none; }
+  #inviteViewTabs { gap: 2px; }
+}
+@media (max-width: 511px) {
+  .invite-filter-bar, #inviteQuickFilters { gap: 5px; }
+  #adminApp .invite-box-heading :is(#inviteQuickFilters button, #inviteMoreFilters) { font-size: .76rem; padding-inline: 6px; gap: 4px; min-height: 40px; }
+  #adminApp #inviteMoreFilters svg { display: none; }
+  #inviteMoreFilters::after { content: "⌄"; }
+  #adminApp .invite-box-heading .invite-heading-title h2 { font-size: 1.08rem; }
+  .invite-toolbar-panel { padding: 10px; }
+  #inviteOrderMenus { position: relative; gap: 5px; }
+  #inviteView > summary { padding-inline: 6px; }
+  #inviteView .filter-choice-label { font-size: .76rem; }
+  #inviteOrderMenus #inviteSort { position: static; }
+  #inviteOrderMenus .invite-order-menu { flex: 1; }
+  #inviteOrderMenus .invite-order-menu > summary { padding-inline: 6px; font-size: .76rem; }
+  #inviteOrderMenus #inviteQuickGrouping[open] > .template-choice-menu { inset-inline: 0 auto; }
+  #inviteFacets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); }
+  #adminApp .invite-toolbar-panel select { font-size: 1rem; }
+  #inviteOverviewTotals { font-size: .74rem; }
+  #inviteRows .invite-status { font-size: .73rem; padding-inline: 4px; }
+  #inviteRows:lang(de) .invite-status { font-size: .7rem; padding-inline: 2px; }
+  #inviteRows:lang(de) .invite-column-label { font-size: .72rem; }
+  #inviteRows .invite-overview-group { padding-inline: 6px; }
+  #inviteRows.is-grouped > .invite-overview-heading { padding-inline: 8px; }
+  #adminApp #inviteRows:not([data-view="combined"]) :is(.invite-overview-heading, .invite-overview-row) { gap: 4px; }
+  #inviteRows .invite-attendance { font-size: .72rem; }
+}
+@media (max-width: 400px) {
+  #inviteOrderMenus .invite-order-menu > summary { padding-inline: 3px; grid-template-columns: minmax(0, 1fr); font-size: .72rem; }
+  #inviteView > summary { padding-inline: 3px; }
+  #inviteView .filter-choice-label { font-size: .72rem; }
+  #inviteOrderMenus summary::after { display: none; }
+}
+@media (max-width: 368px) {
+  #inviteOrderMenus { gap: 4px; }
+  #inviteOrderMenus .invite-order-menu > summary { font-size: .7rem; }
+  #adminApp .invite-box-heading [data-invite-view] { font-size: .76rem; }
+  #adminApp .invite-box-heading :is(#inviteQuickFilters button, #inviteMoreFilters) { font-size: .72rem; padding-inline: 4px; gap: 3px; }
+  #inviteMoreFilters::after { display: none; }
+  #adminApp .invite-box-heading .invite-heading-title h2 { font-size: .94rem; overflow-wrap: anywhere; }
+  #inviteRows .invite-status { font-size: .7rem; padding-inline: 2px; }
+  #adminApp #inviteRows .invite-overview-heading, #adminApp #inviteRows .invite-overview-row { gap: 4px; }
+  #adminApp #inviteRows .invite-overview-heading { font-size: .72rem; }
+  #adminApp #inviteRows .invite-copy-pill { font-size: .72rem; }
+  #adminApp #inviteRows .invite-copy-pill { padding-inline: 3px; }
+  #inviteRows .invite-household-meta { font-size: .67rem; }
+}
+@media (pointer: coarse) {
+  #adminApp .invite-box-heading :is(#inviteQuickFilters button, #inviteMoreFilters, .invite-filter-chip, .invite-clear-filters, [data-invite-view]),
+  #inviteOverviewToggle, #inviteRows .invite-response-notes button { min-height: 44px; }
 }
 #adminApp .invite-overview-row:has([data-bulk-select]:checked) {
   background-color: color-mix(in srgb, var(--teal) 8%, transparent);
@@ -12311,7 +12949,7 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 /* One Invites list shares the existing draft/Sent action selection. */
 #adminApp [data-panel="invites"] { display: grid; gap: 16px; }
 #adminApp [data-panel="invites"].hidden { display: none; }
-/* Align menus to the right until inline Search moves the options away from that edge. */
+/* Align shared toolbar menus to the right. */
 .invite-toolbar-choice:not([open]) > .template-choice-menu { display: none; }
 .invite-toolbar-choice[open] > .template-choice-menu {
   position: absolute;
@@ -12324,12 +12962,7 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   border-radius: 10px;
   box-shadow: 0 8px 16px color-mix(in srgb, var(--ink) 12%, transparent);
 }
-@media (width > 600px) {
-  .invite-heading-toolbar:has(.admin-search-toggle[aria-expanded="true"]) .invite-toolbar-choice { position: relative; }
-  .invite-heading-toolbar:has(.admin-search-toggle[aria-expanded="true"]) .invite-toolbar-choice > .template-choice-menu { inset-inline: -1px auto; }
-}
 @media (max-width: 600px) {
-  .invite-heading-options { position: relative; }
   .invite-toolbar-choice[open] > .template-choice-menu { inline-size: min(15rem, calc(100vw - 6rem)); }
 }
 #adminApp .invite-overview-select {
@@ -12368,13 +13001,12 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   grid-row: 1;
 }
 #inviteRows .invite-overview-row > .invite-overview-select { justify-self: end; }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-identity > .invite-overview-select {
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-identity > .invite-overview-select {
   grid-column: 2;
   grid-row: 1 / span 2;
   justify-self: end;
 }
 @media (max-width: 750px) {
-  #adminApp .invite-box-heading { grid-template-columns: minmax(0, 1fr); }
   #adminApp .bulk-invite-actions { justify-content: flex-start; margin-inline-start: 0; }
 }
 /* Content-language records, field token help and compact event statistics. */
@@ -12390,21 +13022,19 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   margin: 0;
   flex: 0 0 auto;
 }
-#adminApp #translationEditor {
-  max-width: 62rem;
-  margin-inline: auto;
-}
 #adminApp .translation-editor-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
-#adminApp .translation-editor-heading h2 {
+#adminApp .translation-editor-heading .translation-tabs {
+  flex: 1;
   margin: 0;
 }
 #adminApp .translation-editor-heading .small-tool {
+  flex: none;
   margin: 0;
   width: 38px;
   height: 38px;
@@ -12857,18 +13487,7 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
   #adminApp .stat-card .invite-stat-row, #adminApp .invite-group-tree > summary { min-height: 44px; }
 }
 /* Database tabs and backup controls. */
-.database-panel {
-  min-width: 0;
-}
-.database-panel .database-tab-panel {
-  min-width: 0;
-}
-.database-tabs {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-.database-tabs button[hidden],
-.database-panel .database-tab-panel[hidden] {
+.database-tabs button[hidden] {
   display: none;
 }
 .database-backend-current {

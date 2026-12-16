@@ -22,6 +22,9 @@ fixtures.event_settings[0].is_published=false;
 const exampleHousehold=fixtures.households.find(h=>h.invite_code&&!h.archived_at);
 window.__deletionHouseholdId=exampleHousehold.id;
 fixtures.invitation_send_queue=['draft-delete','draft-retained','draft-protected','ready-protected','sent-protected'].map((id,index)=>({id,household_id:exampleHousehold.id,channel:'manual',status:index===3?'ready':index===4?'sent':'draft',revision:7,created_at:'2026-11-16T12:00:00Z',updated_at:'2026-11-16T12:00:00Z',invitation_code_snapshot:exampleHousehold.invite_code,recipient_snapshot:{contact_name:'Synthetic recipient'},message_subject:'Saved invitation',message_body:'Hello synthetic guest: {invitation_link}'}));
+fixtures.invitation_send_queue.push(
+  {...fixtures.invitation_send_queue[0], id:'draft-shared', share_handoff_at:'2026-11-16T12:05:00Z'},
+  {...fixtures.invitation_send_queue[0], id:'draft-batch', shortcut_linked:true});
 fixtures.invitation_deliveries=[{id:'retained-history',queue_id:'draft-protected',confirmed_at:'2026-11-16T12:00:00Z',confirmed_by:h1}];
 window.__named=[{id:'99999999-1111-4111-8111-111111111111',name:'Example template',channels:['email','manual'],versions:{en:{subject:'Example subject',body:'Hello {household_name}: {invitation_link}',options:['subject','message'],short_body:'',message_image:null,context_venue_id:null,context_session_id:null}}}];
 window.__deleteCalls=[];
@@ -59,7 +62,7 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
     assert.equal(await record.locator(":scope > .delivery-read-actions > .invite-text-action").count(), 0,
       "the Drafts submenu leaves copying to the invitation row workflow");
     assert.equal(await edit.evaluate(node => node.open), false);
-    for (const id of ["draft-protected", "ready-protected", "sent-protected"])
+    for (const id of ["draft-protected", "ready-protected", "sent-protected", "draft-shared", "draft-batch"])
       assert.equal(await popup.locator("[data-delivery-id=" + id + "] [data-delete-draft]").count(), 0, "protected record: " + id);
     if (process.env.RSVP_DELETE_PREVIEW) {
       fs.mkdirSync(process.env.RSVP_DELETE_PREVIEW, { recursive: true });
@@ -83,6 +86,7 @@ const earlierDeleteRpc=client.rpc;client.rpc=async(name,args)=>{
     await edit.locator(":scope > summary").click();
     await directDelete.click();
     const confirmation = record.locator(".inline-confirmation");
+    assert.match(await confirmation.innerText(), /permanently removes/);
     assert.equal(await confirmation.count(), 1);
     await directDelete.evaluate(node => node.click());
     assert.equal(await confirmation.count(), 1, "repeated Delete keeps one pending decision");

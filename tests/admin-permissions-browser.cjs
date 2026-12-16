@@ -136,7 +136,8 @@ for(const power of ['exportBackup','restoreBackup']) {
   await refreshFixture(page);
   await page.locator('[data-settings-tab=backups]').click();
   const activeTab=power==='exportBackup'?'backup':'restore';
-  assert.equal(await page.locator('#databaseTabs [role="tab"]:visible').count(),4,'unavailable Database tabs stay visible');
+  assert.equal(await page.locator('#databaseTabs [role="tab"]:visible').count(),5,'unavailable Database tabs stay visible');
+  assert.equal(await page.locator('#databaseTabPrivacy').isDisabled(),true,'only Full administrators can review deleted drafts');
   const tabs=page.locator('#databaseTabs [role="tab"]:enabled');
   assert.equal(await tabs.count(),2,'only Connection and the separately permitted backup or restore tab are enabled');
   assert.equal(await tabs.first().getAttribute('data-database-tab'),activeTab);

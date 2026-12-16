@@ -2,7 +2,7 @@
 
 Application backups are private downloads and may contain names, contacts, invitation codes, replies, commitments and the invitation background photo.
 
-Open **Settings → Database**. **Backup** contains the export options, **Restore** imports a backup file, and **Wipe** contains **Wipe all**. Switching tabs or resizing preserves your selections and file options. Validation and confirmation are required before restoring.
+Open **Settings → Database**. **Backup** contains the export options and **Restore** imports a backup file. Full administrators can also review [Privacy cleanup](#privacy-cleanup) or open **Wipe** for **Wipe all**. Switching tabs or resizing preserves your selections and file options. Validation and confirmation are required before restoring.
 
 ## Check the database connection
 
@@ -46,7 +46,7 @@ The rehearsal rolls back its work. When the destination has existing data, the r
 | Restore this installation or import and suspend other administrators | Uses the Full file’s log selection |
 | Partial restore | Excluded |
 
-**Full backup** keeps all sections, current replies, immutable RSVP submissions/comments, food commitments, confirmation state and manually confirmed Sent invitations. **Full restore accepts Full backup files only.** It restores everything available in that file. A file exported without logs cannot supply them later.
+**Full backup** keeps all application backup sections, current replies, immutable RSVP submissions/comments, food commitments, confirmation state and manually confirmed Sent invitations. **Full restore accepts Full backup files only.** A file exported without logs cannot supply them later. [Photo Sharing records and files need a separate backup.](PhotoSharing.md#recover-existing-photos)
 
 **Partial backup/restore** retains selected planning sections and resets invitation codes, replies and food commitments. Food starts at Collect interest. Explicitly selected drafts can carry over when restoring to an empty installation. Activity logs are always excluded. A Full restore requires a Full backup file.
 
@@ -54,7 +54,7 @@ Partial export shows **Venues & sessions**, **Households & guests**, **Food**, *
 
 ![The Database Backup tab with Partial backup selected and the individual export sections](images/ipad-backups.png)
 
-Select **Households & guests** to enable **Drafts**. Drafts are optional and return to **Review**. They retain their saved wording and pictures. After publication, **Make invitation(s)** prepares them with the current invitation links.
+Select **Households & guests** to enable **Drafts**. Eligible drafts return to **Review** with their saved wording and pictures. Partial exports skip protected drafts, including those linked to a Shortcuts batch. After publication, **Make invitation(s)** prepares the drafts with the current invitation links.
 
 **Issued-code reservations** is off by default for Partial export. Enable it to include the record of codes already issued, including codes retired from use. A clean Partial restore can carry over those reservations without enabling any past invitation link. A planning restart uses the destination’s reservations. Full backups always include issued-code reservations.
 
@@ -65,6 +65,16 @@ A food planning section without venues leaves venue-specific items unavailable u
 When exporting a Full backup or restoring one to a clean database, **Include sections → Include activity logs** controls whether to include existing administration, configuration, access, delivery-change and RSVP-change logs, old restore history and administrator invitation/reference history. On restore, the checkbox appears when the file includes activity logs. Logs can contain personal details. Current replies/submissions, food commitments and Sent records remain in a Full backup even when logs are excluded.
 
 Without logs means old activity history is omitted. Every completed restore still records a **new restore audit entry**; this safeguard is always enabled. No imported snapshot-history feature is used.
+
+## Privacy cleanup
+
+Deleting an eligible invitation draft removes its message, saved recipient details, invitation code and references to pictures and templates. Full backups retain the deletion record even when you exclude activity logs. Restoring that file keeps the deleted draft hidden.
+
+On an older installation, earlier deletions may have left copies in the database. A Full administrator can review them under **Settings → Database → Privacy cleanup**.
+
+1. Check **To remove** and **Kept**. Opening the tab and choosing **Refresh preview** leave all records unchanged. If history is incomplete, compare the records with an earlier backup that includes activity logs.
+2. To delete the listed content and unused copies permanently, choose **Remove data…** and then **Remove permanently**. If the preview changes, refresh and review it again. RSVP preserves cancellations, delivery history, device handoffs and pictures still in use.
+3. Verify the updated counts and download a fresh Full backup. Earlier backups and downloads may still contain the deleted information. Keep them protected and check their contents before recovery.
 
 ## Compressed files
 
@@ -120,7 +130,9 @@ The current installation keeps its administrator access, website address, runtim
 
 ## Current format and infrastructure recovery
 
-Current exports use application backup **format 3**, schema **20261114034908**, with a 44-table manifest. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need. Restore checks the exact column manifest, so use a matching installation to recover older backups. Beta.3 exports use format 2 and need a matching beta.3 recovery installation. Download a fresh Full backup after updating. Language CSV exports are separate.
+Current exports use application backup **format 3**, schema **20261114034908**, with a 44-table manifest. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need.
+
+Restore checks the exact columns in every table. The invitation queue now records deletions, cancellations, failures and device handoffs. A format 3 file from before that change needs a matching installation for recovery, even with the same table count. Beta.3 exports use format 2 and need a matching beta.3 recovery installation. Download a fresh Full backup after updating. [Language CSV exports](Languages.md#enabled-languages-and-interface-wording) are separate.
 
 Passwords, Auth sessions, personal administrator Interface preferences, secret keys, email-service settings, rate-limit counters and hosting configuration require separate infrastructure recovery. App sign-in references, if included, are historical information rather than active sessions. Raw Auth-service audit records are not application-backup data. Keep the repository/deployment configuration with the installation owner and rehearse restoration.
 

@@ -187,34 +187,28 @@
   }
   function placeResponseButtons() {
     const mobile = narrowResponseScreen.matches;
-    const reviewActions = mobile ? ["editRsvp", "confirmRsvp"] : ["confirmRsvp", "editRsvp"];
-    const actions = [
-      ["saveRsvp", "guestWideReviewActions"],
-      ["reviewResponses", "guestWideReviewActions"],
-      ...reviewActions.map(id => [id, "rsvpReviewAction"]),
-    ];
+    const footer = $("guestFixedResponseActions");
+    const host = mobile ? footer : $("rsvpReviewAction");
+    const actions = mobile ? ["editRsvp", "confirmRsvp"] : ["confirmRsvp", "editRsvp"];
     const focused = document.activeElement;
-    let active = false;
-    // Move the same controls so form association, handlers, and pending state survive.
-    for (const [id, desktop] of actions) {
-      const button = $(id), host = $(mobile ? "guestFixedResponseActions" : desktop);
+    // Review stays pinned. Only the confirmation controls move on phones.
+    for (const id of actions) {
+      const button = $(id);
       if (button.parentNode !== host) host.append(button);
-      if (!button.classList.contains("hidden")) active = true;
     }
-    const showFooter = mobile && active;
+    const showFooter = !!footer.querySelector("button:not(.hidden)");
     $("guestResponseFooter").classList.toggle("hidden", !showFooter);
     document.documentElement.classList.toggle("has-guest-response-footer", showFooter);
     if (showFooter) measureResponseFooter();
-    if (actions.some(([id]) => focused === $(id)) && !focused.classList.contains("hidden"))
+    if (actions.includes(focused?.id) && !focused.classList.contains("hidden"))
       focused.focus({ preventScroll: true });
   }
   function completedResponseSummary(id) {
     const disclosure = $(id);
     return disclosure.classList.contains("hidden") ? null : disclosure.querySelector("summary");
   }
-  function placeCompletedResponse(id, panel, anchor, label) {
+  function placeCompletedResponse(id, panel, anchor, completed) {
     const disclosure = $(id), summary = disclosure.querySelector("summary");
-    const completed = !!label;
     if ((panel.parentNode === disclosure) !== completed) {
       // Keep the existing panel and controls when a response changes state.
       const focused = document.activeElement;
@@ -231,7 +225,18 @@
         panel.focus({ preventScroll: true });
       }
     }
-    if (completed) summary.querySelector(".guest-completed-label").textContent = t(label);
+    return completed ? summary : null;
+  }
+  function setConfirmedAnswer(summary, title, label) {
+    if (!summary) return;
+    const fullLabel = t(label);
+    // Translations and organizer overrides need not start with the section name.
+    const suffix = fullLabel.startsWith(title + " ") ? fullLabel.slice(title.length).trim() : "";
+    summary.setAttribute("aria-label", fullLabel);
+    summary.querySelector(".guest-completed-label").textContent = title;
+    summary.querySelector(".guest-completed-status").textContent = suffix
+      ? suffix[0].toLocaleUpperCase(language) + suffix.slice(1)
+      : t("Saved");
   }
   function completedFoodLabel() {
     if (foodState.confirmed === true) return "interface.messages.guest_food_confirmed";
@@ -242,15 +247,23 @@
     return null;
   }
   function renderCompletedResponses(rsvpLabel, foodLabel) {
-    const completed = $("guestCompletedResponses");
-    const hasCompleted = !!(rsvpLabel || foodLabel);
-    if (hasCompleted) {
-      completed.classList.remove("hidden");
-      $("guestCompletedResponsesTitle").textContent = t("interface.messages.your_responses");
+    const card = $("invitationCard"), venues = $("guestAttendingVenues");
+    card.classList.toggle("guest-invitation-complete", !!rsvpLabel);
+    $("eventDate").classList.toggle("hidden", !!rsvpLabel);
+    $("guestInvitationDate").classList.toggle("hidden", !rsvpLabel);
+    $("guestCompletedResponses").classList.toggle("hidden", !(rsvpLabel || foodLabel));
+    const venue = placeCompletedResponse("guestCompletedVenue", venues, $("rsvpForm"),
+      !!rsvpLabel && venues.childElementCount > 0);
+    if (venue) {
+      const count = Number(venues.dataset.locationCount);
+      venue.querySelector(".guest-completed-label").textContent = t("Venue");
+      venue.querySelector(".guest-completed-status").textContent = count
+        ? count + " " + (count === 1 ? t("Venue") : t("Venues")) : "";
     }
-    placeCompletedResponse("guestCompletedRsvp", $("rsvpReview"), $("rsvpEditor"), rsvpLabel);
-    placeCompletedResponse("guestCompletedFood", $("foodCard"), completed, foodLabel);
-    completed.classList.toggle("hidden", !hasCompleted);
+    const rsvp = placeCompletedResponse("guestCompletedRsvp", $("rsvpReview"), $("rsvpEditor"), !!rsvpLabel);
+    const food = placeCompletedResponse("guestCompletedFood", $("foodCard"), card, !!foodLabel);
+    setConfirmedAnswer(rsvp, t("RSVP"), rsvpLabel);
+    setConfirmedAnswer(food, t("Food"), foodLabel);
   }
   function renderResponseActions() {
     const allDeclined = allInvitationsDeclined();
@@ -284,9 +297,7 @@
     );
     $("rsvpNext").setAttribute("aria-controls", showFoodStep ? "foodCard" : "rsvpCommentPanel");
     $("foodNext").classList.toggle("hidden", !canProceed || !showFoodStep);
-    $("combinedResponseActions").classList.toggle(
-      "hidden", reviewing || (!checking && (!editing || narrowResponseScreen.matches)),
-    );
+    $("responseFoodCheck").classList.toggle("hidden", reviewing || !checking);
     $("retryResponseFood").classList.toggle("hidden", foodAccess !== "failed");
     $("responseFoodStatus").classList.toggle("hidden", !checking);
     $("responseFoodStatus").textContent = checking
@@ -427,6 +438,9 @@
       event.event_date,
       language,
       event.timezone,
+    );
+    $("guestInvitationDate").textContent = R.formatDate(
+      event.event_date, language, event.timezone, { dateStyle: "full" },
     );
     document.title =
       name + " | " + window.RSVP_I18N.t("interface.messages.invitation");
@@ -621,6 +635,7 @@
       R.householdName(h) || t(previewTarget === "sample" ? "Sample household" : "dear");
     $("invitationCard").classList.remove("hidden");
     const attendingVenues = $("guestAttendingVenues"),
+      attendingLocations = new Set(),
       rows = $("rsvpRows"),
       guestHost = $("householdGuestHost");
     attendingVenues.replaceChildren();
@@ -646,6 +661,7 @@
       heading.append(R.dom("h3", {}, sessionLabel(session)));
       card.append(heading);
       if (locked && guests.some(([, link]) => !link.requires_rsvp || link.response === "attending")) {
+        if (venue) attendingLocations.add(venue.id);
         const venueCard = R.dom("section", { class: "guest-response guest-confirmed-session" });
         venueCard.append(heading.cloneNode(true));
         appendSessionDetails(venueCard, session, venue);
@@ -697,6 +713,7 @@
       answerCount += groups.length;
       rows.append(card);
     }
+    attendingVenues.dataset.locationCount = attendingLocations.size;
     attendingVenues.classList.toggle("hidden", !attendingVenues.childElementCount);
     if (!answerCount) rows.append(R.dom("p", { class: "muted" }, t("all")));
     $("rsvpHint").textContent = locked
@@ -952,6 +969,7 @@
     renderEvent();
     if (code !== inviteCode) {
       foodQuantityDrafts.clear();
+      $("guestCompletedVenue").open = false;
       $("guestCompletedRsvp").open = false;
       $("guestCompletedFood").open = false;
     }

@@ -69,16 +69,16 @@ html[data-theme="dark"] #adminApp .settings-back {
   color: var(--ink);
   border-color: var(--line);
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs {
+html[data-theme="dark"] #adminApp .admin-primary-tabs {
   border-color: var(--line);
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs button {
+html[data-theme="dark"] #adminApp .admin-primary-tabs button {
   color: #a2b9ac;
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs button.active {
+html[data-theme="dark"] #adminApp .admin-primary-tabs button.active {
   color: #8bdfba;
 }
-html[data-theme="dark"] #adminApp .admin-main-tabs button.active::after {
+html[data-theme="dark"] #adminApp .admin-primary-tabs button.active::after {
   background: #8bdfba;
 }
 html[data-theme="dark"] #adminApp .tree-planning-group {
@@ -349,7 +349,7 @@ html[data-theme="dark"] .data-table tbody tr:hover {
   .topbar-actions {
     gap: 8px;
   }
-  .admin-main-tabs button {
+  .admin-primary-tabs button {
     font-size: 0.9rem !important;
   }
 }
@@ -441,7 +441,7 @@ html[data-theme="dark"] code {
     right: auto;
     left: 0;
   }
-  #adminApp .admin-main-tabs {
+  #adminApp .admin-primary-tabs {
     gap: 5px;
   }
 }
@@ -454,11 +454,11 @@ html[data-theme="dark"] code {
   padding: 8px 0;
 }
 
-#adminApp .admin-main-tabs button {
+#adminApp .admin-primary-tabs button {
   font-size: clamp(1rem, 1.75vw, 1.4rem);
 }
 @media (max-width: 700px) {
-  #adminApp .admin-main-tabs button {
+  #adminApp .admin-primary-tabs button {
     font-size: 1rem;
   }
 }

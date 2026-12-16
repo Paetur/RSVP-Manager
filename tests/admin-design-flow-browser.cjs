@@ -188,6 +188,8 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       assert.equal(await page.locator('[data-panel="overview"],[data-tab="overview"]').count(), 0);
       assert.equal(await page.locator('[data-panel="invites"] #statsGrid').count(), 1);
       await page.locator('[data-tab="invites"]').click();
+      assert.equal(await page.locator("#statsGrid").isVisible(), false);
+      await page.locator("#inviteOverviewToggle").click();
       assert.equal(await page.locator("#statsGrid").isVisible(), true);
       await page.locator('[data-tab="invites"]').press("ArrowRight");
       assert.equal(await page.locator('[data-tab="events"]').getAttribute("aria-selected"), "true");

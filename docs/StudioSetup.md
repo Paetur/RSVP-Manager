@@ -48,7 +48,7 @@ The origin has no path or trailing slash; the full site URL includes the install
 4. Click **Deploy function**.
 5. Open the function's **Details** tab and set **Verify JWT** (sometimes labelled **Verify JWT with legacy secret**) to **OFF**, then save. Match this setting wherever it is also offered at initial deployment.
 
-The [browser guide](StudioSetup.html) verifies both complete files against their release manifest and provides Copy controls. Do not paste only `supabase/functions/guest-gateway/index.ts`: that modular source imports shared files. The generated Studio files include those helpers. Maintainers regenerate them with `node tools/build-studio-functions.cjs` and verify them with `--check`.
+The [browser guide](StudioSetup.html) verifies the two required files against their release manifest and provides Copy controls. Use the complete generated file from `supabase/studio/` in Studio. The entrypoints under `supabase/functions/` import shared modules that must travel with them when deployed through the CLI.
 
 ## 4. Deploy admin-invitations
 
@@ -85,6 +85,17 @@ In step 3, use the trusted companion or expand **Manual setup**. For manual setu
 Supply only the public project URL and publishable key through the wizard. Browser-local settings configure that browser only. For a selected-release GitHub Pages installation, open the website repository’s **Settings → Secrets and variables → Actions → Variables**, create `RSVP_SUPABASE_URL` from `supabaseUrl` and `RSVP_PUBLISHABLE_KEY` from `supabaseKey`, then rerun its deployment workflow. The generated Pages artifact supplies `js/config.js`; committing an extra file to the website repository does not configure that artifact. See [the full UI and CLI instructions](../INSTALL.md#configure-jsconfigjs-with-github-actions). Direct static-file installs can use the wizard's downloaded `js/config.js` instead.
 
 Keep the event unpublished until you deliberately approve launch. Deploying functions and completing setup do not publish it.
+
+## Optional functions
+
+Deploy these separately if you enable the corresponding feature. Use the function name exactly as shown. Replace its entire `index.ts` with the matching Studio file, set the required secrets and follow the feature guide. Both use the platform **Verify JWT** setting from step 3.
+
+| Function | Complete Studio file | Setup |
+|---|---|---|
+| `photo-sharing` | [photo-sharing.ts](../supabase/studio/photo-sharing.ts) | [Uploads and albums](PhotoSharing.md#enable-photo-sharing) |
+| `invitation-shortcuts` | [invitation-shortcuts.ts](../supabase/studio/invitation-shortcuts.ts) | [Experimental Apple Shortcuts](ShortcutBatches.md#https-and-credentials) |
+
+The [Studio manifest](../supabase/studio/manifest.json) lists the SHA-256 hashes for all four generated files and the TypeScript modules used to build them. Keep the files and manifest from the same build together.
 
 ## References
 

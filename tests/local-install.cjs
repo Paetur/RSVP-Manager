@@ -10,9 +10,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
  assert.equal(browser('https://example.invalid').window.RSVP.getClient(),null,'a fresh download must not connect to an existing installation');
  assert.equal(browser('https://different.invalid').window.RSVP.getClient(),null);
  assert.throws(()=>browser('https://macbookair-rsvp.local').window.RSVP.normalizeUrl('http://macbookair-rsvp.local:54321'),/HTTPS/);
- const {siteOrigin}=await import('../supabase/functions/_shared/site-origin.mjs');
+ const {siteOrigin}=await import('../supabase/functions/_shared/site-origin.ts');
  for(const invalid of [undefined,'','*','null','https://example.invalid/path','https://user:pass@example.invalid','https://example.invalid?x=1'])assert.throws(()=>siteOrigin(invalid));
- const {invitationHandler}=await import('../supabase/functions/admin-invitations/handler.mjs');
+ const {invitationHandler}=await import('../supabase/functions/admin-invitations/handler.ts');
  let redirect='';const service={auth:{getUser:async()=>({data:{user:{id:'synthetic'}}}),admin:{inviteUserByEmail:async(email,options)=>{redirect=options.redirectTo;return {};}}},rpc:async()=>({data:true})};
  const caller={rpc:async()=>({data:{id:'synthetic',attempt_id:'synthetic',email:'synthetic@example.invalid'}})};
  const invitation=invitationHandler({origin,url:'https://synthetic.invalid',serviceKey:'synthetic',createClient:(url,key,options)=>options.global?caller:service});

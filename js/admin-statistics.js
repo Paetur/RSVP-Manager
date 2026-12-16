@@ -9,9 +9,16 @@
       const controls = previous.parentElement;
       const countNodes = new Map();
       let layoutFrame = 0, scrollBeforeRender = null;
+      const toggle = $("inviteOverviewToggle");
+      toggle.addEventListener("click", () => {
+        grid.hidden = !grid.hidden;
+        toggle.setAttribute("aria-expanded", String(!grid.hidden));
+        if (grid.hidden) controls.hidden = true;
+        queueLayout();
+      });
       function syncScrollControls() {
         const max = grid.scrollWidth - grid.clientWidth;
-        controls.hidden = max <= 1;
+        controls.hidden = grid.hidden || max <= 1;
         grid.tabIndex = controls.hidden ? -1 : 0;
         previous.setAttribute("aria-disabled", String(grid.scrollLeft <= 1));
         next.setAttribute("aria-disabled", String(grid.scrollLeft >= max - 1));
@@ -64,7 +71,7 @@
       }
       function refreshCounts() {
         const counts = currentCounts(getStore());
-        for (const [key, node] of countNodes) {
+        for (const [node, key] of countNodes) {
           const value = String(counts[key]);
           if (node.isConnected && node.textContent !== value) node.textContent = value;
         }
@@ -74,7 +81,7 @@
         const metrics = currentCounts(store);
         countNodes.clear();
         function metric(key, node) {
-          countNodes.set(key, node);
+          countNodes.set(node, key);
           return node;
         }
         const cards = new Map();
@@ -175,6 +182,10 @@
         });
         const overview = $("overviewPanel");
         $("overviewPanelTitle").textContent = T("Overview");
+        const totals = $("inviteOverviewTotals");
+        totals.replaceChildren();
+        if (showHouseholds) totals.append(metric("households", R.dom("span", {}, metrics.households)),
+          " " + planningLabel("households") + " · ", metric("guests", R.dom("span", {}, metrics.guests)), " " + planningLabel("guests"));
         scrollBeforeRender = visible.length ? (scrollBeforeRender ?? grid.scrollLeft) : null;
         if (layoutObserver) {
           for (const card of columns.children) layoutObserver.unobserve(card);

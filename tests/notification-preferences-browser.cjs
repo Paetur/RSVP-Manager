@@ -278,7 +278,7 @@ client.rpc=async(name,args)=>{
 
     const widePage = await pageFor();
     await widePage.goto(base + "/admin/");
-    await widePage.locator("#inviteOverviewCounts .invite-stat-row").first().waitFor();
+    await widePage.locator("#inviteOverviewCounts .invite-stat-row").first().waitFor({ state: "attached" });
     await widePage.setViewportSize({ width: 512, height: 1100 });
     await widePage.locator("#settingsToggle").click();
     await selectInterfaceSettingsTab(widePage, "messages");

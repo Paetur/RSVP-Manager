@@ -122,18 +122,18 @@
   white-space: normal;
 }
 .invite-delivery-time { font-size: .74rem; }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-column-label { display: none; }
-#inviteRows[data-screen="phone"][data-rows="2"][data-selecting="false"] > .invite-overview-heading { display: none; }
-#inviteRows[data-screen="phone"][data-rows="2"][data-selecting="false"] .invite-overview-group:first-child {
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-column-label { display: none; }
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"][data-selecting="false"] > .invite-overview-heading { display: none; }
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"][data-selecting="false"] .invite-overview-group:first-child {
   border-start-start-radius: 12px;
   border-start-end-radius: 12px;
 }
-#adminApp #inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-row {
+#adminApp #inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-row {
   grid-template-columns: var(--invite-phone-details);
   align-items: start;
 }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-identity { grid-column: 1 / -1; }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-identity:has(.invite-overview-select) {
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-identity { grid-column: 1 / -1; }
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-identity:has(.invite-overview-select) {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
@@ -534,6 +534,43 @@
   transform: translateY(-2px) rotate(45deg);
 }
 .template-choice[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+/* Invites and Photo Review keep the current choice visible in each menu. */
+#adminApp .order-choice { background: var(--light); }
+#adminApp .order-choice > summary {
+  width: 100%;
+  display: inline-flex;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 2px 6px;
+  margin: 0;
+  line-height: 1.15;
+  color: var(--action-text);
+  font-size: .84rem;
+  text-align: start;
+}
+#adminApp .order-choice > summary::after {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+#adminApp .order-choice .filter-choice-label {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--muted);
+}
+.order-choice-value {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  margin-inline-end: auto;
+}
+@media (max-width: 960px) {
+  #adminApp .order-choice > summary {
+    display: grid;
+    column-gap: 7px;
+    padding: 4px 9px;
+    font-size: .8rem;
+  }
+  #adminApp .order-choice .filter-choice-label { font-size: .75rem; }
+}
 .template-choice-values {
   display: flex;
   flex-wrap: wrap;
@@ -623,124 +660,267 @@
 .invitation-template { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; }
 .invitation-template .local-editor-summary { min-width: 0; }
 
-/* Invites groups its list controls above the bulk actions. */
-#adminApp .invite-box-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--invite-toolbar-width, auto);
-  align-items: center;
-  gap: 10px 16px;
-  margin-block-end: 6px;
-}
-#adminApp .invite-box-heading:has(.admin-search-toggle[aria-expanded="true"]) {
-  --invite-toolbar-width: minmax(0, 33rem);
-}
-.invite-heading-title { min-width: 0; }
-.invite-heading-toolbar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-width: 0;
-}
-.invite-heading-options { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-.invite-heading-search { min-width: 0; }
-.invite-heading-search:has(.admin-search-toggle[aria-expanded="true"]),
-#adminApp .invite-heading-search .admin-search-panel {
-  flex: 1 1 0;
-  min-width: 0;
-}
-#adminApp .invite-heading-search .admin-search-panel input { margin: 0; }
-#adminApp .invite-heading-search input::-webkit-search-cancel-button { appearance: none; }
-#adminApp .invite-heading-title .invite-seen-summary {
-  margin-block: 4px 0;
-  font-variant-numeric: tabular-nums;
-}
-.invite-active-filters:not([hidden]) {
-  display: grid;
-  grid-template-columns: fit-content(30%) minmax(0, 1fr);
-  align-items: center;
-  gap: 0 10px;
-  margin-block-end: 6px;
-  font-size: .8rem;
-  line-height: 1.35;
-}
-.overview-panel > .invite-active-filters:not([hidden]) { margin-block: 6px 0; }
-.invite-filter-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 14px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  padding-inline-start: 10px;
-  border-inline-start: 1px solid var(--line);
-  list-style: none;
-}
-.invite-filter-summary > li {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.invite-clear-filters {
-  justify-self: start;
-  max-width: 100%;
-  min-height: 28px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--action-text);
-  font-weight: 650;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: .16em;
-  overflow-wrap: anywhere;
-}
-.invite-clear-filters:focus-visible {
-  outline: 2px solid var(--action-text);
-  outline-offset: 2px;
-}
-@media (max-width: 700px), (pointer: coarse) {
-  .invite-clear-filters { min-width: 44px; min-height: 44px; }
-}
-@media (max-width: 600px) {
-  .invite-active-filters:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
-  .invite-filter-summary { padding: 0; border: 0; }
-}
-#adminApp [data-invite-seen="seen"] { color: var(--action-text); }
-.invite-heading-options .invite-toolbar-choice > summary {
+/* The overview cards and list filters share a model, but each can be used on its own. */
+#adminApp #statsGrid[hidden],
+#adminApp .invite-box-heading [hidden] { display: none; }
+#adminApp #overviewPanel:has(#statsGrid[hidden]) .overview-panel-heading { margin: 0; }
+#adminApp .overview-panel-heading h2 { flex: 1; min-width: 0; }
+#inviteOverviewToggle {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
-  padding-inline: 11px;
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
 }
-#adminApp #inviteSelectionToggle {
+#inviteOverviewTotals {
+  margin-inline-start: auto;
+  text-align: end;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 500;
+}
+#inviteOverviewToggle svg, .invite-box-heading :is(.invite-tool, [data-invite-view]) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#inviteOverviewToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+#adminApp .panel-heading.invite-box-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px 7px;
+  margin-block-end: 12px;
+}
+.invite-box-heading > :not(.invite-heading-title, #inviteOrderMenus, .invite-heading-toolbar) { grid-column: 1 / -1; min-width: 0; }
+.invite-heading-title, .invite-heading-toolbar { min-width: 0; }
+#adminApp .invite-heading-title .invite-seen-summary { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.invite-heading-toolbar, .invite-filter-bar, #inviteQuickFilters,
+.invite-active-filters, .invite-filter-summary, .invite-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.invite-heading-toolbar { justify-content: end; }
+#inviteOrderMenus { display: flex; gap: 7px; min-width: 0; }
+#inviteOrderMenus summary { height: 100%; }
+#inviteView { position: relative; min-width: 46px; }
+#inviteView > summary {
+  width: 100%;
   display: inline-flex;
+  justify-content: center;
   align-items: center;
   min-height: 44px;
-  padding-inline: 11px;
+  margin: 0;
+  line-height: 1.15;
+}
+#inviteView .filter-choice-selection { display: none; }
+#inviteView[open] > .template-choice-menu { inset-block-start: calc(100% + 4px); }
+/* Invites also needs room for the household counts and filter controls. */
+@media (max-width: 1080px) {
+  #inviteOrderMenus .invite-order-menu > summary { display: grid; }
+}
+#inviteOrderMenus .invite-layout-choices { grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; }
+#inviteOrderMenus .invite-order-menu[open] > .template-choice-menu {
+  inline-size: min(13rem, 100vw - 6rem);
+  inset-block-start: calc(100% + 4px);
+  inset-inline: 0 auto;
+}
+/* Keep the search button at the right edge as its field opens below the toolbar. */
+#adminApp .invite-box-heading > .admin-search-control { display: contents; }
+#inviteSearchPanel { grid-column: 1 / -1; grid-row: 2; justify-self: end; width: min(100%, 30rem); }
+#adminApp #inviteSearch { margin: 0; }
+#inviteSearch::-webkit-search-cancel-button { appearance: none; }
+#adminApp .invite-box-heading button:where(.invite-tool, .invite-filter-bar button, .invite-filter-chip, [data-invite-view]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: .84rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--white);
   color: var(--ink);
-  font-size: .84rem;
+}
+#adminApp .invite-box-heading .invite-tool { min-height: 44px; }
+#adminApp .invite-box-heading :is(.invite-tool, #inviteQuickFilters button):is([aria-pressed="true"], [aria-expanded="true"], :hover),
+#adminApp .invite-box-heading .invite-filter-chip {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--white));
+  color: var(--action-text);
+}
+#adminApp #inviteSelectionToggle { width: 44px; height: 44px; }
+#adminApp #inviteSelectionToggle[aria-pressed="true"],
+#adminApp #inviteSearchToggle[aria-expanded="true"] {
+  color: var(--action-text);
+  background: var(--light);
+  border-color: var(--action-text);
+}
+#inviteViewTabs { display: flex; gap: 8px; border-block-end: 1px solid var(--line); }
+#adminApp .invite-box-heading [data-invite-view] {
+  background: transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  padding-block: 9px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  font-size: .94rem;
+}
+#adminApp .invite-box-heading [data-invite-view][aria-selected="true"] {
+  border-bottom-color: var(--teal);
+  color: var(--action-text);
+}
+#adminApp .invite-box-heading [data-invite-view]:hover { color: var(--action-text); }
+#adminApp .invite-box-heading #inviteQuickFilters button { font-size: .8rem; color: var(--muted); }
+#adminApp .invite-box-heading #inviteQuickFilters button[aria-pressed="true"] { color: var(--action-text); }
+#inviteQuickFilters b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.invite-filter-summary { padding: 0; margin: 0; list-style: none; }
+.invite-filter-summary li { max-width: 100%; min-width: 0; }
+#adminApp .invite-box-heading .invite-filter-chip { font-size: .78rem; min-height: 30px; border-color: transparent; }
+.invite-filter-chip::after { content: "×"; font-size: 1rem; }
+.invite-clear-filters {
+  min-height: 32px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--action-text);
+  background: none;
+  border: 0;
+  font-size: .82rem;
   font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .16em;
 }
-#adminApp #inviteSelectionToggle[hidden] { display: none; }
-#adminApp #inviteSelectionToggle[aria-pressed="true"] { background: var(--light); color: var(--action-text); }
-#inviteShownFieldsHost .filter-choice-selection { display: none; }
-.invite-grouping-choices { grid-template-columns: minmax(0, 1fr); border: 0; padding: 0; }
-@media (max-width: 600px) {
-  .invite-heading-toolbar { flex-wrap: wrap; }
-  .invite-heading-toolbar .invite-heading-search:has(.admin-search-toggle[aria-expanded="true"]) { flex-basis: 100%; }
+.invite-toolbar-panel {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--light);
 }
-@media (max-width: 360px) {
-  .invite-heading-toolbar, .invite-heading-options { gap: 5px; }
-  .invite-heading-options .invite-toolbar-choice > summary, #adminApp #inviteSelectionToggle { gap: 4px; padding-inline: 6px; }
-  .invite-heading-options .invite-toolbar-choice > summary::after { display: none; }
+.invite-panel-heading { justify-content: space-between; margin-bottom: 10px; }
+#adminApp .invite-panel-heading h3 { font-size: 1rem; margin: 0; }
+#adminApp .invite-panel-heading .btn { min-height: 36px; font-size: .85rem; padding: 5px 12px; }
+#inviteFacets {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+#adminApp .invite-toolbar-panel label { min-width: 0; margin: 0; font-size: .83rem; overflow-wrap: anywhere; }
+#adminApp .invite-toolbar-panel select { margin: 5px 0 0; min-height: 44px; max-width: 100%; width: 100%; }
+#adminApp .invite-box-heading :is(.invite-tool, button):focus-visible, #inviteOverviewToggle:focus-visible {
+  outline: 2px solid var(--action-text);
+  outline-offset: 2px;
+}
+#adminApp [data-invite-seen="seen"] { color: var(--action-text); }
+#inviteRows :is(.invite-visits, .invite-activity, .invite-response-notes) {
+  display: grid;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#inviteRows :is(.invite-answer-number, [data-invite-column="attending"], [data-invite-column="pending"], [data-invite-column="declined"]) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#inviteRows .invite-status {
+  justify-self: start;
+  font-size: .77rem;
+  font-weight: 650;
+  padding: 4px 6px;
+  border-radius: 7px;
+  line-height: 1.3;
+  background: var(--light);
+  color: var(--muted);
+}
+#inviteRows .invite-status[data-tone="positive"] { color: var(--action-text); background: color-mix(in srgb, var(--teal) 11%, var(--white)); }
+#inviteRows .invite-status[data-tone="pending"] { color: var(--warning-text, var(--ink)); background: color-mix(in srgb, #cf9125 14%, var(--white)); }
+#inviteRows .invite-response-notes button { background: transparent; border: 0; color: var(--action-text); padding: 0; font-size: .78rem; overflow-wrap: anywhere; }
+#adminApp #inviteRows :is(.invite-column-label, .invite-status, .invite-attendance) { hyphens: auto; }
+#inviteRows .invite-overview-identity > .invite-overview-recipient { color: var(--muted); font-size: .77rem; }
+@media (max-width: 840px) {
+  #adminApp .panel-heading.invite-box-heading { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #inviteOrderMenus { grid-column: 1 / -1; grid-row: 2; justify-content: end; }
+  #inviteOrderMenus .invite-order-menu[open] > .template-choice-menu { inset-inline: auto 0; }
+  #inviteSearchPanel { grid-row: 3; }
+}
+@media (max-width: 700px) {
+  #adminApp .invite-heading-title .invite-seen-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #adminApp .panel-heading.invite-box-heading { gap: 10px 5px; }
+  #adminApp .invite-heading-toolbar { gap: 5px; }
+  #adminApp .invite-box-heading [data-invite-view] { flex: 1; padding-inline: 2px; font-size: .83rem; }
+  #adminApp .invite-box-heading [data-invite-view] svg { display: none; }
+  #inviteViewTabs { gap: 2px; }
+}
+@media (max-width: 511px) {
+  .invite-filter-bar, #inviteQuickFilters { gap: 5px; }
+  #adminApp .invite-box-heading :is(#inviteQuickFilters button, #inviteMoreFilters) { font-size: .76rem; padding-inline: 6px; gap: 4px; min-height: 40px; }
+  #adminApp #inviteMoreFilters svg { display: none; }
+  #inviteMoreFilters::after { content: "⌄"; }
+  #adminApp .invite-box-heading .invite-heading-title h2 { font-size: 1.08rem; }
+  .invite-toolbar-panel { padding: 10px; }
+  #inviteOrderMenus { position: relative; gap: 5px; }
+  #inviteView > summary { padding-inline: 6px; }
+  #inviteView .filter-choice-label { font-size: .76rem; }
+  #inviteOrderMenus #inviteSort { position: static; }
+  #inviteOrderMenus .invite-order-menu { flex: 1; }
+  #inviteOrderMenus .invite-order-menu > summary { padding-inline: 6px; font-size: .76rem; }
+  #inviteOrderMenus #inviteQuickGrouping[open] > .template-choice-menu { inset-inline: 0 auto; }
+  #inviteFacets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); }
+  #adminApp .invite-toolbar-panel select { font-size: 1rem; }
+  #inviteOverviewTotals { font-size: .74rem; }
+  #inviteRows .invite-status { font-size: .73rem; padding-inline: 4px; }
+  #inviteRows:lang(de) .invite-status { font-size: .7rem; padding-inline: 2px; }
+  #inviteRows:lang(de) .invite-column-label { font-size: .72rem; }
+  #inviteRows .invite-overview-group { padding-inline: 6px; }
+  #inviteRows.is-grouped > .invite-overview-heading { padding-inline: 8px; }
+  #adminApp #inviteRows:not([data-view="combined"]) :is(.invite-overview-heading, .invite-overview-row) { gap: 4px; }
+  #inviteRows .invite-attendance { font-size: .72rem; }
+}
+@media (max-width: 400px) {
+  #inviteOrderMenus .invite-order-menu > summary { padding-inline: 3px; grid-template-columns: minmax(0, 1fr); font-size: .72rem; }
+  #inviteView > summary { padding-inline: 3px; }
+  #inviteView .filter-choice-label { font-size: .72rem; }
+  #inviteOrderMenus summary::after { display: none; }
+}
+@media (max-width: 368px) {
+  #inviteOrderMenus { gap: 4px; }
+  #inviteOrderMenus .invite-order-menu > summary { font-size: .7rem; }
+  #adminApp .invite-box-heading [data-invite-view] { font-size: .76rem; }
+  #adminApp .invite-box-heading :is(#inviteQuickFilters button, #inviteMoreFilters) { font-size: .72rem; padding-inline: 4px; gap: 3px; }
+  #inviteMoreFilters::after { display: none; }
+  #adminApp .invite-box-heading .invite-heading-title h2 { font-size: .94rem; overflow-wrap: anywhere; }
+  #inviteRows .invite-status { font-size: .7rem; padding-inline: 2px; }
+  #adminApp #inviteRows .invite-overview-heading, #adminApp #inviteRows .invite-overview-row { gap: 4px; }
+  #adminApp #inviteRows .invite-overview-heading { font-size: .72rem; }
+  #adminApp #inviteRows .invite-copy-pill { font-size: .72rem; }
+  #adminApp #inviteRows .invite-copy-pill { padding-inline: 3px; }
+  #inviteRows .invite-household-meta { font-size: .67rem; }
+}
+@media (pointer: coarse) {
+  #adminApp .invite-box-heading :is(#inviteQuickFilters button, #inviteMoreFilters, .invite-filter-chip, .invite-clear-filters, [data-invite-view]),
+  #inviteOverviewToggle, #inviteRows .invite-response-notes button { min-height: 44px; }
 }
 #adminApp .invite-overview-row:has([data-bulk-select]:checked) {
   background-color: color-mix(in srgb, var(--teal) 8%, transparent);
@@ -1055,7 +1235,7 @@
 /* One Invites list shares the existing draft/Sent action selection. */
 #adminApp [data-panel="invites"] { display: grid; gap: 16px; }
 #adminApp [data-panel="invites"].hidden { display: none; }
-/* Align menus to the right until inline Search moves the options away from that edge. */
+/* Align shared toolbar menus to the right. */
 .invite-toolbar-choice:not([open]) > .template-choice-menu { display: none; }
 .invite-toolbar-choice[open] > .template-choice-menu {
   position: absolute;
@@ -1068,12 +1248,7 @@
   border-radius: 10px;
   box-shadow: 0 8px 16px color-mix(in srgb, var(--ink) 12%, transparent);
 }
-@media (width > 600px) {
-  .invite-heading-toolbar:has(.admin-search-toggle[aria-expanded="true"]) .invite-toolbar-choice { position: relative; }
-  .invite-heading-toolbar:has(.admin-search-toggle[aria-expanded="true"]) .invite-toolbar-choice > .template-choice-menu { inset-inline: -1px auto; }
-}
 @media (max-width: 600px) {
-  .invite-heading-options { position: relative; }
   .invite-toolbar-choice[open] > .template-choice-menu { inline-size: min(15rem, calc(100vw - 6rem)); }
 }
 #adminApp .invite-overview-select {
@@ -1112,12 +1287,11 @@
   grid-row: 1;
 }
 #inviteRows .invite-overview-row > .invite-overview-select { justify-self: end; }
-#inviteRows[data-screen="phone"][data-rows="2"] .invite-overview-identity > .invite-overview-select {
+#inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-overview-identity > .invite-overview-select {
   grid-column: 2;
   grid-row: 1 / span 2;
   justify-self: end;
 }
 @media (max-width: 750px) {
-  #adminApp .invite-box-heading { grid-template-columns: minmax(0, 1fr); }
   #adminApp .bulk-invite-actions { justify-content: flex-start; margin-inline-start: 0; }
 }

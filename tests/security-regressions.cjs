@@ -154,7 +154,7 @@ const assert = require('node:assert/strict'),
 
  const {
   readLimitedBody
- } = await import('../supabase/functions/_shared/request-body.mjs');
+ } = await import('../supabase/functions/_shared/request-body.ts');
  const req = body => new Request('https://example.invalid', {
   method: 'POST',
   body
@@ -192,7 +192,7 @@ const assert = require('node:assert/strict'),
  }
  const {
   invitationHandler
- } = await import('../supabase/functions/admin-invitations/handler.mjs');
+ } = await import('../supabase/functions/admin-invitations/handler.ts');
  const email = invitationHandler({
   origin: 'https://example.invalid',
   url: 'https://example.invalid',

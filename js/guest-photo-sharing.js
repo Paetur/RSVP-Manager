@@ -3,133 +3,17 @@
 
   const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
-  function create({ host, t, getHousehold, getEventName, getEventTimezone, getLanguage }) {
+  function create({ host, t, getHousehold, getEventTimezone, getLanguage }) {
     const store = window.RSVP_PHOTO_SHARING;
-    const photoAlbum = window.RSVP_PHOTO_ALBUM;
-    if (!host || !store || !photoAlbum) return null;
+    if (!host || !store || !window.RSVP_PHOTO_ALBUM || !window.RSVP_GUEST_PHOTO_ALBUMS) return null;
 
     const R = window.RSVP;
     const { dom, randomId, showStatus } = R;
-    const album = dom("section", { class: "panel guest-photo-album hidden" });
-    const albumHeading = dom("div", { class: "guest-photo-album-heading" });
-    const albumTitle = dom("h2", { id: "guestPhotoAlbumTitle" });
-    const albumHelp = dom("p", { class: "muted" });
-    const albumEntries = dom("div", { class: "guest-photo-album-groups" });
-    const previewKey = "guest-photo-album-preview";
-    let visiblePhotos = [], viewer;
-    let grouping = "household";
-    const groupMenu = photoAlbum.createGroupMenu({
-      R, T: t, name: "guestPhotoGrouping", className: "guest-photo-album-choice",
-      onChange(value) {
-        grouping = value;
-        renderAlbum(!album.classList.contains("hidden"));
-      },
-    });
-    albumHeading.append(albumTitle, groupMenu.node);
-    album.setAttribute("aria-labelledby", albumTitle.id);
-    album.append(albumHeading, albumHelp, albumEntries);
-
-    function photoDetails(photo) {
-      const { householdName, guestName, takenAt } = photo.attribution || {};
-      return [
-        ["Household", householdName || "—"],
-        ["Guest", guestName || "—"],
-        ["Date taken", photoAlbum.captureDateLabel(takenAt, R, getLanguage?.())],
-      ];
-    }
-
-    function renderPhoto(photo) {
-      const entry = dom("li", { class: "guest-photo-album-entry" });
-      entry.dataset.photoId = photo.id;
-      if (!photo.src) {
-        entry.textContent = photo.name;
-        return entry;
-      }
-      const label = t("interface.messages.pdf_print_preview") + " · " + photo.name;
-      const preview = dom("button", {
-        class: "guest-photo-album-open", type: "button", title: label,
-      });
-      preview.setAttribute("aria-label", label);
-      preview.setAttribute("aria-haspopup", "dialog");
-      const image = dom("img");
-      image.alt = "";
-      image.loading = "lazy";
-      image.decoding = "async";
-      let source = photo.thumbnailSrc || photo.src;
-      image.addEventListener("error", () => {
-        if (source !== photo.src) {
-          source = photo.src;
-          image.src = source;
-          return;
-        }
-        const url = new URL(photo.src, location.href);
-        if (url.origin !== location.origin && !store.safeAssetUrl?.(url.href)) return;
-        const download = dom("a", {}, photo.name);
-        download.href = url.href;
-        download.download = photo.name;
-        entry.replaceChildren(download);
-      });
-      image.src = source;
-      preview.addEventListener("click", () => {
-        const opened = photoAlbum.openPhoto({
-          R, T: t, photoId: photo.id, getPhotos: () => visiblePhotos, trigger: preview,
-          key: previewKey, getReviewDetails: photoDetails, allowDownload: true,
-        });
-        if (!opened) return;
-        viewer = opened;
-        viewer.dialog.addEventListener("close", () => {
-          if (viewer === opened) viewer = null;
-          if (!preview.isConnected && !album.classList.contains("hidden")) {
-            const current = [...albumEntries.querySelectorAll("[data-photo-id]")]
-              .find(node => node.dataset.photoId === photo.id);
-            (current?.querySelector("button, a") || groupMenu.node.querySelector("summary"))
-              ?.focus({ preventScroll: true });
-          }
-        }, { once: true });
-      });
-      preview.append(image);
-      entry.append(preview);
-      return entry;
-    }
-
-    function renderAlbum(visible) {
-      album.classList.toggle("hidden", !visible);
-      const photos = visible ? store.getAlbum() : [];
-      visiblePhotos = [];
-      albumEntries.replaceChildren();
-      groupMenu.node.classList.toggle("hidden", !photos.length);
-      if (!photos.length) groupMenu.close();
-      if (visible) {
-        albumTitle.textContent = t("interface.messages.photo_sharing_album");
-        albumHelp.textContent = t(photos.length ? "interface.messages.photo_sharing_guest_album_help" : "interface.messages.photo_sharing_guest_album_empty");
-      }
-      if (!photos.length) {
-        viewer?.refresh();
-        return;
-      }
-      groupMenu.render(grouping);
-      const attribution = { eventName: getEventName?.(), fallbackName: t("Guest photos") };
-      const groups = photoAlbum.groups(photos, {
-        R, T: t, grouping, language: getLanguage?.(), timeZone: getEventTimezone?.(), ...attribution,
-      });
-      visiblePhotos = groups.flatMap(group => group.photos);
-      for (const { label, photos: entries } of groups) {
-        const list = dom("ul", { class: "guest-photo-album-entries" });
-        list.append(...entries.map(renderPhoto));
-        if (label) {
-          const group = dom("section", { class: "guest-photo-album-group" });
-          group.append(dom("h3", {}, label), list);
-          albumEntries.append(group);
-        } else {
-          albumEntries.append(list);
-        }
-      }
-      viewer?.refresh();
-    }
-
-    const upload = dom("section", { class: "panel guest-photo-upload" });
-    const label = dom("span", { class: "eyebrow" });
-    const title = dom("h2", { id: "guestPhotoSharingTitle" });
+    const panel = dom("section", { class: "panel guest-photo-panel" });
+    const heading = dom("h2", { id: "guestPhotoHeading" });
+    const nav = dom("div", { class: "guest-photo-tabs" });
+    const upload = dom("section", { id: "guestPhotoUploadPanel", class: "guest-photo-upload" });
+    const title = dom("h3", { id: "guestPhotoSharingTitle" });
     const help = dom("p", { id: "guestPhotoSharingHelp", class: "muted" });
     const allowance = dom("div", { class: "guest-photo-allowance" });
     const use = dom("strong", { id: "guestPhotoSharingUsage" });
@@ -174,9 +58,10 @@
     };
     const receipts = [];
 
-    upload.setAttribute("aria-labelledby", title.id);
+    panel.setAttribute("aria-labelledby", heading.id);
+    nav.setAttribute("role", "tablist");
+    nav.setAttribute("aria-labelledby", heading.id);
     session.setAttribute("aria-labelledby", sessionTitle.id);
-    share.setAttribute("aria-describedby", help.id);
     meter.setAttribute("aria-labelledby", use.id);
     status.setAttribute("role", "status");
     success.setAttribute("role", "status");
@@ -188,8 +73,88 @@
     review.append(count, share, clear);
     allowance.append(use, meter, remaining);
     session.append(sessionTitle, sessionHelp, uploadList);
-    upload.append(label, title, help, allowance, controls, review, status, success, session);
-    host.append(upload, album);
+    upload.append(title, help, allowance, controls, review, status, success, session);
+    const gallery = window.RSVP_GUEST_PHOTO_ALBUMS.create({
+      R, t, store, getEventTimezone, getLanguage,
+      canShare: () => !choose.disabled,
+      onShare() {
+        selectTab("upload");
+        choose.focus({ preventScroll: true });
+        controls.scrollIntoView({ block: "center" });
+      },
+    });
+    panel.append(heading, nav, gallery.node, upload);
+    host.append(panel);
+
+    const tabs = {
+      albums: makeTab("albums", "Albums", "M3 6h18v15H3zM6 3h12M3 17l5-5 4 4 3-3 6 6M15 10h.1"),
+      all: makeTab("all", "All photos", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"),
+      upload: makeTab("upload", "interface.messages.photo_sharing_upload_photos", "M12 16V3M6 9l6-6 6 6M4 15v6h16v-6"),
+    };
+    let enabledTabs = [], selectedTab = null, inlineStatus = false;
+
+    function makeTab(key, label, icon) {
+      const button = dom("button", { type: "button", id: "guestPhotoTab-" + key });
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-controls", key === "upload" ? upload.id : gallery.node.id);
+      const text = dom("span");
+      button.append(photoIcon(icon), text);
+      button.addEventListener("click", () => selectTab(key));
+      button.addEventListener("keydown", event => {
+        const index = enabledTabs.indexOf(key);
+        const count = enabledTabs.length;
+        const next = {
+          ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        selectTab(enabledTabs[next]);
+        tabs[selectedTab].button.focus();
+      });
+      nav.append(button);
+      return { button, text, label };
+    }
+
+    function selectTab(key) {
+      if (!enabledTabs.includes(key)) return;
+      selectedTab = key;
+      if (key !== "upload") gallery.render(true, key);
+      showPanels();
+    }
+
+    function showPanels() {
+      const multiple = enabledTabs.length > 1;
+      const active = selectedTab || enabledTabs[0];
+      nav.classList.toggle("hidden", !multiple);
+      for (const [key, { button, text, label }] of Object.entries(tabs)) {
+        text.textContent = t(label);
+        button.classList.toggle("hidden", !enabledTabs.includes(key));
+        button.setAttribute("aria-selected", String(key === active));
+        button.tabIndex = key === active ? 0 : -1;
+      }
+      function show(node, visible, tab, fallback) {
+        node.classList.toggle("hidden", !visible);
+        node.setAttribute("role", multiple && tab ? "tabpanel" : "region");
+        node.setAttribute("aria-labelledby", multiple && tab ? tabs[tab].button.id : fallback);
+      }
+      const galleryTab = active === "upload" ? null : active;
+      show(gallery.node, !!galleryTab, galleryTab, "guestPhotoAlbumTitle");
+      show(upload, active === "upload" || inlineStatus, inlineStatus ? null : "upload",
+        inlineStatus ? title.id : tabs.upload.button.id);
+    }
+
+    function renderPanels(albumVisible, uploadsOpen, canChoose) {
+      const returnToGallery = !uploadsOpen && selectedTab === "upload";
+      const hasAlbums = gallery.render(albumVisible, returnToGallery ? "albums" : undefined);
+      const hasUpload = uploadsOpen && (canChoose || receipts.length > 0);
+      enabledTabs = [];
+      if (hasAlbums) enabledTabs.push("albums");
+      if (albumVisible) enabledTabs.push("all");
+      if (hasUpload) enabledTabs.push("upload");
+      if (!enabledTabs.includes(selectedTab)) selectedTab = null;
+      inlineStatus = uploadsOpen && !hasUpload;
+      showPanels();
+    }
 
     let previewCount = 0, photoNumber = 0, warning = null, visibleHousehold = null, visibleScope;
     let activeUpload = null;
@@ -255,22 +220,114 @@
         photographers.find(person => person.id === primaryGuestId) || photographers[0];
     }
 
-    function setPhotographers(select, people, selected) {
+    function setOptions(select, items, selected) {
       const options = Array.from(select.options);
-      if (options.length !== people.length || options.some((option, index) =>
-        option.value !== people[index].id || option.text !== people[index].name)) {
-        select.replaceChildren(...people.map(person => dom("option", { value: person.id }, person.name)));
+      if (options.length !== items.length || options.some((option, index) =>
+        option.value !== items[index].id || option.textContent !== items[index].name)) {
+        select.replaceChildren(...items.map(item => dom("option", { value: item.id }, item.name)));
       }
-      if (select.value !== selected) select.value = selected || "";
+      const value = items.some(item => item.id === selected) ? selected : "";
+      if (select.value !== value) select.value = value;
     }
 
-    function createDeleteIcon() {
+    function createDetails(receipt) {
+      const node = dom("div", { class: "guest-photo-upload-info hidden" });
+      const description = dom("span", { class: "small guest-photo-caption" });
+      const edit = dom("button", { type: "button", class: "text-button" });
+      const editor = dom("div", { class: "guest-photo-upload-editor" });
+      const caption = dom("textarea", { id: "guestPhotoCaption" + receipt.number });
+      caption.rows = 2;
+      caption.maxLength = 1000;
+      const captionTitle = dom("label", { class: "small" });
+      captionTitle.htmlFor = caption.id;
+      const hint = dom("span", { class: "small muted" });
+      const actions = dom("div", { class: "form-actions" });
+      const cancel = dom("button", { type: "button", class: "btn secondary" });
+      const save = dom("button", { type: "button", class: "btn" });
+      const feedback = dom("span", { class: "small" });
+      feedback.setAttribute("role", "status");
+      actions.append(cancel, save);
+      editor.append(captionTitle, caption, hint, actions);
+      node.append(description, edit, editor, feedback);
+      let savedCaption = "", message = "";
+      let editing = false, queued = false;
+
+      function render() {
+        const editable = store.getSettings().albumPreferences?.allowCaptions && !receipt.locked && !receipt.deletePending &&
+          (visibleScope?.preview || canManage(receipt) || receipt.phase !== "uploaded" && (receipt.phase !== "failed" || canRetry(receipt)));
+        node.classList.toggle("hidden", !editable);
+        if (!editable) return;
+        description.textContent = savedCaption;
+        description.classList.toggle("hidden", editing || !description.textContent);
+        edit.textContent = savedCaption ? t("Edit caption") : t("Add a caption");
+        edit.setAttribute("aria-label", edit.textContent + " · " + receipt.name.textContent);
+        edit.classList.toggle("hidden", editing);
+        editor.classList.toggle("hidden", !editing);
+        if (editing) {
+          captionTitle.textContent = t("Caption (optional)");
+          hint.classList.toggle("hidden", !!visibleScope?.preview);
+          hint.textContent = t("Other guests can read this after approval.");
+          cancel.textContent = t("Cancel");
+          save.textContent = t("Save");
+          const sending = receipt.busy === "details";
+          save.disabled = !!receipt.busy || queued;
+          cancel.disabled = sending;
+          caption.disabled = sending || queued;
+        }
+        feedback.textContent = queued ? t("Waiting for upload to finish…") : message;
+        feedback.classList.toggle("hidden", !feedback.textContent);
+      }
+
+      async function persist() {
+        if (!editing || receipt.busy || !receipts.includes(receipt)) return;
+        if (!visibleScope?.preview && !canManage(receipt)) {
+          queued = true;
+          render();
+          return;
+        }
+        queued = false;
+        if (!store.getSettings().albumPreferences?.allowCaptions) return;
+        const value = caption.value.trim();
+        const focused = node.contains(document.activeElement);
+        let result = { ok: true };
+        if (!visibleScope?.preview && value !== savedCaption)
+          result = await mutateReceipt(receipt, "details", details => store.editGuestDetails({ ...details, caption: value }));
+        if (!result) return;
+        if (result.ok) {
+          savedCaption = value;
+          editing = false;
+          message = visibleScope?.preview ? "" : t("Saved for review.");
+        } else message = t("Could not save changes. Please try again.");
+        feedback.classList.toggle("photo-sharing-error", !result.ok);
+        renderReceipt(receipt, store.getSettings().uploadsOpen, credits().photographers);
+        if (focused && !receipt.locked && (document.activeElement === document.body || node.contains(document.activeElement)))
+          (editing ? save : edit).focus({ preventScroll: true });
+      }
+
+      edit.addEventListener("click", () => {
+        editing = true;
+        message = "";
+        caption.value = savedCaption;
+        render();
+        caption.focus();
+      });
+      cancel.addEventListener("click", () => {
+        editing = queued = false;
+        message = "";
+        render();
+        edit.focus({ preventScroll: true });
+      });
+      save.addEventListener("click", () => void persist());
+      return { node, render, uploaded() { if (queued) void persist(); } };
+    }
+
+    function photoIcon(pathData) {
       const namespace = "http://www.w3.org/2000/svg";
       const icon = document.createElementNS(namespace, "svg");
       icon.setAttribute("viewBox", "0 0 24 24");
       icon.setAttribute("aria-hidden", "true");
       const path = document.createElementNS(namespace, "path");
-      path.setAttribute("d", "M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6");
+      path.setAttribute("d", pathData);
       icon.append(path);
       return icon;
     }
@@ -309,11 +366,12 @@
       const feedback = dom("span", { class: "guest-photo-receipt-feedback hidden" });
       feedback.setAttribute("role", "status");
       const preparation = dom("span", { class: "small muted hidden" });
-      remove.append(createDeleteIcon());
+      remove.append(photoIcon("M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6"));
       const actions = dom("div", { class: "guest-photo-upload-actions" });
       actions.append(retry, remove);
       const receipt = { batch, number, row, name, stage, byteCount, progress, retry, photographer, remove, feedback, preparation, thumb,
         photographerId: batch.photographerId, photographerName: batch.photographerName, phase: "queued" };
+      receipt.details = createDetails(receipt);
       setPhotoPreview(receipt, file);
       retry.addEventListener("click", () => void startUpload(batch, index));
       photographer.addEventListener("change", () => void editPhotographer(receipt));
@@ -323,7 +381,7 @@
       });
       transferState.append(stage, byteCount);
       details.append(name, transferState, progress, preparation, feedback);
-      row.append(thumb, details, photographer, actions);
+      row.append(thumb, details, photographer, actions, receipt.details.node);
       uploadList.append(row);
       receipts.push(receipt);
       return receipt;
@@ -335,7 +393,7 @@
       const transfer = phase === "uploading" || ((phase === "verifying" || phase === "paused") && complete) ? receipt.transfer : null;
       const labelKey = phase === "failed" && ["size", "preparation"].includes(receipt.reason)
         ? errorLabels[receipt.reason] : progressLabels[phase];
-      const label = receipt.busy === "delete" ? guestText("deleting_photo") :
+      const label = visibleScope?.preview ? t("Preview") : receipt.busy === "delete" ? guestText("deleting_photo") :
         receipt.deletePending ? t("interface.messages.photo_sharing_delete_pending") : t(labelKey, {
           limit: store.getSettings().uploadPreferences.maxBytes / (1024 * 1024),
         });
@@ -375,11 +433,12 @@
         const people = receipt.photographerId && !roster.some(person => person.id === receipt.photographerId)
           ? [{ id: receipt.photographerId, name: receipt.photographerName || "—" }, ...roster] : roster;
         const selected = receipt.busy === "photographer" ? photographer.value : receipt.photographerId;
-        setPhotographers(photographer, people, selected);
+        setOptions(photographer, people, selected);
       }
       const text = receipt.error ? guestText(receipt.error) : "";
       feedback.classList.toggle("hidden", !text);
       if (feedback.textContent !== text) feedback.textContent = text;
+      receipt.details.render();
     }
 
     function canManage(receipt) {
@@ -387,7 +446,7 @@
     }
 
     async function mutateReceipt(receipt, action, perform) {
-      if (!canManage(receipt) || activeUpload || receipt.busy || !receipts.includes(receipt)) return null;
+      if (!canManage(receipt) || (activeUpload && action !== "details") || receipt.busy || !receipts.includes(receipt)) return null;
       receipt.busy = action;
       receipt.error = null;
       render();
@@ -469,34 +528,41 @@
     function render() {
       const { settings, household, used, limit, left, scope } = current();
       const available = !!(household && store.isDestinationReady(settings));
+      const uploadsOpen = available && settings.uploadsOpen;
       const albumVisible = !!(household && settings.albumEnabled && store.isAlbumReady(settings));
-      if (visibleHousehold !== household?.id || visibleScope !== scope || !available) clearSession();
+      const changed = visibleHousehold !== household?.id || visibleScope !== scope;
+      if (changed) selectedTab = null;
+      if (changed || !available) clearSession();
       visibleHousehold = household?.id;
       visibleScope = scope;
-      host.classList.toggle("hidden", !available && !albumVisible);
-      upload.classList.toggle("hidden", !available);
-      if (!available) {
-        renderAlbum(albumVisible);
+      host.classList.toggle("hidden", !uploadsOpen && !albumVisible);
+      heading.textContent = t("interface.messages.photo_sharing");
+      if (!uploadsOpen) {
+        // An RSVP stage change can temporarily hide uploads while access refreshes.
+        // Keep this invitation's receipts in case uploads reopen during the visit.
+        window.RSVP_POPUPS?.get(deleteKey)?.close();
+        choose.disabled = fileInput.disabled = true;
+        renderPanels(albumVisible, false, false);
         return;
       }
 
       const preview = scope?.preview === true;
-      const canChoose = settings.uploadsOpen && left > 0;
+      const canChoose = left > 0;
       fileInput.accept = store.acceptTypes;
       const roster = credits();
       const { photographers } = roster;
       photographerId = selectedPhotographer(roster)?.id || null;
-      label.textContent = t("interface.messages.photo_sharing");
+      title.classList.toggle("hidden", canChoose);
+      help.classList.toggle("hidden", canChoose && preview);
       allowance.classList.toggle("hidden", !canChoose);
       if (canChoose) {
-        title.textContent = guestText("title");
-        help.textContent = preview ? t("interface.messages.guest_preview_discard") : guestText("auto_upload_help");
+        help.textContent = preview ? "" : guestText("auto_upload_help");
         use.textContent = guestText("limit", { used, limit });
         remaining.textContent = guestText(left === 1 ? "available_one" : "available", { remaining: left });
         meter.max = Math.max(1, limit);
         meter.value = Math.min(used, limit);
       } else {
-        title.textContent = guestText(settings.uploadsOpen ? "full" : "uploads_closed");
+        title.textContent = guestText("full");
         help.textContent = guestText(used === 1 ? "household_total_one" : "household_total", { count: used });
         if (warning?.key === errorLabels.limit) warning = null;
       }
@@ -507,18 +573,18 @@
       batchCredit.classList.toggle("hidden", preview || photographers.length < 2);
       batchPhotographer.disabled = choose.disabled;
       batchLabel.textContent = guestText("batch_photographer_hint");
-      setPhotographers(batchPhotographer, photographers, photographerId);
+      setOptions(batchPhotographer, photographers, photographerId);
       review.classList.toggle("hidden", !preview || !canChoose || !previewCount);
       count.textContent = t("interface.messages.photo_sharing_selected", { count: previewCount });
       share.textContent = t("interface.messages.photo_sharing_share");
       share.disabled = true;
       clear.textContent = t("Cancel");
-      session.classList.toggle("hidden", preview || !receipts.length);
+      session.classList.toggle("hidden", !receipts.length);
       sessionTitle.textContent = t("interface.messages.photo_sharing_guest_session_uploads");
       sessionHelp.textContent = t("interface.messages.photo_sharing_guest_session_help");
       for (const receipt of receipts) renderReceipt(receipt, settings.uploadsOpen, photographers);
       renderUploadStatus();
-      renderAlbum(albumVisible);
+      renderPanels(albumVisible, true, canChoose);
     }
 
     function warningFor(reason, remaining) {
@@ -531,10 +597,13 @@
     function addFiles(picked) {
       const { left, settings, scope } = current();
       if (!scope || !settings.uploadsOpen || activeUpload) return;
+      if (enabledTabs.length === 1 && enabledTabs[0] === "upload") selectedTab = "upload";
       const available = Math.max(0, Math.min(left, store.maxFilesPerBatch) - previewCount);
       const { files, reason } = store.prepareUploadFiles(picked, available);
       warning = warningFor(reason, available);
       if (scope.preview) {
+        const batch = { id: randomId(), files: [] };
+        for (const [index, { file }] of files.entries()) createReceipt(batch, index, file).phase = "uploaded";
         previewCount += files.length;
         render();
       } else if (files.length) {
@@ -559,9 +628,7 @@
       if (picked.length) addFiles(picked);
     });
     clear.addEventListener("click", () => {
-      previewCount = 0;
-      warning = null;
-      flashNotice();
+      clearSession();
       render();
       choose.focus();
     });
@@ -620,6 +687,7 @@
             if (!shouldContinue()) return;
             Object.assign(batch.receipts[index], { id, token: receiptToken });
             showProgress({ index, phase: "uploaded" });
+            batch.receipts[index].details.uploaded();
           },
         });
       } catch (_) {

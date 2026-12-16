@@ -1,7 +1,7 @@
 // HTTP boundary only: synthetic adapters, no network, provider send, or credentials.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { shortcutHandler } from "../supabase/functions/invitation-shortcuts/handler.mjs";
+import { shortcutHandler } from "../supabase/functions/invitation-shortcuts/handler.ts";
 
 const base = "https://synthetic.invalid/functions/v1/invitation-shortcuts";
 const origin = "https://example.invalid";

@@ -433,8 +433,8 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       assert.equal(await page.evaluate(() => window.__calls.some(c => c.name === "admin_save_delivery")), false, "opening Invites does not save a delivery");
       if (width < 512) {
         // The compact phone profile hides Service until an administrator shows it.
-        const view = page.locator("#inviteShownFieldsHost .invite-shown-fields");
-        await view.locator("summary").click();
+        const view = page.locator("#inviteShownFieldsHost");
+        await page.locator("#inviteViewOptions").click();
         const service = view.locator('button[data-value="serviceInfo"]');
         if (await service.getAttribute("aria-pressed") === "false") await service.click();
         await page.keyboard.press("Escape");

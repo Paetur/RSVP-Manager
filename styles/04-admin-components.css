@@ -388,12 +388,12 @@ summary.rsvp-history-entry-summary::before {
 }
 
 /* Dense navigation and single-line food disclosures. */
-#adminApp .admin-main-tabs button {
+#adminApp .admin-primary-tabs button {
   font-size: 0.82rem !important;
   padding: 8px 12px !important;
   min-height: 38px;
 }
-#adminApp .admin-main-tabs {
+#adminApp .admin-primary-tabs {
   gap: 4px;
 }
 .food-compact-item {
@@ -854,23 +854,6 @@ summary.rsvp-history-entry-summary::before {
 #translationForm.food-matrix-active > :nth-child(n + 3) {
   display: none !important;
 }
-.food-translation-picker {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0;
-}
-.food-translation-picker label {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.food-translation-picker select {
-  width: 100%;
-}
-[data-panel="language"] > .panel {
-  min-width: 0;
-}
 .food-translation-grid {
   min-width: 0;
   max-width: 100%;
@@ -1245,33 +1228,63 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   outline: 2px solid var(--teal);
   outline-offset: -2px;
 }
-:is(.settings-language-tabs, .settings-interface-tabs) {
-  margin-bottom: 0;
+/* The section menu sits between the main tabs and its content panel. */
+.section-workspace,
+.section-pane {
+  min-width: 0;
 }
-.settings-interface-tabs {
+#adminApp .section-workspace .panel.section-pane {
+  padding: 20px;
+  border-radius: 14px;
+}
+.section-workspace > .section-pane[hidden] {
+  display: none;
+}
+.section-workspace .translation-tabs {
   min-width: 0;
   max-width: 100%;
+  flex-wrap: nowrap;
   scroll-padding-inline: 14px;
   scrollbar-width: thin;
   /* Local layers cover each shadow when that edge is in view. */
   background:
-    linear-gradient(to right, var(--paper) 50%, transparent) left / 28px 100% no-repeat local,
-    linear-gradient(to left, var(--paper) 50%, transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to right, var(--tab-surface, var(--white)) 50%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--tab-surface, var(--white)) 50%, transparent) right / 28px 100% no-repeat local,
     linear-gradient(to right, var(--line), transparent) left / 14px 100% no-repeat scroll,
     linear-gradient(to left, var(--line), transparent) right / 14px 100% no-repeat scroll;
 }
-:is(.database-tabs, .venue-tabs, .settings-language-tabs, .settings-interface-tabs, .interface-edit-tabs) button {
+.section-tabs {
+  --tab-surface: var(--paper);
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 0;
+}
+:is(.section-tabs, .venue-tabs, .interface-edit-tabs) button {
   min-height: 44px;
   padding-inline: 14px;
   border-radius: 7px 7px 0 0;
 }
-@media (max-width: 700px) {
-  .settings-interface-tabs { gap: 4px; }
-  .settings-interface-tabs button { padding-inline: 10px; font-size: .83rem; }
-}
-:is(.database-tabs, .venue-tabs, .interface-edit-tabs) button.active {
+:is(.section-workspace .translation-tabs, .venue-tabs) button.active {
   background: var(--light);
   color: var(--action-text);
+}
+.section-tabs button {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: .9rem;
+}
+.section-tabs button.active {
+  border-color: color-mix(in srgb, var(--action-text) 45%, var(--line));
+}
+.section-tabs button.active::after {
+  content: none;
+}
+@media (hover: hover) {
+  .section-tabs button:not(:disabled):hover { background: var(--light); color: var(--action-text); }
+}
+@media (max-width: 700px) {
+  #adminApp .section-workspace .panel.section-pane { padding: 16px; }
+  .section-tabs button { padding-inline: 10px; font-size: .83rem; }
 }
 .translation-search {
   display: grid;
@@ -1674,8 +1687,9 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   font-size: 0.72rem;
   min-height: 32px;
 }
-#adminApp .admin-main-tabs {
-  scroll-behavior: smooth;
+/* Languages rebuilds its tabs as Search appears. Animated scrolling can leave the selected tab clipped in WebKit. */
+#adminApp .admin-main-tabs { scroll-behavior: smooth; }
+#adminApp .admin-primary-tabs {
   scroll-padding-inline: 12px;
   background:
     linear-gradient(to right, var(--paper), transparent 16px),
@@ -1684,8 +1698,6 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
 }
 .wording-category-tabs {
   gap: 5px;
-  flex-wrap: wrap;
-  overflow-x: visible;
   margin-top: -4px;
 }
 .wording-category-tabs button {
@@ -1796,13 +1808,6 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
 .form-feedback[data-state="error"] {
   color: var(--danger, #b85248);
 }
-.venue-workspace {
-  min-width: 0;
-}
-.venue-workspace > [role="tabpanel"][hidden] {
-  display: none;
-}
-
 .record-read-grid {
   display: grid;
   grid-template-columns: minmax(110px, 0.35fr) minmax(0, 1fr);

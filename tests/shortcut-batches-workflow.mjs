@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { shortcutHandler } from "../supabase/functions/invitation-shortcuts/handler.mjs";
+import { shortcutHandler } from "../supabase/functions/invitation-shortcuts/handler.ts";
 const require = createRequire(import.meta.url);
 const { createShortcutFixture } = require("./helpers/shortcut-fixture.cjs");
 const f = await createShortcutFixture({ count: 6 });

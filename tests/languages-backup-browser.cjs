@@ -227,18 +227,29 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await preview.getByRole('link',{name:'Sample household',exact:true}).click();
  await preview.getByRole('heading',{name:'Sample household'}).waitFor();
  const choosePhotos=preview.getByRole('button',{name:'Choose photos',exact:true});
- await choosePhotos.waitFor();
- await preview.getByRole('heading',{name:'Guest album',exact:true}).waitFor();
+ const sharing=preview.locator('#guestPhotoSharing');
+ const openUploads=async()=>{
+  await sharing.getByRole('tab',{name:'All photos',exact:true,selected:true}).waitFor();
+  assert.equal(await choosePhotos.isHidden(),true,'each preview household starts on the gallery');
+  await sharing.getByRole('tab',{name:'Upload photos',exact:true}).click();
+  await choosePhotos.waitFor();
+  assert.equal(await sharing.locator('.guest-photo-album').isHidden(),true);
+ };
+ await sharing.getByRole('heading',{name:'Photo Sharing',exact:true}).waitFor();
  const albumPhoto=preview.locator('[data-photo-id="preview-approved"] img');
  await albumPhoto.waitFor();
  await albumPhoto.scrollIntoViewIfNeeded();
  await preview.waitForFunction(()=>document.querySelector('[data-photo-id="preview-approved"] img')?.naturalWidth>0);
  assert.equal(await preview.locator('[data-photo-id="preview-pending"]').count(),0);
  assert.deepEqual(previewPhotoRequests[0],{body:{action:'preview-state',householdId:null},authorization:'Bearer synthetic-session-token'});
+ await openUploads();
  await preview.locator('.guest-photo-upload input[type=file]').setInputFiles({name:'try.jpg',mimeType:'image/jpeg',buffer:Buffer.alloc(32)});
  const sharePhotos=preview.getByRole('button',{name:'Share selected photos',exact:true});
  await sharePhotos.waitFor();
  assert.equal(await sharePhotos.isDisabled(),true);
+ await preview.locator('.guest-photo-selection').getByRole('button',{name:'Cancel',exact:true}).click();
+ assert.equal(await choosePhotos.evaluate(node=>node===document.activeElement),true,'cancel keeps uploads open and returns focus to the picker');
+ assert.equal(await sharePhotos.isHidden(),true);
  assert.deepEqual(await preview.evaluate(()=>RSVP_PHOTO_SHARING.uploadFiles({
   householdId:'sample',files:[new File(['test'],'try.jpg',{type:'image/jpeg'})],uploadId:crypto.randomUUID(),
  })),{ok:false,reason:'closed'});
@@ -286,7 +297,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  const target=await preview.evaluate(()=>fixtures.households[0].id);
  await preview.goto(base+'/#guest-preview='+target);
  await preview.getByRole('heading',{name:'Example household'}).waitFor();
- await choosePhotos.waitFor();
+ await openUploads();
  assert.deepEqual(previewPhotoRequests.at(-1),{body:{action:'preview-state',householdId:target},authorization:'Bearer synthetic-session-token'});
  assert.equal(await preview.evaluate(()=>window.__previewRequests[0].p_sample),false);
  await preview.evaluate(()=>sessionStorage.setItem('denyPreview','true'));

@@ -106,6 +106,7 @@ const wordingInvoke=client.functions.invoke;client.functions.invoke=async(name,r
       const rows = page.locator("#inviteRows [data-invite-household]");
       const rowIds = () => rows.evaluateAll(nodes => nodes.map(node => node.dataset.inviteHousehold));
       const allHouseholdIds = await rowIds();
+      await page.locator("#inviteOverviewToggle").click();
       const beforeFilters = await page.evaluate(reportingState);
       const answers = new Map(JSON.parse(beforeFilters.fixtures).households.map(household =>
         [household.id, household.food_interest ?? null]));

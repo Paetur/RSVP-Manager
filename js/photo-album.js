@@ -88,10 +88,11 @@
   }
 
   function createGroupMenu({ R, T, name, className, onChange, options = groupingOptions,
-    heading = () => T("Group by"), closeOnChange = false }) {
+    heading = () => T("Group by"), closeOnChange = false, selectionLabel }) {
     const node = R.dom("details", { class: "template-choice invite-toolbar-choice photo-album-group-choice " + className });
     const summary = R.dom("summary");
     const title = R.dom("span", { class: "filter-choice-label" });
+    const selected = selectionLabel && R.dom("strong", { class: "order-choice-value" });
     const popup = R.dom("div", { class: "template-choice-menu" });
     const fieldset = R.dom("fieldset", { class: "invite-layout-choices invite-grouping-choices" });
     const legend = R.dom("legend", { class: "sr-only" });
@@ -114,6 +115,10 @@
       return { radio, caption, label, value };
     });
     summary.append(title);
+    if (selected) {
+      node.classList.add("order-choice");
+      summary.append(selected);
+    }
     popup.append(fieldset);
     node.append(summary, popup);
 
@@ -147,6 +152,7 @@
       for (const { radio, caption, label, value: option } of choices) {
         radio.checked = value === option;
         caption.textContent = T(label);
+        if (selected && radio.checked) selected.textContent = selectionLabel(caption.textContent, option);
       }
     }
     function close() {
@@ -192,7 +198,7 @@
   }
 
   function openPhoto({ R, T, photoId, getPhotos, trigger, key, allowDownload = false,
-    getReviewDetails, getReviewActions, preserveAdminImage = false }) {
+    getDownloadSrc, getReviewDetails, getReviewActions, getDiscussion, preserveAdminImage = false }) {
     const popups = window.RSVP_POPUPS;
     const available = () => getPhotos().filter(photo => photo.src);
     if (!popups || popups.get(key) || !available().some(photo => photo.id === photoId)) return;
@@ -205,6 +211,7 @@
     position.setAttribute("role", "status");
     const actions = R.dom("div", { class: "form-actions photo-viewer-actions" });
     const reviewPanel = R.dom("div", { class: "photo-viewer-review-panel" });
+    const discussion = getDiscussion && R.dom("div", { class: "guest-photo-discussion" });
     reviewPanel.classList.toggle("photo-viewer-metadata-only", !getReviewActions);
     const reviewDetails = R.dom("dl", { class: "photo-viewer-review-details" });
     const reviewControls = R.dom("div", { class: "photo-viewer-review-controls" });
@@ -260,7 +267,8 @@
 
     function displayPhoto(photo) {
       const source = preserveAdminImage ? adminMediaIdentity(photo.src) : photo.src;
-      const href = trustedPhotoUrl(photo.src);
+      const downloadSrc = getDownloadSrc ? getDownloadSrc(photo) : allowDownload && photo.src;
+      const href = downloadSrc && trustedPhotoUrl(downloadSrc);
       download.hidden = !href;
       if (href) {
         if (download.getAttribute("href") !== href) download.href = href;
@@ -282,7 +290,10 @@
           image.src = latestUrl;
           return;
         }
-        if (!latestUrl) return;
+        if (!latestUrl) {
+          image.replaceWith(R.dom("span", { class: "muted" }, T("Photo sharing is unavailable.")));
+          return;
+        }
         const fallback = R.dom("a", { class: "btn secondary" }, T("Download"));
         fallback.href = latestUrl;
         fallback.download = photo.name;
@@ -336,6 +347,12 @@
         }));
       }
       if (getReviewActions) updateReviewActions(photo, focusAction);
+      if (getDiscussion) {
+        const thread = getDiscussion(photo);
+        discussion.hidden = !thread;
+        if (!thread) discussion.replaceChildren();
+        else if (discussion.firstElementChild !== thread) discussion.replaceChildren(thread);
+      }
       const count = `${index + 1} / ${photos.length}`;
       if (position.textContent !== count) position.textContent = count;
       const focus = document.activeElement;
@@ -365,19 +382,20 @@
         return;
       }
       const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (!step) return;
+      if (!step || event.target.closest("textarea, input, select, [contenteditable]")) return;
       event.preventDefault();
       event.stopPropagation();
       move(step);
     }, true);
     if (getReviewActions && !getReviewDetails) actions.append(reviewActions);
-    if (allowDownload) actions.append(download);
+    if (allowDownload || getDownloadSrc) actions.append(download);
     actions.append(close);
     frame.append(picture, previous, next);
     footer.append(position, actions);
     dialog.setAttribute("aria-labelledby", title.id);
     dialog.append(title, frame);
     if (getReviewDetails) dialog.append(reviewPanel);
+    if (discussion) dialog.append(discussion);
     dialog.append(footer);
     if (getReviewActions) dialog.append(feedback);
     refresh();

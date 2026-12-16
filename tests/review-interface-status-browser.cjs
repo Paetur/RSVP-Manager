@@ -42,8 +42,9 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    await routeSyntheticSdk(page,mock+'\n'+extra+'\n'+behavior);
    await page.goto('http://127.0.0.1:'+server.address().port+'/admin/');
    await page.waitForFunction(()=>Boolean(document.querySelector('#inviteOverviewCounts .invite-stat-row')));
-   assert.equal(await page.locator('[data-panel=invites] #inviteGroupBy').count(),0,'grouping moved out of Invites');
-   assert.equal(await page.locator('#inviteShownFieldsHost .invite-shown-fields').count(),1);
+   assert.equal(await page.locator('[data-panel=invites] #inviteGroupBy').count(),0,'the saved grouping editor stays in Settings');
+   assert.equal(await page.locator('#inviteOrderMenus > details#inviteView > #inviteShownFieldsHost').count(),1);
+   await page.locator('#inviteOverviewToggle').click();
    const heading=page.locator('.invite-box-heading'),counts=page.locator('#inviteOverviewCounts');
    assert.equal(await counts.evaluate(node=>Boolean(node.closest('#statsGrid .stat-card'))),true,'status counts live in their summary card');
    assert.ok((await counts.boundingBox()).y < (await heading.boundingBox()).y,'summary cards sit above the Invites list header');
@@ -68,7 +69,7 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    await selectInterfaceSettingsTab(page,'invites');
    assert.equal(await page.locator('#invitesAppearanceForm').isVisible(),true);
    assert.equal(await page.locator('[data-settings-card="invites-appearance"] [data-local-edit]').count(),0);
-   assert.deepEqual(await page.locator('#inviteGroupBy label').allTextContents(),['Aa-Zz','Relational','Service']);
+   assert.deepEqual(await page.locator('#inviteGroupBy label').allTextContents(),['None','Relational','Service']);
    const screens=['phone','tablet','desktop'];
    const savedProfiles=()=>page.evaluate(keys=>Object.fromEntries(keys.map(key=>[key,window.RSVP_ADMIN_PREFERENCES.getInvitesProfile(key)])),screens);
    const startingDefaults={grouped:'service',showText:true,invitesProfiles:await savedProfiles()};
@@ -97,6 +98,8 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(profile.user_metadata.unrelated,'preserved');
    await page.locator('#mainSectionToggle').click();await page.locator('[data-tab=invites]').click();
    assert.equal(await page.locator('#inviteRows .invite-overview-group').count(),0,'saved flat grouping applies');
+   const activeGrouping=page.locator('#inviteQuickGrouping > summary strong');
+   assert.equal(await activeGrouping.innerText(),'None','the toolbar reflects the saved grouping');
    await page.locator('#settingsToggle').click();await selectInterfaceSettingsTab(page,'invites');
    await page.locator('#inviteGroupBy [data-invite-grouping="relational"]').check();await page.locator('#cancelInvitesAppearance').click();
    assert.equal(await page.locator('#inviteGroupBy [data-invite-grouping="relational"]').isChecked(),false);
@@ -122,6 +125,7 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.ok(await page.locator('#inviteRows .invite-overview-group[data-invite-service]').count()>0,'saved service grouping renders service boxes');
    await page.reload();await page.waitForFunction(()=>Boolean(document.querySelector('#inviteOverviewCounts .invite-stat-row')));
    assert.equal(await page.evaluate(()=>window.RSVP_ADMIN_PREFERENCES.invitesGrouping),'service','saved service grouping survives reload');
+   assert.equal(await activeGrouping.innerText(),'Service','the toolbar reflects the saved grouping after reload');
    await page.locator('#settingsToggle').click();await selectInterfaceSettingsTab(page,'invites');
    await page.locator('#inviteGroupBy [data-invite-grouping="relational"]').check();await page.locator('#saveInvitesAppearance').click();await page.locator('#invitesAppearanceStatus[data-state=saved]').waitFor({state:'attached'});
    const requiredKeys=['serviceInfo','delivery'];
@@ -367,7 +371,7 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    const disclosure=page.locator('#settingsEventMessages #notificationSettingsHost');
    assert.equal(await disclosure.locator('details.notification-settings-disclosure').count(),0,'Event messages uses a standard card');
    assert.equal(await disclosure.locator(':scope > .settings-card-heading').isVisible(),true);
-   assert.equal(await disclosure.locator(':scope > [role=tablist]').isVisible(),true);
+   assert.equal(await disclosure.locator(':scope > .settings-card-heading > [role=tablist]').isVisible(),true);
    const wide=page.locator('[data-settings-card="notification-preferences:wide"]'),phone=page.locator('[data-settings-card="notification-preferences:phone"]');
    const range=disclosure.locator('#notification-screen-range');
    const selectMode=async mode=>{await page.locator('button[data-notification-mode='+mode+']').click();};
@@ -428,12 +432,15 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    await refreshFixture(page);await page.waitForFunction(()=>!document.getElementById('refreshButton').disabled);
    assert.equal(await page.locator('#bulkInvitesHost').isVisible(),false);
    const toolbarGap=await page.locator('#inviteRows').evaluate(rows=>{
-    const controls=document.querySelectorAll('#inviteQuickGrouping summary, #inviteShownFieldsHost summary, #inviteSelectionToggle, #inviteSearchToggle');
+    const controls=document.querySelectorAll('#inviteQuickGrouping > summary, #inviteSort > summary, #inviteViewOptions, #inviteMoreFilters, #inviteSelectionToggle, #inviteSearchToggle, [data-invite-quick]');
     return rows.getBoundingClientRect().top-Math.max(...Array.from(controls,control=>control.getBoundingClientRect().bottom));
    });
    assert.ok(toolbarGap>=5.5,`Invites toolbar clears the list at ${width}px: ${toolbarGap}px`);
-   await page.locator('#inviteQuickGrouping summary').click();
-   assert.equal(await page.locator('#inviteQuickGrouping').getByRole('radio',{name:'Aa-Zz',exact:true}).isVisible(),true);
+   await page.locator('#inviteQuickGrouping > summary').click();
+   assert.equal(await page.locator('#inviteQuickGrouping').getByRole('radio',{name:'None',exact:true}).isVisible(),true);
+   await page.locator('#inviteViewOptions').click();
+   assert.equal(await page.locator('#inviteQuickGrouping').evaluate(menu=>menu.open),false);
+   assert.equal(await page.locator('#inviteShownFieldsHost button[data-value]').first().isVisible(),true);
    assert.deepEqual(errors,[]);await page.close();
   }
   console.log('PASS Interface choices, independent three-screen Invites profiles and row fields, legacy metadata, account reset points, Save/Cancel/retry/reload/account isolation, and Status mode keyboard/draft/failure/pending/permission/focus at phone and desktop widths.');

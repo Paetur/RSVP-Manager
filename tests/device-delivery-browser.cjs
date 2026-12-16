@@ -56,6 +56,7 @@ async function run(type){
   const before = await page.evaluate(()=>JSON.stringify(fixtures.invitation_send_queue));
   const action = page.locator('#bulkInvitesHost');
   assert.equal(await page.evaluate(()=>window.__calls.some(c=>c.name==='admin_save_delivery')),false,'opening Invites does not create a delivery');
+  await page.locator('#inviteOverviewToggle').click();
   await page.locator('[data-invite-filter="needs-draft"]').click();
   await ensureInviteSelection(page);
   await page.locator('[data-bulk-select-all]').check();

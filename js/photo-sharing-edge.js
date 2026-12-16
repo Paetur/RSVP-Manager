@@ -155,6 +155,24 @@
     return Array.isArray(ids) && ids.every(id => typeof id === "string") ? ids : null;
   }
 
+  function readAlbums(settings) {
+    const prefs = settings.albumPreferences;
+    if (!prefs || typeof prefs !== "object") return {};
+    const albumPreferences = {
+      albumsEnabled: prefs.albumsEnabled === true, allowSuggestions: prefs.allowSuggestions === true,
+      allowCaptions: prefs.allowCaptions === true, allowComments: prefs.allowComments === true,
+      requireCommentApproval: prefs.requireCommentApproval !== false, showPhotographer: prefs.showPhotographer === true,
+      allowDownloads: prefs.allowDownloads === true, highlightNew: prefs.highlightNew === true,
+    };
+    const albums = (Array.isArray(settings.albums) ? settings.albums : [])
+      .filter(album => typeof album?.id === "string" && typeof album.title === "string")
+      .map(({ id, title, description, coverId }) => ({
+        id, title, description: typeof description === "string" ? description : "",
+        coverId: typeof coverId === "string" ? coverId : null,
+      }));
+    return { albumPreferences, albums };
+  }
+
   function readPhoto(photo) {
     if (typeof photo?.id !== "string" || typeof photo.name !== "string" ||
         !["pending", "approved", "hidden"].includes(photo.status) ||
@@ -167,9 +185,16 @@
       thumbnailSrc: safeAssetUrl(photo.thumbnailUrl),
       source: photo.source,
       uploadedAt: photo.uploadedAt,
+      approvedAt: typeof photo.approvedAt === "string" ? photo.approvedAt : null,
+      albumIds: readManualOrder(photo.albumIds) || [],
+      comment: typeof photo.comment === "string" ? photo.comment : "",
+      comments: (Array.isArray(photo.comments) ? photo.comments : [])
+        .filter(note => typeof note?.id === "string" && typeof note.text === "string" &&
+          (!guest || note.status === undefined || note.status === "approved"))
+        .map(({ id, text, createdAt, status }) => ({ id, text, createdAt, ...(!guest && { status }) })),
       storageProvider: photo.mode === "drive-only" ? "drive" : "local",
     };
-    if (guest) return { ...record, attribution: readAttribution(photo.attribution || {}) };
+    if (guest) return { ...record, attribution: readAttribution(photo.attribution || {}), downloadSrc: safeAssetUrl(photo.downloadUrl) };
     const storageLocation = storageLocations.has(photo.storageLocation) ? photo.storageLocation :
       photo.mode === "drive-only" ? "drive" : "supabase";
     const dimensions = [photo.width, photo.height].every(value => Number.isSafeInteger(value) && value > 0);
@@ -185,7 +210,8 @@
       householdId: typeof photo.householdId === "string" || photo.householdId === null ? photo.householdId : undefined,
       ...readAttribution(photo),
       metadataRevision: Number.isInteger(photo.metadataRevision) ? photo.metadataRevision : undefined,
-      comment: typeof photo.comment === "string" ? photo.comment : "",
+      showCaption: photo.showCaption !== false,
+      suggestedAlbumId: typeof photo.suggestedAlbumId === "string" ? photo.suggestedAlbumId : null,
       captureChecked: photo.captureChecked !== false,
     };
   }
@@ -195,6 +221,7 @@
     const albumVisible = settings.guestAlbumVisible === true;
     const preferences = settings.uploadPreferences;
     return {
+      ...readAlbums(settings),
       mode: settings.mode,
       storagePlan: readPlan(settings.storagePlan, settings.mode),
       uploadsOpen,
@@ -392,7 +419,7 @@
     return write(() => request(action, args));
   }
 
-  async function manageGuestPhoto(action, { id, receiptToken, photographerId }) {
+  async function manageGuestPhoto(action, { id, receiptToken, photographerId, caption }) {
     const current = invitation;
     if (!guest || !current || current.scope.preview || typeof id !== "string" || !guestIdPattern.test(id) ||
         typeof receiptToken !== "string" || !receiptToken || receiptToken.length > 512)
@@ -400,7 +427,8 @@
     const edit = action === "guest-edit-photographer";
     if (edit && (typeof photographerId !== "string" || !guestIdPattern.test(photographerId)))
       return { ok: false, reason: "invalid" };
-    const args = { id, receiptToken, ...(edit ? { photographerId } : { permanent: true }) };
+    const args = { id, receiptToken, ...(edit ? { photographerId } :
+      action === "guest-edit-details" ? { caption } : { permanent: true }) };
     return write(async () => {
       let result = await request(action, args, current);
       // Receiving the original starts a thumbnail job that can briefly hold the photo lease.
@@ -420,7 +448,7 @@
     return write(async () => {
       const result = await request(action, args, null, active);
       if (!active()) return { ok: false, reason: "closed" };
-      if (result.ok && state) {
+      if (result.ok && state && applyResult) {
         applyResult(result);
         notify();
       }
@@ -433,7 +461,8 @@
       if (photo?.id !== id || !Number.isInteger(photo.metadataRevision)) return;
       state = { ...state, photos: state.photos.map(current => current.id === id &&
         current.metadataRevision <= photo.metadataRevision ? {
-          ...current, ...readAttribution(photo), comment: photo.comment, metadataRevision: photo.metadataRevision,
+          ...current, ...readAttribution(photo), comment: photo.comment, showCaption: photo.showCaption !== false,
+          metadataRevision: photo.metadataRevision,
         } : current) };
     });
   }
@@ -458,12 +487,13 @@
     });
   }
 
-  async function reviewPhoto(action, id, { shouldContinue = () => true } = {}) {
+  async function reviewPhoto(action, id, { shouldContinue = () => true, expectedRevision } = {}) {
     const status = reviewStatuses.get(action);
     const accessVersion = adminAccessVersion;
     const active = () => accessVersion === adminAccessVersion && shouldContinue();
     if (guest || !status || !active()) return { ok: false };
-    const result = await write(() => request(action, { id }, null, active));
+    const args = { id, ...(action === "approve" && Number.isInteger(expectedRevision) && { expectedRevision }) };
+    const result = await write(() => request(action, args, null, active));
     if (pending) await pending;
     if (!active()) return { ok: false };
 
@@ -937,8 +967,15 @@
     uploadOrganizerFiles: uploadFiles,
     releaseGuestUpload: id => { if (guest) uploadBatches.delete(id); },
     editGuestPhotographer: args => manageGuestPhoto("guest-edit-photographer", args),
+    editGuestDetails: args => manageGuestPhoto("guest-edit-details", args),
+    addPhotoComment: ({ id, text }) => mutate("add-comment", { id, text }),
     deleteGuestPhoto: args => manageGuestPhoto("guest-delete", args),
     saveRealSettings,
+    saveAlbum: args => applyAdminPhotoChange("save-album", args),
+    deleteAlbum: args => applyAdminPhotoChange("delete-album", args),
+    moveAlbum: args => applyAdminPhotoChange("move-album", args),
+    assignAlbums: args => applyAdminPhotoChange("assign-albums", args),
+    moderateComment: args => applyAdminPhotoChange("moderate-comment", args),
     editMetadata,
     movePhoto,
     approve: id => mutate("approve", { id }),

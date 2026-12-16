@@ -9,6 +9,8 @@
   "06-event-settings.css",
   "06-notification-settings.css",
   "06-photo-sharing-settings.css",
+  "06-admin-photo-albums.css",
+  "06-guest-photo-albums.css",
   "07-invitation-customization.css",
   "08-delivery-overview.css",
   "09-language-cards-and-statistics.css",

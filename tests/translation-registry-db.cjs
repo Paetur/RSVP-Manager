@@ -7,7 +7,7 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
   const v = async (s, a = []) => (await db.query(s, a)).rows[0].v;
   try {
     const help =
-      "Date filters use the event timezone. Entries show your local time. Expand an entry for its UTC time and details. Household and guest archive, restore and deletion are logged.";
+      "Entries show your local time. Date filters use the event’s time zone. Open Technical details for the UTC timestamp and log reference.";
     const aliases = JSON.parse(fs.readFileSync("locales/aliases.json", "utf8"));
     assert.deepEqual(
       await v("SELECT app_private.translation_keys() v"),

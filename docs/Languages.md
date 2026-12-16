@@ -6,14 +6,14 @@ Choose where to work based on whose language or wording you want to change.
 |---|---|
 | Change the language I use to operate the app | Settings → Interface |
 | Translate guest-facing event text | The Languages globe |
-| Enable and order languages or choose defaults | Settings → Language → Languages |
+| Enable and order languages or choose defaults | Settings → Language → General |
 | Edit shared interface wording | Settings → Language → Translations |
 
-Under **Settings → Interface → Appearance**, select your language and choose **Save**. This preference follows your account across devices. To change the text invited guests read, open the **Languages** globe.
+Under **Settings → Interface → General → Appearance**, select your language and choose **Save**. This preference follows your account across devices. To change the text invited guests read, open the **Languages** globe.
 
 ## Event content
 
-In the top bar, press **Tab** from **Home** to reach the **Languages** globe, then press **Enter**. You can also click the globe. The tabs are **Welcome Message**, **Venues**, **Sessions**, **Guests** and **Food**.
+In the top bar, press **Tab** from **Home** to reach the **Languages** globe, then press **Enter**. You can also click the globe. The main tabs are **Welcome Message**, **Venues**, **Sessions**, **Guests** and **Food**. An underline marks the selected tab. On phones, swipe along the row to see more tabs. Under **Food**, use the second row to switch between **Food**, **Categories** and **Units**.
 
 With a tab focused, press **Left** or **Right** to switch sections. Focus stays on the selected tab. **Home** returns to Welcome Message and **End** goes to Food. Press **Tab** to continue into the controls for that section.
 
@@ -21,7 +21,9 @@ Venues, Sessions, Food items, Categories and Units appear as expandable record c
 
 ![Keyboard focus on Welcome Message above the English, Faroese and German translations and the edit pencil](images/ipad-languages.png)
 
-The magnifying glass at the top-right opens search across record names, source text and saved translations. Close search with × or Escape. Food keeps its category filter. On wider screens language columns sit side by side; on phones they stack.
+The magnifying glass at the top right searches record names, source text and saved translations. Close search with × or Escape. Language columns sit side by side on wider screens and stack on phones.
+
+Under **Food → Food**, choose a category tab to see its items. **All categories** shows the full menu. Only categories with items appear as tabs. Each tab shows its total item count. Searching narrows the list and keeps those counts unchanged. Switching categories keeps your search text. Use **Food → Categories** to translate the category names.
 
 Use the globe beside the food item name in its editor, or the Languages page. There is no separate Language text link beside an item. Use the box’s pencil to change text; the appropriate translation permission is required.
 
@@ -57,16 +59,16 @@ Press **{…}** beside an invitation-template Subject, Message or Short Message,
 
 ## Enabled languages and interface wording
 
-Settings → Language → Languages controls the enabled languages and their order, along with the default and fallback choices. Use the arrows to reorder languages. Default-language settings and each language have a pencil in their card header. Open the appropriate card, then use Save or Cancel.
+Settings → Language → General controls the enabled languages and their order, along with the default and fallback choices. Use the arrows to reorder languages. Default-language settings and each language have a pencil in their card header. Open the appropriate card, then use Save or Cancel.
 
-![Language settings with Languages and Translations tabs, default and fallback choices, and enabled languages](images/ipad-language-settings.png)
+![Language settings with General and Translations tabs, default and fallback choices, and enabled languages](images/ipad-language-settings.png)
 
 Settings → Language → Translations lets you choose a language, browse categories or search, and use a pencil to change shared wording. Save keeps an override; clearing an override allows the underlying wording/fallback to be used again.
 
-CSV export downloads version 2 shared wording for the selected language (`rsvp-locales-v2-<language>.csv`). Each row identifies its format and exact catalog version. Import requires a complete export from the current catalog; older formats or a different catalog are rejected. Export a fresh file after a catalog update. This is not a backup of your guests or the complete event. Ask the installation owner to import reviewed wording.
+CSV export downloads version 2 shared wording for the selected language (`rsvp-locales-v2-<language>.csv`). Each row identifies its format and exact catalog version. After an update, export a fresh file from the installation where you plan to import it. Transfer your changes to matching phrases in that file and keep its placeholders intact. Import requires the complete current catalog. Ask the installation owner to import the reviewed wording.
 
 ## Time display
 
-Under **Settings → Interface**, choose **Date and time**. Preview the date and clock formats, then choose **Save**. **System default** uses the device’s clock convention. An explicit 12-hour or 24-hour choice also applies to the time fields in editors. Sessions use their venue time zones.
+Under **Settings → Interface → General**, choose **Date and time**. Preview the date and clock formats, then choose **Save**. **System default** uses the device’s clock convention. An explicit 12-hour or 24-hour choice also applies to the time fields in editors. Sessions use their venue time zones.
 
 [All user guides](README.md)
