@@ -10,34 +10,39 @@ const site = "https://albums.example/";
 const api = site + "functions/v1/photo-sharing";
 const defaults = { albumsEnabled: true, allowCaptions: true, allowComments: false,
   requireCommentApproval: true, showPhotographer: false, allowDownloads: false, highlightNew: true };
+const galleryDefaults = { open: "home", order: "custom", group: "both", sort: "taken", dir: "asc", size: "medium", allow: false };
+const albumDefaults = { inherit: true, dates: true, sort: "taken", dir: "asc" };
 const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const thumbnail = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGYAAAKKAQTVKY8NAAAAAElFTkSuQmCC", "base64");
 const settings = { mode: "supabase", maxPerHousehold: 20, albumPreferences: { ...defaults, allowSuggestions: true },
-  albums: [{ id: id(10), title: "Dinner", description: "", coverId: null }] };
+  galleryPreferences: { ...galleryDefaults },
+  albums: [{ id: id(10), title: "Dinner", description: "", coverId: null, photoIds: [id(1), id(2)], view: albumDefaults }] };
 const photos = [1, 2, 3].map(number => ({
   id: id(number), name: "Photo-" + number + ".png", status: number === 2 ? "approved" : "pending",
   householdId: id(30), householdName: "Rowan household", guestName: "Iris Rowan",
-  takenAt: ["2026-06-12T18:00:00", "2026-06-12T17:00:00", null][number - 1],
+  takenAt: ["2026-06-12T18:00:00", "2026-06-12T17:00:27", null][number - 1],
   metadataRevision: 4, comment: ["A toast", "Dessert", ""][number - 1], albumIds: number === 3 ? [] : [id(10)],
   suggestedAlbumId: number === 1 ? id(10) : null,
   comments: number === 2 ? [{ id: id(20), status: "pending", text: "Delicious!", createdAt: "2026-06-12T14:00:00Z" }] : [],
   url: api + "?media=photo-" + number, thumbnailUrl: api + "?media=thumb-" + number,
 }));
 const calls = [];
-let failSave = true;
+let failSave = true, failGallery = true;
 function handle(body) {
   const photo = photos.find(photo => photo.id === body.id);
   const albums = settings.albums;
   switch (body.action) {
     case "state": return { settings, photos };
     case "settings":
+      if (body.settings.galleryPreferences && failGallery) { failGallery = false; return { ok: false, error: "unavailable" }; }
       Object.assign(settings, body.settings);
       return { settings };
     case "save-album": {
       if (failSave) { failSave = false; return { ok: false, error: "unavailable" }; }
       const album = albums.find(album => album.id === body.id) || { id: id(11) };
-      Object.assign(album, { title: body.title, description: body.description, coverId: body.coverId });
+      Object.assign(album, { title: body.title, description: body.description, coverId: body.coverId,
+        view: body.view, photoIds: body.photoIds });
       if (!body.id) albums.push(album);
       for (const member of photos) {
         member.albumIds = member.albumIds.filter(value => value !== album.id);
@@ -75,7 +80,7 @@ function handle(body) {
   const engine = process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium;
   const browser = await engine.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: "Europe/Copenhagen" });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
@@ -93,7 +98,9 @@ function handle(body) {
     await page.addStyleTag({ path: path.join(root, "css/app.css") });
     await page.evaluate(() => {
       window.RSVP_CONFIG = { supabaseUrl: location.origin, supabaseKey: "sb_publishable_test_key" };
-      window.RSVP_I18N = { t: value => value, language: "en" };
+      window.RSVP_I18N = { t: value => value, language: "en", defaultLanguage: "en",
+        enabled: code => code === "en", setLanguage() {}, markClean() {} };
+      window.RSVP_THEME = { setAdminPreference() {} };
       window.supabase = { createClient: () => ({ auth: {
         getSession: async () => ({ data: { session: { access_token: "test-session" } } }),
       } }) };
@@ -103,6 +110,10 @@ function handle(body) {
       await page.addScriptTag({ content: fs.readFileSync(path.join(root, "js", file), "utf8") });
     await page.evaluate(async messages => {
       const R = window.RSVP, photoSharing = window.RSVP_PHOTO_SHARING;
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      await window.RSVP_ADMIN_PREFERENCES.load({ id: "organizer", user_metadata: {
+        rsvp_interface_date_format: "dots", rsvp_interface_time_format: "24",
+      } });
       const T = (key, params = {}) => (messages[key.replace(/^interface\.messages\./, "")] || key)
         .replace(/\{(\w+)\}/g, (match, name) => params[name] ?? match);
       let edit = true;
@@ -134,7 +145,8 @@ function handle(body) {
     };
     const dialog = name => page.getByRole("dialog", { name, exact: true });
     const save = async host => { await button("Save", host).click(); await host.waitFor({ state: "hidden" }); };
-    const options = page.locator("#photoGuestSettings");
+    const options = page.locator("#photoGuestSettings .photo-guest-access-form");
+    const gallery = page.locator("#photoGuestSettings .photo-gallery-settings");
     const setting = key => options.locator('input[name="photo-album-options"][value="' + key + '"]');
     const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     for (const [key, checked] of Object.entries(defaults)) assert.equal(await setting(key).isChecked(), checked);
@@ -160,6 +172,35 @@ function handle(body) {
     await options.getByText("Saved", { exact: true }).waitFor();
     assert.deepEqual(calls.at(-1).settings, { albumPreferences: { ...saved, allowSuggestions: false, highlightNew: false } },
       "saving a draft preserves the latest stored suggestion flag");
+    const allow = gallery.getByRole("checkbox", { name: "Allow guests to change their view" });
+    const previewPhotos = gallery.locator(".photo-gallery-strip img");
+    assert.equal(await previewPhotos.count(), 1, "preview only includes approved photos");
+    assert.match(await previewPhotos.first().getAttribute("src"), /thumb-2$/);
+    assert(await button("Save", gallery).isDisabled());
+    await allow.check();
+    await button("Cancel", gallery).click();
+    assert(!await allow.isChecked());
+    await setting("showPhotographer").check();
+    await allow.check();
+    await gallery.getByRole("radio", { name: "All photos", exact: true }).check();
+    await gallery.getByRole("radio", { name: "Large" }).check();
+    await gallery.getByRole("radio", { name: "Newest first" }).check();
+    await gallery.getByLabel("Sort photos by").selectOption("approve");
+    await gallery.getByLabel("Group all photos by").selectOption("day");
+    settings.galleryPreferences.order = "alpha";
+    await page.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
+    await button("Save", gallery).click();
+    await gallery.getByText("Photo sharing is unavailable.", { exact: true }).waitFor();
+    assert(await allow.isChecked(), "unsaved settings survive a failed save");
+    await button("Save", gallery).click();
+    await gallery.getByText("Saved", { exact: true }).waitFor();
+    assert.deepEqual(calls.at(-1).settings, { galleryPreferences: {
+      allow: true, open: "all", order: "alpha", sort: "approve", group: "day", dir: "desc", size: "large",
+    } }, "gallery saves only its own settings and preserves another organizer's changes");
+    assert(await setting("showPhotographer").isChecked());
+    assert(await button("Save", options).isEnabled(), "the guest access draft remains independent");
+    await button("Cancel", options).click();
+    assert(await button("Save", gallery).isDisabled());
     await fits();
     await tab("Albums");
     await button("New album").click();
@@ -175,7 +216,9 @@ function handle(body) {
     await editor.getByText(/Could not save changes/).waitFor();
     assert.equal(await editor.getByLabel("Description").inputValue(), "Our evening");
     await save(editor);
-    assert.deepEqual(calls.at(-1), { action: "save-album", title: "Evening", description: "Our evening", coverId: id(2), photoIds: [id(2)] });
+    const inherited = { ...albumDefaults, sort: "approve", dir: "desc" };
+    assert.deepEqual(calls.at(-1), { action: "save-album", title: "Evening", description: "Our evening",
+      coverId: id(2), photoIds: [id(2)], view: inherited });
     await button("Move up · Evening").click();
     const panel = page.locator("#photo-albums-panel");
     await panel.getByRole("article").first().getByText("Evening", { exact: true }).waitFor();
@@ -183,9 +226,42 @@ function handle(body) {
     await fits();
     await button("Edit album · Evening").click();
     const edit = dialog("Edit album");
+    assert(await edit.getByLabel("Use default sorting").isChecked());
+    assert(await edit.getByLabel("Sort photos by").isHidden());
     await edit.getByRole("checkbox", { name: "Photo 1" }).check();
+    await edit.getByLabel("Use default sorting").uncheck();
+    const initialViewport = page.viewportSize();
+    for (const width of [390, 1200]) {
+      await page.setViewportSize({ ...initialViewport, width });
+      const title = await edit.getByLabel("Album title").boundingBox();
+      assert(title.height >= 44);
+      for (const label of ["Sort photos by", "Sort direction"]) {
+        const field = await edit.getByLabel(label).boundingBox();
+        assert(Math.abs(field.height - title.height) < 1,
+          label + " matches the title field height at " + width + "px (" + field.height + " vs " + title.height + ")");
+      }
+    }
+    await page.setViewportSize(initialViewport);
+    await edit.getByLabel("Show date taken").uncheck();
+    await edit.getByLabel("Sort photos by").selectOption("manual");
+    const orderedPhotos = () => edit.locator(".photo-album-member input[type=checkbox]").evaluateAll(list => list.map(c => c.value));
+    assert.deepEqual(await orderedPhotos(), [id(2), id(1)]);
+    await button("Move up · Photo 1", edit).click();
+    assert.deepEqual(await orderedPhotos(), [id(1), id(2)]);
+    assert(await button("Move up · Photo 1", edit).isDisabled());
+    assert(await edit.getByLabel("Cover · Photo 2").isChecked(), "reordering keeps the chosen cover");
+    await fits();
     await save(edit);
     assert.deepEqual(calls.at(-1).photoIds, [id(1), id(2)]);
+    assert.deepEqual(calls.at(-1).view, { inherit: false, dates: false, sort: "manual", dir: "desc" });
+    await button("Edit album · Evening").click();
+    assert.deepEqual(await orderedPhotos(), [id(1), id(2)]);
+    assert.equal(await edit.getByLabel("Sort photos by").inputValue(), "manual");
+    assert(!await edit.getByLabel("Show date taken").isChecked());
+    await edit.getByLabel("Use default sorting").check();
+    await save(edit);
+    assert.equal(calls.at(-1).view.inherit, true);
+    assert.equal(calls.at(-1).coverId, id(2));
     await tab("Review");
     await page.setViewportSize({ width: 1200, height: 844 });
     const [count, ...tools] = await Promise.all([
@@ -244,6 +320,7 @@ function handle(body) {
     assert.equal(await menuValue("sort"), "Oldest first");
     assert.deepEqual(await visibleIds(), [2, 1, 2, 1, 3].map(id));
     await button("Preview · Photo-2.png", dinner).click();
+    await preview.getByText("12.06.2026", { exact: true }).waitFor();
     await preview.getByText("1 / 3", { exact: true }).waitFor();
     await button("Next", preview).click();
     await preview.getByText("A toast", { exact: true }).waitFor();
@@ -296,9 +373,20 @@ function handle(body) {
       "each album shows the caption without repeating the album titles");
     const listEdit = button("Edit photo details", dinner.locator(`tr[data-photo-id="${id(2)}"]`));
     await listEdit.click();
+    const day = metadata.locator("input[data-date-entry]");
+    assert.equal(await day.inputValue(), "12.06.2026", "the formatted date is editable before the first input");
+    const originalField = await day.elementHandle();
     await metadata.getByLabel("Caption", { exact: true }).fill("Dessert table");
+    await day.fill("31.02.2026");
+    assert.ok(await button("Save", metadata).isDisabled(), "an invalid date blocks a partial save");
+    await day.fill("11.06.2026");
+    assert.ok(await originalField.evaluate(input => input.isConnected && document.activeElement === input),
+      "changing the date keeps the original field and focus");
     await save(metadata);
+    assert.deepEqual(calls.at(-1).metadata, { takenAt: "2026-06-11T17:00:27", comment: "Dessert table" },
+      "changing the calendar day preserves the camera time including seconds");
     await listEdit.and(page.locator(":focus")).waitFor();
+    assert.equal(await results.getByText("11.06.2026", { exact: true }).count(), 2);
     assert.equal(await results.getByText("Dessert table", { exact: true }).count(), 2,
       "editing from one album updates both appearances of the photo");
     await page.setViewportSize({ width: 760, height: 844 });
@@ -349,6 +437,8 @@ function handle(body) {
     assert.deepEqual(calls.at(-1), { action: "approve", id: id(1), expectedRevision: 5 });
     await button("Close", preview).click();
     await tab(/^Comments\s*1$/);
+    assert.match(await workspace.locator(".photo-collection-info").innerText(), /12\.06\.2026 · 16:00/,
+      "the comment timestamp uses the organizer's dot date and 24-hour preferences");
     await button("Approve comment").click();
     await navigation.getByRole("tab", { name: "Comments", exact: true, selected: true }).waitFor();
     await button("Hide comment").click();
@@ -369,6 +459,8 @@ function handle(body) {
     await tab("Review");
     assert.equal(await button("Edit photo details", results).count(), 0, "read-only reviewers cannot edit photos");
     assert(await setting("allowCaptions").isDisabled());
+    assert(await allow.isDisabled());
+    assert.equal(await button("Save", gallery).count(), 0);
     await button("List view").click();
     await columns.locator("summary").click();
     for (const choice of await columns.locator('button[data-value]:not([data-value="status"])').all())

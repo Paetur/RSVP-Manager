@@ -3,7 +3,6 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
-const { openBox } = require("./helpers/local-edit-ui.cjs");
 const { refreshFixture, reopenDatabaseAfterRecovery, selectDatabaseTab } = require("./helpers/admin-toolbar.cjs");
 const { openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("experimental-interface");
@@ -81,7 +80,7 @@ client.rpc=async(name,args)=>{
     await page.goto("http://127.0.0.1:" + server.address().port + "/admin/");
     await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
     const card = page.locator('#settingsInterfaceGeneral > [data-settings-card="experimental-shortcuts"]');
-    const box = card.locator('[data-editor-key="experimental-shortcuts"]');
+    const summary = card.locator("#shortcutExperimentalSummary");
     const helper = card.getByText("Shortcuts synthetic test helper", { exact: true });
     const checkbox = page.locator("#shortcutExperimentalEnabled");
     const showConnection = page.locator("#showDatabaseConnectionTab");
@@ -137,9 +136,13 @@ client.rpc=async(name,args)=>{
       assert.equal(await helper.isHidden(), true);
       assert.equal(await helper.getAttribute("href"), null);
     }
-    assert.match(await box.locator(".local-editor-summary").innerText(), /Disabled/);
-    assert.equal(await checkbox.isVisible(), false, "initial setting is a read summary with a pencil");
-    await openBox(page, "experimental-shortcuts");
+    assert.ok(await page.locator("#transportProtocols").isHidden(), "hosts without TLS management keep the status card");
+    assert.ok(await page.locator("[data-tls-status]").isVisible());
+    assert.ok(await page.locator("[data-tls-retry]").isHidden());
+    assert.ok(await summary.isHidden());
+    assert.ok(await checkbox.isVisible() && await checkbox.isEnabled());
+    assert.ok(await showConnection.isVisible() && await showConnection.isEnabled());
+    assert.equal(await card.locator("[data-local-edit]").count(), 0);
     assert.equal(await checkbox.isChecked(), false);
     assert.equal(await showConnection.isChecked(), false, "Connection starts unchecked");
     assert.equal(await save.isDisabled(), true);
@@ -150,11 +153,10 @@ client.rpc=async(name,args)=>{
     await cancel.click();
     assert.equal(await checkbox.isChecked(), false);
     assert.equal(await showConnection.isChecked(), false);
-    assert.equal(await checkbox.isVisible(), false);
+    assert.ok(await checkbox.isVisible() && await save.isDisabled());
     assert.equal((await writes()).length, 0, "Cancel has no RPC or Auth side effect");
-    checks.push("default disabled, pencil, local draft and Cancel");
+    checks.push("direct editing with opt-ins off by default, local draft and Cancel");
 
-    await openBox(page, "experimental-shortcuts");
     await checkbox.check();
     await showConnection.check();
     await page.evaluate(() => { window.__failExperimental = true; });
@@ -191,8 +193,9 @@ client.rpc=async(name,args)=>{
     assert.equal(await cancel.isDisabled(), true);
     await page.evaluate(() => { window.__holdExperimental = false; window.__releaseExperimental(); });
     await savedNotice.waitFor({ state: "attached" });
-    assert.equal(await checkbox.isVisible(), false, "saved application card returns to its summary");
-    assert.match(await box.locator(".local-editor-summary").innerText(), /Enabled/);
+    assert.ok(await checkbox.isVisible() && await checkbox.isChecked());
+    assert.ok(await showConnection.isChecked() && await save.isDisabled());
+    assert.ok(await savedNotice.isVisible(), "Save keeps the editor and acknowledgment visible");
     assert.equal(await page.locator("#timeFormat").inputValue(), "12", "global reload preserves another Interface draft");
     assert.equal(await page.locator("#savePersonalPreferences").isEnabled(), true);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
@@ -245,7 +248,7 @@ client.rpc=async(name,args)=>{
     const delivery = current.locator('[data-delivery-id="99999999-1111-4111-8111-111111111111"]');
     assert.equal(await delivery.getByRole("button", { name: "Share invitation", exact: true }).count(), 0);
     assert.equal(await delivery.getByRole("link", { name: "Open WhatsApp", exact: true }).count(), 0);
-    await delivery.getByRole("button", { name: "Change to Draft", exact: true }).waitFor({ state: "visible" });
+    await popup.getByRole("button", { name: "Change to Draft", exact: true }).waitFor({ state: "visible" });
     await closeHouseholdPopup(popup);
     await page.locator('[data-tab="events"]').click();
     await invitesTab();
@@ -265,7 +268,9 @@ client.rpc=async(name,args)=>{
     });
     await refreshed();
     await interfaceTab();
-    assert.equal(await page.locator('[data-local-edit="experimental-shortcuts"]').isVisible(), false, "settings viewers cannot edit the global setting");
+    assert.ok(await checkbox.isHidden() && await save.isHidden(), "settings viewers cannot edit the global setting");
+    assert.ok(await summary.isVisible());
+    assert.match(await summary.innerText(), /Enabled/);
     const priorWrites = (await writes()).length;
     await checkbox.evaluate(node => { node.checked = false; node.dispatchEvent(new Event("change", { bubbles: true })); });
     await showConnection.evaluate(node => { node.checked = false; node.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -280,7 +285,6 @@ client.rpc=async(name,args)=>{
       await window.RSVP_ADMIN_ACCESS.refresh();
     });
     await refreshed();
-    await openBox(page, "experimental-shortcuts");
     await checkbox.uncheck();
     await page.evaluate(() => { window.__failReloadAfterExperimental = true; });
     await save.click();
@@ -294,7 +298,6 @@ client.rpc=async(name,args)=>{
     assert.equal(await page.evaluate(() => window.__fixtures.event_settings[0].apple_shortcuts_enabled), false);
     checks.push("acknowledged save survives a failed refresh without reverting the persisted value");
 
-    await openBox(page, "experimental-shortcuts");
     await checkbox.check();
     await page.evaluate(() => { window.__holdExperimental = true; });
     await save.click();
@@ -315,7 +318,6 @@ client.rpc=async(name,args)=>{
       await window.RSVP_ADMIN_ACCESS.refresh();
     });
     await refreshed();
-    await openBox(page, "experimental-shortcuts");
     assert.equal(await checkbox.isEnabled(), true, "restored permissions do not leave the card stuck busy");
     assert.equal(await cancel.isEnabled(), true);
     assert.equal(await save.isDisabled(), true);
@@ -332,7 +334,6 @@ client.rpc=async(name,args)=>{
     await selectDatabaseTab(page, "connection");
     assert.equal(await connectionPanel.isVisible(), true);
     await interfaceTab();
-    await openBox(page, "experimental-shortcuts");
     await showConnection.uncheck();
     await save.click();
     await savedNotice.waitFor({ state: "attached" });
@@ -346,7 +347,6 @@ client.rpc=async(name,args)=>{
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
     await interfaceTab();
-    await openBox(page, "experimental-shortcuts");
     assert.equal(await showConnection.isChecked(), false, "a fresh load uses the saved navigation setting");
     await showConnection.check();
     await save.click();

@@ -268,6 +268,35 @@ async function exercise(browser, width) {
   assert.deepEqual(await names(), ["Clarke"], "only the household with a recorded food answer is returned");
   if (width < 512) assert.match(await rows.locator(".invite-attendance").innerText(), /1 Yes/);
   else assert.equal(await rows.locator('summary [data-invite-column="attending"]').innerText(), "1");
+  if (width === 1366) {
+    // Keep the confirmed filter active as the event gains independent menus.
+    await page.evaluate(() => {
+      const before = client.rpc;
+      client.rpc = async (...args) => {
+        const result = await before(...args);
+        if (args[0] !== "admin_load_data" || !result.data) return result;
+        client.rpc = before;
+        const data = structuredClone(result.data);
+        const meal = data.sessions[0], extra = crypto.randomUUID();
+        meal.food_mode = "separate";
+        data.sessions.push({ ...meal, id: extra, name: "Brunch" });
+        const [aster, clarke] = ["Aster", "Clarke"].map(name => data.households.find(h => h.household_name === name));
+        // The old shared answer cannot complete Clarke’s unconfirmed brunch.
+        data.defaults.push({ household_id: clarke.id, session_id: extra, is_invited: true });
+        data.sessionFood = [aster, clarke].map(h => ({
+          household_id: h.id, session_id: meal.id, interest: true, enabled: true,
+          confirmed_at: "2030-01-01", claims: { salad: { quantity: 2 } },
+        }));
+        data.settings.food_stage = "selection";
+        data.households.forEach(h => h.food = true);
+        return { ...result, data };
+      };
+    });
+    await refreshFixture(page);
+    await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
+    assert.deepEqual(await names(), ["Aster"], "Food confirmed requires every assigned menu");
+    assert.match(await rows.locator('summary [data-invite-column="food"]').innerText(), /2/);
+  }
   await page.evaluate(() => {
     window.__accessPermissions.preset = "custom";
     window.__accessPermissions.sections.food = "none";

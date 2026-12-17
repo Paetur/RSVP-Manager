@@ -4,7 +4,7 @@
     "event_is_unpublished_guest_facing_event_details_and_food_remain_h": "Die Veranstaltung ist unveröffentlicht: Veranstaltungsdetails und Essen bleiben bis zur Veröffentlichung für Gäste verborgen.",
     "food_access": "Essensfreigabe",
     "remove_commitments_before_no": "Entferne die Essenszuweisungen des Haushalts, bevor du die Antwort auf Nein änderst.",
-    "food_access_scope": "Die Essensfreigabe gilt für den jeweiligen Haushalt bei der gesamten Veranstaltung.",
+    "food_access_scope": "Wählen Sie für jeden Haushalt die Termine aus, zu denen er Essen mitbringen kann. Ohne Auswahl ist die Speisenauswahl für den Haushalt ausgeschaltet.",
     "food_access_allowed": "Freigegeben",
     "food_access_blocked": "Gesperrt",
     "food_access_search": "Haushalte suchen",

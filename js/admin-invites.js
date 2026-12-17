@@ -30,6 +30,8 @@
     clearSelection = () => false,
     onVisibleHouseholds = () => {},
     getSentState = () => null,
+    householdActions,
+    actionGlyph,
     retrySent = () => {},
   }) {
     const $ = R.byId;
@@ -136,7 +138,8 @@
       for (let item = record; item && item !== body; item = item.parentElement)
         if (item.matches("details")) item.open = true;
       const bucket = record?.closest("[data-invite-delivery-submenu]");
-      const focus = record?.querySelector("[data-mark-delivery-ready]:enabled") ||
+      const focus = (record?.hasAttribute("data-primary-delivery") &&
+        body.querySelector('[data-mark-delivery-ready]:enabled, [data-invite-action="copy"]:enabled')) ||
         record?.querySelector(":scope > summary") || bucket?.querySelector(":scope > summary") || heading;
       focus.focus({ preventScroll: true });
       focus.scrollIntoView({ block: "nearest" });
@@ -156,13 +159,14 @@
         return false;
       }
       if (recordId) popup.focusRecordId = recordId;
-      if (hasInvitationEdits(popup)) {
+      if (popup.picker?.open || hasInvitationEdits(popup)) {
         popup.refreshPending = true;
         return true;
       }
       popup.refreshPending = false;
       popup.context = context;
       const focused = document.activeElement;
+      const previousAction = focused?.closest("[data-invite-action]")?.dataset.inviteAction;
       const previousBucket = focused?.closest("[data-invite-delivery-submenu]")?.dataset.inviteDeliverySubmenu;
       const previousRecord = focused?.closest("[data-delivery-id], [data-delivery-log-queue-id]");
       const openRecords = [...body.querySelectorAll("details[open][data-delivery-id], details[open][data-delivery-log-queue-id]")];
@@ -175,24 +179,216 @@
       const target = popup.focusRecordId || previousRecord?.dataset.deliveryId || previousRecord?.dataset.deliveryLogQueueId;
       popup.focusRecordId = null;
       if (target) focusDeliveryRecord(popup, target);
+      else if (previousAction) (body.querySelector(`[data-invite-action="${previousAction}"]:enabled`) || heading).focus({ preventScroll: true });
       else if (previousBucket) (body.querySelector(`[data-invite-delivery-submenu="${previousBucket}"] > summary`) || heading).focus({ preventScroll: true });
       else if (!focused?.isConnected) heading.focus({ preventScroll: true });
       return true;
     }
+    function canRemind(id) {
+      const latest = getOverviewStore().households.find(h => h.id === id);
+      const model = currentModel(id);
+      return can("invites", "edit") && getStore().settings?.is_published && model?.latest?.status === "sent" &&
+        !model.replied && latest && latest.rsvp_state !== "locked" && !latest.latest_rsvp_submission_id;
+    }
+    function revealReminder(id) {
+      if (invitationPopup?.context.household.id !== id || !canRemind(id)) return;
+      const body = invitationPopup.body;
+      const form = body.querySelector('[data-primary-delivery] form[data-form-key*=":reminder:"]');
+      if (!form) return;
+      const message = form.querySelector("textarea") || form;
+      for (let node = message.parentElement; node && node !== body; node = node.parentElement)
+        if (node.matches("details")) node.open = true;
+      message.focus({ preventScroll: true });
+      message.scrollIntoView({ block: "nearest" });
+    }
+    function chooseDraftTemplate(popup, trigger, actions, description) {
+      const { household } = popup.context;
+      const dialog = window.RSVP_POPUPS.create("template-choice:" + household.id,
+        { class: "invite-template-picker" }, trigger);
+      popup.picker = dialog;
+      const title = T("Invitation templates");
+      dialog.setAttribute("aria-label", title);
+      const header = R.dom("header", { class: "rsvp-popup-header" });
+      const labels = R.dom("div");
+      labels.append(R.dom("p", { class: "rsvp-popup-household" }, R.householdName(household)),
+        R.dom("h2", {}, title));
+      header.append(labels);
+      const content = R.dom("div", { class: "rsvp-popup-content" });
+      const context = R.dom("p", { class: "micro", id: "inviteTemplateContext" }, description);
+      dialog.setAttribute("aria-describedby", context.id);
+      content.append(context);
+      let selected;
+      for (const template of actions.matches) {
+        const option = R.dom("button", { type: "button", class: "btn secondary invite-template-option" });
+        const preview = R.dom("small", { id: "inviteTemplatePreview-" + template.id }, actions.preview(template));
+        option.setAttribute("aria-label", template.name);
+        option.setAttribute("aria-describedby", preview.id);
+        option.append(R.dom("strong", {}, template.name), preview);
+        option.addEventListener("click", () => {
+          if (!dialog.open) return;
+          selected = template;
+          dialog.close();
+        });
+        content.append(option);
+      }
+      const cancel = R.dom("button", { type: "button", class: "btn secondary" }, T("Cancel"));
+      cancel.addEventListener("click", () => dialog.close());
+      content.append(cancel);
+      dialog.append(header, content);
+      $("adminApp").append(dialog);
+      return new Promise(resolve => {
+        dialog.addEventListener("close", () => {
+          popup.picker = null;
+          resolve(selected);
+        }, { once: true });
+        dialog.openInline();
+      });
+    }
+    function invitationToolbar(popup, transitions) {
+      const { household, current, actor, canEdit, canSend } = popup.context;
+      const { id, language } = household;
+      const model = currentModel(id), actions = householdActions(id);
+      if (!model || !actions) return null;
+      const status = current?.status, sending = getSentState(id);
+      const labels = { draft: "Draft", ready: "Ready", sent: "Sent", failed: "Failed" };
+      const bar = R.dom("div", { class: "invite-delivery-toolbar" });
+      bar.dataset.inviteActions = "";
+      const info = R.dom("div", { class: "invite-delivery-info" });
+      const service = actions.group === "none" ? "Manual" : serviceLabels[actions.group];
+      const languageName = languages(language).find(([code]) => code === language)?.[1];
+      info.append(actionGlyph("mail"), R.dom("span", {}, [T(service), model.contactName,
+        languageName || language?.toUpperCase()].filter(Boolean).join(" · ")));
+      const state = R.dom("span", { class: "invite-delivery-state" },
+        T(sending === "pending" ? "Recording…" : sending === "retry" ? "Retry" : labels[status] || "No draft"));
+      state.dataset.inviteActionState = "";
+      state.setAttribute("role", "status");
+      info.append(state);
+      const controls = R.dom("div", { class: "invite-delivery-controls" });
+      const note = R.dom("p", { class: "micro" });
+      note.setAttribute("role", "status");
+      bar.append(info, controls, note);
+
+      // Only the two shared bulk labels use optional plural suffixes in EN, FO and DE.
+      const single = label => T(label).replace(/\((?:s|ar|en)\)(?=\s|$)/u, "");
+      function add(key, icon, label, primary, control) {
+        const button = control || R.dom("button", { type: "button", disabled: true });
+        button.dataset.inviteAction = key;
+        button.className = primary && !button.disabled ? "btn" : "btn secondary";
+        button.replaceChildren(actionGlyph(icon), R.dom("span", {}, label));
+        controls.append(button);
+        return button;
+      }
+      function action(key, icon, label, primary, enabled, run) {
+        const button = R.dom("button", { type: "button", disabled: !enabled });
+        button.addEventListener("click", run);
+        return add(key, icon, label, primary, button);
+      }
+      controls.addEventListener("click", event => {
+        const fresh = invitationContext(id);
+        if (bar.isConnected && fresh?.actor === actor && fresh.active &&
+            fresh.current?.id === current?.id && fresh.current?.revision === current?.revision &&
+            getSentState(id) === sending && !hasInvitationEdits(popup)) return;
+        event.stopImmediatePropagation();
+        note.textContent = T(hasInvitationEdits(popup)
+          ? "interface.messages.unsaved_changes_select_save_to_update_the_database" : "Changed. Try again.");
+      }, true);
+
+      async function makeDraft(event) {
+        const button = event.currentTarget;
+        if (button.disabled || popup.picker) return;
+        let choice;
+        if (actions.matches.length > 1) {
+          choice = await chooseDraftTemplate(popup, button, actions,
+            [single("Make draft(s)"), T(service), languageName || language?.toUpperCase()].filter(Boolean).join(" · "));
+          if (popup !== invitationPopup || !popup.dialog.open || !button.isConnected) return;
+          if (!choice) {
+            if (popup.refreshPending) reconcileInvitation();
+            return;
+          }
+        }
+        button.disabled = true;
+        bar.setAttribute("aria-busy", "true");
+        note.textContent = T("Please wait while drafts are updated…");
+        let created;
+        try {
+          created = await actions.create(choice);
+        } catch (error) {
+          note.textContent = R.safeError(error);
+        } finally {
+          bar.removeAttribute("aria-busy");
+          if (popup === invitationPopup && created) reconcileInvitation(created);
+          else if (popup === invitationPopup && created === false) {
+            // A concurrent delivery or template edit may have changed the available actions.
+            reconcileInvitation();
+            const toolbar = popup.body.querySelector("[data-invite-actions]");
+            if (toolbar) {
+              toolbar.querySelector(".micro").textContent = T("Changed. Try again.");
+              toolbar.querySelector('[data-invite-action="draft"]:enabled')?.focus({ preventScroll: true });
+            }
+          } else if (button.isConnected) {
+            button.disabled = false;
+            button.focus({ preventScroll: true });
+          }
+        }
+      }
+
+      if (sending) {
+        if (sending === "retry")
+          action("retry", "restore", T("Retry"), true, canSend, () => retrySent(id));
+      } else if (status !== "failed") {
+        if (!current || status === "draft") {
+          if (canEdit) {
+            const draft = action("draft", "edit", single("Make draft(s)"), !current, actions.canCreate, makeDraft);
+            if (actions.matches.length > 1) draft.setAttribute("aria-haspopup", "dialog");
+            add("ready", "mail", single("Make invitation(s)"), !!current, transitions.ready);
+          }
+          if (!current && canEdit) {
+            const { matches } = actions;
+            note.textContent = T("Invitation templates") + " · " + (matches.length
+              ? matches.map(template => template.name).join(", ") : T("No matching entries."));
+          }
+        } else {
+          if (transitions.draft) add("draft", "edit", T("Change to Draft"), false, transitions.draft);
+          const copy = copyButton(model, status === "sent" ? "sent" : "invitation", "btn secondary");
+          add("copy", "copy", T("Copy Invitation"), false, copy);
+        }
+        if (status === "sent") {
+          if (canRemind(id)) {
+            action("reminder", "reminder", T("Prepare reminder"), true, true, () => revealReminder(id));
+            note.textContent = T("Awaiting reply");
+          }
+        } else if (canEdit || canSend) {
+          action("sent", "sent", T("Mark sent"), true, actions.canRecord, () => {
+            if (!actions.record()) note.textContent = T("Changed. Try again.");
+          });
+          if (!getStore().settings?.is_published)
+            note.textContent = [note.textContent, T("Publish the event to activate sending.")].filter(Boolean).join(" · ");
+          else if (status === "ready" && canSend)
+            note.textContent = T(actions.canRecord ? "interface.messages.saving_a_draft_or_marking_it_ready_does_not_send_a_message_review" :
+              "interface.messages.refresh_and_save_this_delivery_again_before_sending");
+        }
+      }
+      return bar;
+    }
     function renderInvitationPopup(popup) {
       const { body, householdName, context: { household, active, current } } = popup;
-      const sections = active ? invitationSection(household, current) : deliverySection(household, { historyOnly: true });
+      const { sections, transitions } = active ? invitationSection(household, current)
+        : { sections: deliverySection(household, { historyOnly: true }) };
+      const toolbar = active && invitationToolbar(popup, transitions);
       if (active) {
         const key = "invite-household:" + household.id + ":invitation:";
         for (const section of sections.querySelectorAll("[data-invite-delivery-submenu]")) {
           const name = section.dataset.inviteDeliverySubmenu;
-          setDisclosure(section, key + name, name === "current");
+          setDisclosure(section, key + name, name === (current?.status === "draft" ? "drafts" : "current"));
           const old = body.querySelector(`[data-invite-delivery-submenu="${name}"]`);
-          if (old) section.open = old.open;
+          if (old) {
+            const emptied = old.querySelector("[data-primary-delivery]") && !section.querySelector("[data-delivery-id]");
+            section.open = old.open && !emptied;
+          }
         }
       } else sections.open = true;
       householdName.textContent = R.householdName(household);
-      body.replaceChildren(sections);
+      body.replaceChildren(...(toolbar ? [toolbar, sections] : [sections]));
     }
     function openInvitation(householdId, trigger, recordId, revealCurrent = false) {
       const context = invitationContext(householdId);
@@ -235,6 +431,7 @@
       });
       dialog.addEventListener("close", () => {
         observer.disconnect();
+        popup.picker?.close();
         invitationPopup = null;
         for (const form of body.querySelectorAll("form")) window.RSVP_I18N.markClean(form);
         if (trigger.isConnected && !trigger.disabled && trigger.getClientRects().length) return;
@@ -472,20 +669,23 @@
     function copyValue(model, kind) {
       if (!model) return null;
       if (kind === "recipient") return ["phone", "email"].includes(model.contactType) ? model.contactValue : null;
-      if (!getStore().settings?.is_published || model.latest?.status !== "ready" ||
+      const sent = kind === "sent";
+      if (!getStore().settings?.is_published || model.latest?.status !== (sent ? "sent" : "ready") ||
           model.service === "none" && model.latest.channel !== "manual" ||
           model.latest.invitation_code_snapshot && model.latest.invitation_code_snapshot !== model.h.invite_code) return null;
-      return window.RSVP_INVITATION_TEXT.deliveryMessage(model.h, model.latest, R);
+      const text = window.RSVP_INVITATION_TEXT.deliveryMessage(model.h, model.latest, R);
+      if (sent && (model.latest.invitation_code_snapshot !== model.h.invite_code || text !== model.latest.message_body)) return null;
+      return text;
     }
     function setClipboardBusy(busy) {
       clipboardBusy = busy;
-      for (const button of $("inviteRows").querySelectorAll("[data-invite-copy]")) {
-        const id = button.closest("[data-invite-household]")?.dataset.inviteHousehold;
+      for (const button of $("adminApp").querySelectorAll("[data-invite-copy]")) {
+        const id = button.closest("[data-invite-household]")?.dataset.inviteHousehold || button.closest(".invite-invitation-dialog")?.dataset.householdId;
         button.disabled = busy || !getActor() || !can("invites") || !copyValue(currentModel(id), button.dataset.inviteCopy);
       }
     }
     function copyButton(model, kind, className) {
-      const picture = kind === "invitation" && model.latest?.message_image;
+      const picture = ["invitation", "sent"].includes(kind) && model.latest?.message_image;
       const label = kind === "recipient" ? "Copy" : kind === "message" ? "Copy message" : picture ? "Copy picture and text" : "Copy Invitation";
       const control = R.dom("button", { type: "button", class: className,
         disabled: clipboardBusy || !getActor() || !can("invites") || !copyValue(model, kind) });
@@ -496,7 +696,7 @@
         event.preventDefault(); event.stopPropagation();
         const actor = getActor(), captured = currentModel(model.h.id), value = copyValue(captured, kind);
         if (clipboardBusy || !actor || !can("invites") || !value || control.disabled) return;
-        const attachment = kind === "invitation" ? captured.latest?.message_image : null;
+        const attachment = ["invitation", "sent"].includes(kind) ? captured.latest?.message_image : null;
         const image = attachment?.image, queueId = captured.latest?.id, revision = captured.latest?.revision;
         const current = () => {
           const fresh = currentModel(model.h.id);
@@ -528,6 +728,12 @@
       });
       return control;
     }
+    function replyLabel(model, unsent) {
+      if (model.partial) return T("interface.messages.session_partial_reply");
+      if (model.replied) return T("Replied");
+      if (model.answers) return T("Incomplete");
+      return model.sent ? T("Waiting") : unsent;
+    }
     function overviewModels(store) {
       return ordered(store.households.filter(h => !h.archived_at &&
         store.guests.some(g => g.household_id === h.id && !g.archived_at)), "household_name")
@@ -545,7 +751,7 @@
     function refreshOverviewCounts() {
       const store = getOverviewStore(), models = overviewModels(store);
       const food = $("inviteFoodCounts") && can("food")
-        ? window.RSVP_ADMIN_OVERVIEW.foodInterestCounts(store) : null;
+        ? window.RSVP_ADMIN_OVERVIEW.foodInterestCounts(store, models) : null;
       for (const [node, measure] of overviewCounters) {
         if (!node.isConnected) continue;
         const value = String(measure({ models, food }));
@@ -716,7 +922,7 @@
         foodHost.hidden = !canInterestFilter;
         if (canInterestFilter) {
           const foodChoices = [["yes", "Yes"], ["no", "No"], ["unanswered", "Unanswered"]];
-          const counts = window.RSVP_ADMIN_OVERVIEW.foodInterestCounts(store);
+          const counts = window.RSVP_ADMIN_OVERVIEW.foodInterestCounts(store, all);
           renderCountFilters(foodHost, foodChoices
             .map(([key, label]) => [key, label, counts[key], ({ food }) => food?.[key] ?? 0]),
             inviteInterestFilter, "inviteFoodFilter", next => { inviteInterestFilter = next; });
@@ -735,7 +941,7 @@
         (!languageSelection.size || languageSelection.has(householdLanguage(r))) &&
         (!serviceSelection.size || serviceSelection.has(r.service)) &&
         (!canInterestFilter || inviteInterestFilter === "all" ||
-          window.RSVP_ADMIN_OVERVIEW.foodInterestStatus(store, r.h) === inviteInterestFilter);
+          r.foodStatus === inviteInterestFilter);
       const test = views.draw({ items: filters, models: all, phone, matches: matchesFilters, matchesSearch,
         extras, hasFilters: activeFilters.size > (searchText ? 1 : 0) });
       const visible = all.filter(model => test(model) && matchesFilters(model));
@@ -743,7 +949,7 @@
       visibleHouseholdIds = visible.map(model => model.h.id);
       onVisibleHouseholds(visibleHouseholdIds.slice());
       const showPreview = canPreviewGuest();
-      const showEdit = !store.settings?.is_published && can("households", "edit");
+      const showEdit = can("households", "edit");
       const showText = window.RSVP_ADMIN_PREFERENCES.invitesShowText;
       const stackedPhone = combined && phone && rowLayout === 2;
       const columns = [
@@ -952,17 +1158,14 @@
             attendanceCells[key] = R.dom("span", { class: "invite-answer-number" });
         }
         function renderReplyStatus(foodStore = store) {
-          const status = model.replied
+          const status = model.partial ? T("interface.messages.session_partial_reply") : model.replied
             ? T("interface.messages.invites_replied_attendance", { attending: model.attendance.attending, total: model.total })
             : T(model.answers
                 ? "Partly answered"
                 : model.sent
                   ? phone && combined ? "Waiting" : "Awaiting reply"
                   : "No reply");
-          const interest = model.h.food_interest;
-          const quantity = showFoodItems && (showFoodColumn || showReplyFood || expandedFood)
-            ? (foodStore.claims || []).reduce((count, claim) => claim.household_id === model.h.id ? count + Number(claim.quantity || 0) : count, 0)
-            : 0;
+          const { interest, quantity } = model.food;
           const interestAnswer = typeof interest === "boolean" ? T(interest ? "Yes" : "No") : "";
           const answer = showFoodInterest ? interestAnswer : quantity ? String(quantity) : "";
           const replyAnswer = answer || interestAnswer;
@@ -974,23 +1177,23 @@
           if (showFoodColumn && !responses) {
             foodBadge.textContent = answer || "–";
             if (showFoodInterest) {
-              foodBadge.dataset.foodInterest = window.RSVP_ADMIN_OVERVIEW.foodInterestStatus(foodStore, model.h);
+              foodBadge.dataset.foodInterest = model.foodStatus;
               foodInterest.setAttribute("aria-label", T("Food interest") + ": " + foodBadge.textContent);
             }
           }
           if (combined || responses) {
             replyStatus.className = "invite-status";
-            replyStatus.dataset.tone = model.replied ? "positive" : model.answers || model.sent ? "pending" : "";
+            replyStatus.dataset.tone = model.replied ? "positive" : model.partial || model.answers || model.sent ? "pending" : "";
           }
           if (responses) {
             const counts = model.attendance;
-            replyStatus.textContent = model.replied ? T("Replied") : model.answers ? T("Incomplete") : model.sent ? T("Waiting") : "–";
+            replyStatus.textContent = replyLabel(model, "–");
             for (const [key, cell] of Object.entries(attendanceCells)) cell.textContent = model.total ? counts[key] : "–";
             const metrics = [["attending", "Yes"], ["declined", "No"], ["pending", "Pending"]]
               .filter(([key]) => displayedFields.has(key) && counts[key] > 0);
             numbers.textContent = model.total ? metrics.map(([key, label]) =>
               counts[key] + " " + T(label)).join(" · ") : "";
-            const comment = foodStore.submissions?.find(record => record.id === model.h.latest_rsvp_submission_id)?.comment;
+            const comment = window.RSVP_ADMIN_OVERVIEW.replyComment(foodStore, model.h);
             notes.replaceChildren();
             if (comment) {
               const button = popupTrigger(model.h, "rsvp");
@@ -1133,8 +1336,8 @@
               (next && !focused?.isConnected) || focused === current && current?.disabled)
             summary.focus({ preventScroll: true });
         }
-        function refreshGuestStatus({ h, seen, replied, attendance, answers, total }, foodStore) {
-          Object.assign(model, { h, seen, replied, attendance, answers, total });
+        function refreshGuestStatus({ h, seen, replied, partial, attendance, answers, total, food, foodStatus }, foodStore) {
+          Object.assign(model, { h, seen, replied, partial, attendance, answers, total, food, foodStatus });
           refreshInvitationLabel();
           renderDeliveryTime();
           renderReplyStatus(foodStore);
@@ -1259,7 +1462,7 @@
       };
       refreshSentRows = (ids, { recorded = false } = {}) => {
         if (!box.contains(list)) return;
-        if (recorded && ids.includes(invitationPopup?.dialog.dataset.householdId)) reconcileInvitation();
+        if (ids.includes(invitationPopup?.dialog.dataset.householdId)) reconcileInvitation();
         if (!recorded) {
           for (const id of ids) renderedRows.get(id)?.refreshSentRow();
           refreshSelectionHeading();
@@ -1375,13 +1578,7 @@
         if (dialog?.dataset.householdId === id) dialog.querySelector('[data-rsvp-action="late"]:enabled')?.click();
       } else if (kind === "reminder" && getStore().settings?.is_published && model.latest?.status === "sent") {
         openInvitation(id, trigger, model.latest.id);
-        const form = invitationPopup?.body.querySelector('form[data-form-key*=":reminder:"]');
-        if (!form) return;
-        const message = form.querySelector("textarea") || form;
-        for (let node = message.parentElement; node && node !== invitationPopup.body; node = node.parentElement)
-          if (node.matches("details")) node.open = true;
-        message.focus({ preventScroll: true });
-        message.scrollIntoView({ block: "nearest" });
+        revealReminder(id);
       }
     }
     function exportResponses(ids) {
@@ -1395,7 +1592,7 @@
         if (!selected.has(id) || !scope.has(id)) continue;
         const model = scope.get(id);
         const state = window.RSVP_ADMIN_INVITE_VIEWS.foodStatus(model, store.settings.food_stage);
-        const row = [R.householdName(model.h), T(model.replied ? "Replied" : model.answers ? "Incomplete" : model.sent ? "Waiting" : "Not sent"),
+        const row = [R.householdName(model.h), replyLabel(model, T("Not sent")),
           model.attendance.attending, model.attendance.declined, model.attendance.pending];
         if (food) row.push(state === "food-confirmed" ? T("Food confirmed") : state ? T("Food pending") : "");
         data.push(row);

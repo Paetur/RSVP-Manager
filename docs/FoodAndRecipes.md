@@ -2,25 +2,55 @@
 
 ## Choose when guests see food choices
 
-Under **Home → Events → Features**, enable Food and start with **Collect interest**. Guests save their Yes or No with **Submit responses** when they also owe an RSVP, or **Confirm food answer** when only the food question is due.
+Under **Home → Events → Features**, enable Food and start with **Collect interest**. With a single event menu, guests can save their Yes or No alongside attendance using **Submit responses**. When only the food question is due, they choose **Confirm food answer**. If several menus appear, guests confirm each menu separately.
 
 When the menu is ready, open **Home → Food**, select **Open food choices** and confirm. The status changes to **Choose food**. Send eligible households their original invitation link again when appropriate. A household with a saved RSVP and Yes sees who is attending and the available food choices on the same page. Confirmed items appear under **You’re bringing** on later visits.
 
+## Session menus and food deadlines
+
+Set **Default food deadline** in **Home → Events → Event settings**. It is a reminder unless you select **Close food choices at the deadline**. Automatic closing stops guest changes to food interest, reservations and confirmation. Saved assignments stay visible. The RSVP deadline is independent.
+
+In **Home → Venues → Sessions**, open the session and choose a Food setting. Editing the plan requires both Venues and Food edit access.
+
+- **Use event menu** shares quantities, assignments and the event deadline. A household invited to several sessions sharing the menu answers once.
+- **Separate menu** gives the session its own quantities, assignments, answers and confirmations. Choose **Use event default** to inherit both the deadline and closing rule, **Custom date and time** for a deadline in the venue’s time zone, or **No deadline**. A custom deadline has its own automatic closing checkbox.
+- **No food** skips food coordination for this session.
+
+For example, the [Dinner session](HouseholdsAndInvites.md#venues-and-sessions) closes RSVPs on 30 April and food choices on 5 May. The earlier Garden welcome uses the event RSVP deadline and has no menu.
+
+Save the session before opening **Manage food** or **Food assignments**. You can also open **Home → Food** and switch from **Event menu** to a session with a separate menu.
+
+1. In **Menu items**, choose dishes available at the venue and set the quantity needed for each one. Choose **Save**.
+2. In **Households**, choose **Manage food access** to check which sessions the household can bring food to.
+3. Choose **Assign food** to enter quantities or **Edit assignment** to correct an existing commitment. Save before switching menus. The assignment belongs to this menu only.
+
+Resolve existing commitments before removing a menu or reducing a quantity below its reserved amount.
+
+Dish names, recipes, translations and Food Groups come from the event menu. The Food feature and collection stage apply across the event. The sessions selected under **Food access** determine which households see the interest question and the detailed choices. To reopen just one separate menu, change its cutoff or choose **No deadline**. Confirmed households still need an organizer to correct their assignments.
+
 ## Check which households have food access
 
-Open **Food access** in **Home → Food** to see who is allowed to choose food. Households follow the saved group order from **Home → Households**. The list starts on **Allowed**. Use **All**, **Blocked** or the household search to find other entries. **Food interest** shows the household’s saved Yes, No or Unanswered response. The dialog requires Food and Households view access. Administrators with Household Edit permission can change **Allow food** and save. Households with existing commitments keep their access. The same setting is available in **Home → Households → Household details**.
+Open **Home → Food → Food access**. The list starts on **Allowed** and follows the group order from **Households**. Use **All**, **Blocked** or the search field to find households. **Food interest** shows the saved event answer.
 
-![Food access dialog showing Allowed, All and Blocked, household groups, food interest and access checkboxes](images/ipad-food-access.png)
+1. Under **Sessions**, check the meals for each household. For example, check Dinner and leave Brunch unchecked for a household bringing food only to dinner. The first check enables food access. Clearing the last one turns it off. You can re-enable a blocked household by selecting any eligible session.
+2. To change a session for several households, use its checkbox beside **Select all**. The count shows how many editable households have that session checked out of those currently shown. A dash means some are checked. Use the **All** filter to include both allowed and blocked households. Inactive sessions, sessions without food, uninvited households and protected commitments are skipped.
+3. Review **Unsaved** for the number of changed households, including any you filtered out. Choose **Save** to apply the session edits together. If another organizer changed a setting, review the latest values before retrying. **Cancel** discards the draft after confirmation.
+
+The list requires Food and Households view access. Editing session access requires Household and Food edit access and permission to view invitations. The same session checkboxes appear in **Household details**. Shared sessions use one answer and one set of quantities. Use separate menus for independent answers. Events without sessions have one event menu.
+
+A session with **No food**, no invited guests or a decline from everyone invited offers no choices. A pending answer or an invitation without an RSVP question keeps the menu available. If a household declines every session that shares a menu, any earlier assignments remain read-only. Check **Preview** in Invites to see what that household sees.
+
+![Food access for four households, with Select all checkboxes for Brunch and Dinner and individual choices below](images/ipad-food-access.png)
 
 To work with a few households, open **Main → Invites → Responses**, choose **Select**, check the households and choose **Food access**. The dialog and its filters show only those households. [Follow up in Invites](HouseholdsAndInvites.md#find-households-to-follow-up-with)
 
-In **Home → Venues → Sessions → Manage households**, **Invitations** controls who is invited to the session. The **Food** tab shows food access and saved interest for households with an invited guest. **Manage food access** opens the event-wide list for edits.
+In **Home → Venues → Sessions → Manage households**, **Invitations** controls who is invited to the session. The **Food** tab shows food access and saved interest for households with an invited guest. For a shared menu, **Manage food access** opens the event-wide list. For a separate menu, choose **Food assignments** to see that session’s households and commitments.
 
-![The Food tab in Manage households for a session, with household access, saved interest and a link to edit food access](images/ipad-session-food-access.png)
+![Dinner’s Food tab shows access and interest for three invited households and a Food assignments link](images/ipad-session-food-access.png)
 
 Edit the guest explanation at **Languages globe → Guests → Food explanation**. Configure the response after a saved Yes at **Guests → Food Interest Reply**, including an optional RSVP-deadline date placeholder and missing-deadline fallback. See [Languages](Languages.md#guests-food-text). The detailed list stays hidden throughout Collect interest.
 
-Expand **Main → Overview** and choose **Yes**, **No** or **Unanswered** under **Food items → Food interest**. This filters Invites by the household’s saved interest during either food step. Click the active choice again to clear it. These counts cover active households with at least one active guest. Changing food access leaves the saved answer intact.
+Expand **Main → Overview** and choose **Yes**, **No** or **Unanswered** under **Food items → Food interest** to filter Invites. Click the active choice again to clear it. Each household counts once. For example, if Dinner has a Yes and Brunch still needs an answer, the household appears under **Unanswered**. Once Brunch has an answer, the household appears under **Yes** because it offered to bring food to Dinner. Changing food access preserves saved answers.
 
 In **Invites → Responses**, **Food confirmed** means the household saved a Yes or No during **Collect interest**. Once you open **Choose food**, it means the household confirmed its selections. **Food pending** then shows households with access who still need to confirm. These filters require Food view access.
 
@@ -76,10 +106,10 @@ Read-only administrator and guest recipes share a dialog with **Print** and **Cl
 
 After opening the recipe’s pencil, its editor provides **Save**, **Cancel** and **Preview**. Preview prints the draft; Save is still needed to retain changes. Viewing/printing never changes commitments.
 
-[All user guides](README.md)
-
 ## Sub-categories and guest quantities
 
 Add category presents Name first and Parent category second. Choose its parent there, or select **Add sub-category** from a category’s **+** popup to prefill the parent. Its pencil lets you rename or move it. Category dropdowns show complete paths; stored item assignments and existing commitments are retained. Arrows reorder siblings. Move children and items away before deleting a category. Cycles and more than eight levels are rejected, including in restored backups. Category names remain unique throughout the event.
 
 Guests see the nested categories, guest note, total needed quantity and remaining availability. They choose a quantity before selecting an individual item; changing a selected quantity updates its reservation. Concurrent capacity checks still apply. Existing Food Groups reserve one unit of every included item.
+
+[All user guides](README.md)

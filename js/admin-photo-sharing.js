@@ -15,7 +15,7 @@
     const isCopy = approach => approach === "copy-approval" || approach === "copy-upload";
     const scanKinds = ["linked", "recoverable", "unmatched", "missing"];
     let settingsTabs, settingsCard, activeSettingsTab, storageEditor, uploadsEditor, providerActor;
-    let guestOptionsMounted = false, guestEditor, unavailableGuestOptions;
+    let guestOptionsMounted = false, guestEditor, galleryEditor, unavailableGuestOptions;
     let driveCard, driveQuotaCard, driveScanCard, driveManagement, driveScan, driveContext, driveStatus,
       folderSelect, pollTimer, driveGeneration = 0;
     let reviewView;
@@ -87,9 +87,8 @@
 
     function formatCheckedAt(value) {
       const time = new Date(value);
-      return value && Number.isFinite(time.getTime()) ? new Intl.DateTimeFormat(
-        document.documentElement.lang || "en", { dateStyle: "medium", timeStyle: "short" },
-      ).format(time) : "–";
+      return value && Number.isFinite(time.getTime())
+        ? window.RSVP_ADMIN_PREFERENCES.formatLocalTimestamp(time) : "–";
     }
 
     function providerMetric(label, value) {
@@ -451,7 +450,8 @@
       const settings = photoSharing.getSettings();
       if (guestEditor?.actor !== actor || guestEditor?.mayEdit !== mayEdit) {
         guestEditor?.form.remove();
-        guestEditor = null;
+        galleryEditor?.form.remove();
+        guestEditor = galleryEditor = null;
       }
       if (!guestEditor && ready) {
         unavailableGuestOptions = null;
@@ -464,6 +464,11 @@
         guestOptionsHost.replaceChildren(unavailableGuestOptions);
       }
       guestEditor?.sync(settings, ready);
+      if (ready && settings.galleryPreferences && !galleryEditor) {
+        galleryEditor = buildGalleryOptions(actor, mayEdit);
+        guestOptionsHost.append(galleryEditor.form);
+      }
+      galleryEditor?.sync(settings, ready && !!settings.galleryPreferences);
     }
 
     const uploadMiB = 1024 * 1024;
@@ -812,28 +817,8 @@
       ]));
       form.append(preferences.fieldset);
 
-      const feedback = R.dom("p", { class: "micro form-feedback" });
-      feedback.setAttribute("role", "status");
-      const cancel = button("Cancel", () => {
-        if (!current() || saving) return;
-        display(baseline);
-        report(available ? "" : T("Photo sharing is unavailable."), !available);
-        updateControls();
-        uploadBefore.focus({ preventScroll: true });
-      });
-      const save = button("Save", null, "submit");
-      save.classList.remove("secondary");
-      if (mayEdit) {
-        const actions = R.dom("div", { class: "form-actions interface-preference-actions" });
-        actions.append(feedback, cancel, save);
-        form.append(actions);
-      } else form.append(feedback);
-
       const inputs = [uploadBefore, uploadAfter, limit, albumBefore, albumAfter, ...Object.values(preferenceInputs)];
-      let baseline = guestAccessValues(photoSharing.getSettings()), available = true, saving = false;
-      const editor = { actor, mayEdit, form, sync };
-      const current = () => guestEditor === editor && currentActor() === actor && editable();
-      const read = () => ({
+      const read = baseline => ({
         uploadsBeforeRsvp: uploadBefore.checked,
         uploadsAfterRsvp: uploadAfter.checked,
         maxPerHousehold: limit.valueAsNumber,
@@ -842,12 +827,6 @@
         ...(Object.hasOwn(baseline, "albumsEnabled") &&
           Object.fromEntries(albumOptions.map(([key]) => [key, preferenceInputs[key].checked]))),
       });
-      const changes = () => Object.fromEntries(Object.entries(read()).filter(([key, value]) => value !== baseline[key]));
-
-      function report(message = "", failed = false) {
-        announce(feedback, message, failed);
-        feedback.dataset.state = failed ? "error" : "";
-      }
 
       function display(values) {
         uploadBefore.checked = values.uploadsBeforeRsvp;
@@ -859,17 +838,10 @@
         for (const [key] of albumOptions) preferenceInputs[key].checked = values[key];
       }
 
-      function updateControls() {
-        const disabled = saving || !available || !mayEdit;
-        const dirty = mayEdit && Object.keys(changes()).length > 0;
+      function updateFields(disabled, baseline) {
         for (const input of inputs) input.disabled = disabled;
         preferences.fieldset.disabled = disabled || !Object.hasOwn(baseline, "albumsEnabled");
         preferenceInputs.requireCommentApproval.disabled = disabled || !preferenceInputs.allowComments.checked;
-        cancel.disabled = saving || !dirty;
-        save.disabled = disabled || !limit.validity.valid || !dirty;
-        form.dataset.dirty = String(dirty);
-        form.setAttribute("aria-busy", String(saving));
-        if (!dirty) window.RSVP_I18N?.markClean?.(form);
         for (const [index, outcome] of outcomes.entries()) {
           const open = index === 0 ? uploadBefore.checked : uploadAfter.checked;
           const visible = index === 0 ? albumBefore.checked : albumAfter.checked;
@@ -884,13 +856,142 @@
         }
       }
 
+      function payloadFor(patch, baseline) {
+        const payload = { ...patch };
+        if (albumOptions.some(([key]) => Object.hasOwn(patch, key))) {
+          const values = read(baseline);
+          payload.albumPreferences = Object.fromEntries(albumOptions.map(([key]) => [key, values[key]]));
+          // The Edge and SQL validators still require the stored legacy flag on every album preferences save.
+          payload.albumPreferences.allowSuggestions = baseline.allowSuggestions;
+          for (const [key] of albumOptions) delete payload[key];
+        }
+        return payload;
+      }
+      return bindGuestSettings({ form, actor, mayEdit, first: uploadBefore, owner: () => guestEditor,
+        valuesOf: guestAccessValues, read, display, updateFields, payloadFor });
+    }
+
+    function buildGalleryOptions(actor, mayEdit) {
+      const { galleryOptions, gallerySections } = window.RSVP_PHOTO_ALBUM;
+      const form = R.dom("form", { class: "panel settings-card stacked-form photo-gallery-settings" });
+      const fields = R.dom("div", { class: "photo-gallery-fields" });
+      const controls = {};
+      function choices(key, label) {
+        const group = choiceFieldset(T(label), "photo-gallery-choices");
+        controls[key] = Object.entries(galleryOptions[key]).map(([value, text]) =>
+          addChoice(group, "photo-gallery-" + key, value, T(text)).input);
+        return group.fieldset;
+      }
+      function dropdown(key, label) {
+        const select = R.dom("select", { name: "photo-gallery-" + key });
+        for (const [value, text] of Object.entries(galleryOptions[key])) select.append(R.dom("option", { value }, T(text)));
+        controls[key] = [select];
+        return field(T(label), select);
+      }
+      fields.append(choices("open", "Opening view"), dropdown("order", "Album order"),
+        dropdown("group", "Group all photos by"), choices("size", "Thumbnail size"),
+        dropdown("sort", "Sort photos by"), choices("dir", "Sort direction"));
+      const [label, allow] = checkbox(T("Allow guests to change their view"), false);
+      const preview = R.dom("section", { class: "photo-gallery-preview" });
+      const summary = R.dom("span", { class: "muted micro" });
+      const strip = R.dom("div", { class: "photo-gallery-strip" });
+      preview.append(R.dom("h3", {}, T("All photos")), summary, strip);
+      form.append(heading(T("Guest gallery"), "h2"), fields, label, preview);
+
+      function display(values) {
+        for (const [key, inputs] of Object.entries(controls)) {
+          for (const input of inputs) {
+            if (input.type === "radio") input.checked = input.value === values[key];
+            else input.value = values[key];
+          }
+        }
+        allow.checked = values.allow;
+      }
+      function read() {
+        const values = { allow: allow.checked };
+        for (const [key, inputs] of Object.entries(controls))
+          values[key] = inputs.find(input => input.type !== "radio" || input.checked).value;
+        return values;
+      }
+      let previewKey;
+      function updateFields(disabled) {
+        for (const inputs of Object.values(controls)) for (const input of inputs) input.disabled = disabled;
+        allow.disabled = disabled;
+        const rule = read();
+        const settings = photoSharing.getSettings();
+        const albums = settings.albumPreferences?.albumsEnabled ? settings.albums : [];
+        const approved = photoSharing.getUploads().filter(photo => photo.status === "approved" && !photo.deletePending &&
+          (photo.thumbnailSrc || photo.src));
+        const columns = { small: 7, medium: 5, large: 3 }[rule.size];
+        strip.style.setProperty("--gallery-preview-columns", columns);
+        const ordered = gallerySections(approved, albums, rule, document.documentElement.lang || "en")
+          .flatMap(section => section.photos).slice(0, columns);
+        summary.textContent = ordered.length ? T(galleryOptions.sort[rule.sort]) + " · " + T(galleryOptions.dir[rule.dir]) :
+          T("No approved photos");
+        // Avoid reloading thumbnails when other settings or background jobs change.
+        const key = JSON.stringify(ordered.map(photo => [photo.id, photo.thumbnailSrc || photo.src]));
+        if (key === previewKey) return;
+        previewKey = key;
+        strip.replaceChildren(...ordered.map(photo => {
+          const image = R.dom("img");
+          image.alt = "";
+          image.loading = "lazy";
+          image.src = photo.thumbnailSrc || photo.src;
+          return image;
+        }));
+      }
+      return bindGuestSettings({ form, actor, mayEdit, first: controls.open[0], owner: () => galleryEditor,
+        valuesOf: settings => settings.galleryPreferences, read, display, updateFields,
+        payloadFor: (patch, baseline) => ({ galleryPreferences: { ...baseline, ...patch } }) });
+    }
+
+    // Access and gallery settings have independent drafts and Save/Cancel controls.
+    function bindGuestSettings({ form, actor, mayEdit, first, owner, valuesOf, read, display, updateFields, payloadFor }) {
+      const feedback = R.dom("p", { class: "micro form-feedback" });
+      feedback.setAttribute("role", "status");
+      const cancel = button("Cancel", () => {
+        if (!current() || saving) return;
+        display(baseline);
+        report(available ? "" : T("Photo sharing is unavailable."), !available);
+        updateControls();
+        first.focus({ preventScroll: true });
+      });
+      const save = button("Save", null, "submit");
+      save.classList.remove("secondary");
+      if (mayEdit) {
+        const actions = R.dom("div", { class: "form-actions interface-preference-actions" });
+        actions.append(feedback, cancel, save);
+        form.append(actions);
+      } else form.append(feedback);
+
+      let baseline = valuesOf(photoSharing.getSettings()), available = true, saving = false;
+      const editor = { actor, mayEdit, form, sync };
+      const current = () => owner() === editor && currentActor() === actor && editable();
+      const changes = () => Object.fromEntries(Object.entries(read(baseline)).filter(([key, value]) => value !== baseline[key]));
+
+      function report(message = "", failed = false) {
+        announce(feedback, message, failed);
+        feedback.dataset.state = failed ? "error" : "";
+      }
+
+      function updateControls() {
+        const disabled = saving || !available || !mayEdit;
+        const dirty = mayEdit && Object.keys(changes()).length > 0;
+        updateFields(disabled, baseline);
+        cancel.disabled = saving || !dirty;
+        save.disabled = disabled || !form.checkValidity() || !dirty;
+        form.dataset.dirty = String(dirty);
+        form.setAttribute("aria-busy", String(saving));
+        if (!dirty) window.RSVP_I18N?.markClean?.(form);
+      }
+
       function sync(settings, ready) {
         if (ready !== available && !saving)
           report(ready ? "" : T("Photo sharing is unavailable."), !ready);
         available = ready;
         if (ready && !saving) {
           const draft = mayEdit ? changes() : {};
-          baseline = guestAccessValues(settings);
+          baseline = valuesOf(settings);
           display({ ...baseline, ...draft });
         }
         updateControls();
@@ -909,19 +1010,12 @@
         report(T("Saving…"));
         updateControls();
         try {
-          const payload = { ...patch };
-          if (albumOptions.some(([key]) => Object.hasOwn(patch, key))) {
-            const values = read();
-            payload.albumPreferences = Object.fromEntries(albumOptions.map(([key]) => [key, values[key]]));
-            // The Edge and SQL validators still require the stored legacy flag on every album preferences save.
-            payload.albumPreferences.allowSuggestions = baseline.allowSuggestions;
-            for (const [key] of albumOptions) delete payload[key];
-          }
+          const payload = payloadFor(patch, baseline);
           const result = await photoSharing.saveRealSettings(payload, { shouldContinue: current });
           if (!current()) return;
-          const confirmed = photoSharing.isReady() ? guestAccessValues(photoSharing.getSettings()) : null;
+          const confirmed = photoSharing.isReady() ? valuesOf(photoSharing.getSettings()) : null;
           if (result.ok || (confirmed && Object.entries(patch).every(([key, value]) => confirmed[key] === value))) {
-            baseline = confirmed || (result.settings ? guestAccessValues(result.settings) : { ...baseline, ...patch });
+            baseline = confirmed || (result.settings ? valuesOf(result.settings) : { ...baseline, ...patch });
             display(baseline);
             report(T("Saved"));
           } else report(T("Photo sharing is unavailable."), true);
@@ -930,9 +1024,9 @@
         } finally {
           if (current()) {
             saving = false;
-            sync(photoSharing.getSettings(), photoSharing.isReady());
+            sync(photoSharing.getSettings(), photoSharing.isReady() && available);
             if (available && focused && (document.activeElement === document.body || focused === document.activeElement))
-              (focused.disabled ? uploadBefore : focused).focus({ preventScroll: true });
+              (focused.disabled ? first : focused).focus({ preventScroll: true });
           }
         }
       });
@@ -1954,7 +2048,7 @@
       guestOptionsHost?.replaceChildren();
       reviewHost.replaceChildren();
       settingsTabs = settingsCard = activeSettingsTab = storageEditor = providerActor = guestEditor = null;
-      unavailableGuestOptions = uploadsEditor = null;
+      unavailableGuestOptions = uploadsEditor = galleryEditor = null;
       guestOptionsMounted = false;
       driveCard = driveQuotaCard = driveScanCard = driveManagement = driveScan = driveContext = driveStatus = folderSelect = reviewView = null;
       onQueueChange({ pending: 0, failed: 0 });

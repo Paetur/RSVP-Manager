@@ -3,6 +3,7 @@ const assert = require("node:assert/strict"), fs = require("node:fs"), path = re
 const { chromium } = require("playwright");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
 const { selectInterfaceSettingsTab } = require("./helpers/admin-toolbar.cjs");
+const { setFixtureSettingsAccess } = require("./helpers/local-edit-ui.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("compact-admin-reading");
 const aliases = JSON.parse(fs.readFileSync("locales/aliases.json", "utf8"));
 const catalogs = Object.fromEntries(["en", "de", "fo"].map(language => [language,
@@ -57,8 +58,10 @@ async function paired(list) {
       await page.locator("#adminVersion").filter({ hasText: "v0.9.0-alpha.7" }).waitFor({ state: "attached" });
       assert.equal(await page.locator("#adminVersion").isVisible(), width > 700, "version appears only at desktop widths");
       await page.locator('[data-tab="events"]').click();
-      const event = page.locator('[data-reading-for="event-settings"]');
-      assert.deepEqual(await event.locator(":scope > .compact-read-grid > dt").allTextContents(), ["Event", "When", "RSVP by", "Timezone", "Organizer", "Food deadline"].map(tr));
+      await setFixtureSettingsAccess(page, "view");
+      const event = page.locator('[data-settings-card="event-settings"] .compact-saved-view');
+      assert.ok(await page.locator("#eventSettingsForm").isHidden());
+      assert.deepEqual(await event.locator(":scope > .compact-read-grid > dt").allTextContents(), ["Event", "When", "Default RSVP deadline", "Timezone", "Organizer", "Food deadline"].map(tr));
       assert.match(await event.innerText(), /2027.*14[:.]00|14[:.]00.*2027/);
       assert.equal(await event.locator(".compact-contact-details").getAttribute("open"), null);
       if (width <= 700) assert.ok(await event.locator(".compact-contact-details > summary").evaluate(node => node.getBoundingClientRect().height) >= 44, "contact disclosure keeps a 44px phone target");
@@ -67,20 +70,22 @@ async function paired(list) {
       await event.locator(".compact-contact-details > summary").click();
       assert.equal(await event.getByText("organizer@example.invalid", { exact: true }).isVisible(), true);
       await paired(event.locator(".compact-contact-details > .compact-read-grid"));
-      const planning = page.locator('[data-editor-key="event-planning"] .local-editor-summary');
+      const planning = page.locator('[data-settings-card="event-planning"] .compact-saved-view');
       assert.deepEqual(await planning.locator(".compact-read-grid > dt").allTextContents(), ["Event type", "Groups", "Labels"].map(tr));
       assert.match(await planning.innerText(), /Example group A · Example group B/);
       await paired(planning.locator(".compact-read-grid"));
-      const features = page.locator('[data-editor-key="event-features"] .local-editor-summary');
+      const features = page.locator('[data-settings-card="event-features"] .compact-saved-view');
       assert.deepEqual(await features.locator(".compact-read-grid > dt").allTextContents(), ["Food", "Other tasks"].map(tr));
       await paired(features.locator(".compact-read-grid"));
       const card = page.locator('[data-settings-card="event-settings"]');
       const oldWidth = await card.evaluate(node => node.getBoundingClientRect().width);
-      await page.locator('[data-record-pencil="event-settings"]').click();
+      await setFixtureSettingsAccess(page, "edit");
       const eventForm = page.locator("#eventSettingsForm");
-      assert.equal(await eventForm.locator('input[data-clock-part][type="text"]').first().inputValue(), "14:00");
+      assert.ok(await eventForm.isVisible());
+      assert.equal(await eventForm.locator('[data-clock-part="time"]').first().inputValue(), "14:00");
       const timezone = eventForm.locator("select#settingTimezone");
       assert.equal(await timezone.inputValue(), "UTC");
+      await eventForm.locator("#settingFoodAutoClose").check();
       await timezone.selectOption("Europe/Berlin");
       assert.equal(await eventForm.locator("#settingDeadline").inputValue(), "2027-02-01T01:00");
       await page.locator("#settingName").fill("Synthetic edited celebration");
@@ -111,6 +116,11 @@ async function paired(list) {
       assert.equal(await page.locator("#settingName").inputValue(), "Synthetic edited celebration", "other preference save retains the event draft");
       await page.locator("#eventSettingsForm").getByRole("button", { name: tr("Save"), exact: true }).click();
       await page.waitForFunction(() => window.__compactEventWrites === 1);
+      assert.equal(await page.evaluate(() => fixtures.event_settings[0].food_auto_close), true);
+      await page.waitForFunction(() => document.querySelector("#eventSettingsForm").getAttribute("aria-busy") !== "true");
+      assert.ok(await eventForm.isVisible(), "saving keeps Event settings editable");
+      assert.equal(await page.locator("#settingName").inputValue(), "Synthetic edited celebration");
+      await setFixtureSettingsAccess(page, "view");
       await event.getByText("Synthetic edited celebration", { exact: true }).waitFor();
       assert.deepEqual(await page.evaluate(() => {
         const { timezone, rsvp_deadline, food_deadline } = fixtures.event_settings[0];

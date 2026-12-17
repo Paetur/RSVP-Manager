@@ -280,6 +280,7 @@ const fs=require('node:fs');const assert=require('node:assert/strict');
  assert.equal(correctedInvitation.guests.find(guest=>guest.id===addedChild)?.is_child,true);
  assert.deepEqual(correctedInvitation.invitations.find(link=>link.guest_id===addedChild),{
    guest_id:addedChild,session_id:s1,requires_rsvp:true,response:'attending',
+   rsvp_deadline_mode:'event',rsvp_deadline:null,rsvp_locked:true,can_submit_rsvp:false,
  });
  assert.equal(correctedInvitation.invitations.find(link=>link.guest_id===g&&link.session_id===s1)?.response,'declined');
  await reject("select public.add_household_guest($1,gen_random_uuid(),'Unexpected child','',true)",[code2],/cannot be added after an RSVP submission/);

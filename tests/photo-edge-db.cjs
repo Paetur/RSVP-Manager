@@ -58,12 +58,25 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     const defaultUploadPreferences = { guestConcurrency: 2, maxBytes: 8388608, convertHeic: true, resizeOversized: true };
     const albumDefaults = { albumsEnabled: true, allowSuggestions: true, allowCaptions: true, allowComments: false,
       requireCommentApproval: true, showPhotographer: false, allowDownloads: false, highlightNew: true };
+    const galleryDefaults = { open: "home", order: "custom", group: "both", sort: "taken", dir: "asc", size: "medium", allow: false };
     assert.deepEqual(await call("settings"), {
       mode:"supabase",uploadsOpen:false,guestAlbumVisible:false,maxPerHousehold:20,driveFolder:null,manualOrder:[],
       guestAlbumBeforeRsvp: false, guestAlbumAfterRsvp: false,
       uploadsBeforeRsvp: false, uploadsAfterRsvp: false, uploadPreferences: defaultUploadPreferences,
-      albumPreferences: albumDefaults, albums: [],
+      albumPreferences: albumDefaults, galleryPreferences: galleryDefaults, albums: [],
     });
+    const gallery = { open: "all", order: "recent", group: "day", sort: "upload", dir: "desc", size: "large", allow: true };
+    const saveGallery = galleryPreferences => call("settings", { patch: { galleryPreferences } });
+    for (const invalid of [null, [], {}, { ...gallery, extra: true }, { ...gallery, open: null },
+      { ...gallery, order: "shuffle" }, { ...gallery, group: "name" }, { ...gallery, sort: "manual" },
+      { ...gallery, dir: "up" }, { ...gallery, size: "huge" }, { ...gallery, allow: "true" }]) {
+      await assert.rejects(saveGallery(invalid), { code: "PT400" });
+    }
+    const beforeGallery = await call("settings");
+    assert.deepEqual(await saveGallery(gallery), { ...beforeGallery, galleryPreferences: gallery });
+    const otherSave = await call("settings", { patch: { albumPreferences: albumDefaults } });
+    assert.deepEqual(otherSave.galleryPreferences, gallery, "access and moderation edits keep the gallery settings");
+    await saveGallery(galleryDefaults);
     const household = randomUUID(), secondHousehold = randomUUID();
     await db.exec("RESET ROLE");
     await db.exec("UPDATE public.event_settings SET is_published = true WHERE id = 1");
@@ -663,6 +676,11 @@ async function exerciseAlbums({ call, db, albumDefaults, oak, river, reserveName
     await assert.rejects(call("settings", { patch: { albumPreferences } }), { code: "PT400" });
   }
   const album = { title: "The ceremony", description: "At the church", coverId: null, photoIds: [] };
+  const defaultView = { inherit: true, sort: "taken", dir: "asc", dates: true };
+  for (const view of [null, {}, [], { ...defaultView, inherit: "true" }, { ...defaultView, sort: "name" },
+    { ...defaultView, dates: 0 }, { ...defaultView, dir: "first" }, { ...defaultView, hidden: true }]) {
+    await assert.rejects(call("save_album", { ...album, view }), { code: "PT400" });
+  }
   for (const invalid of [{ title: " " }, { title: "x".repeat(81) }, { description: null },
     { description: "y".repeat(501) }, { photoIds: null }, { photoIds: [null] }, { photoIds: [otherPhoto, otherPhoto] },
     { coverId: otherPhoto }, { photoIds: ["not an ID"] }, { hidden: false }]) {
@@ -673,7 +691,7 @@ async function exerciseAlbums({ call, db, albumDefaults, oak, river, reserveName
   await assert.rejects(call("save_album", { ...album, title: "THE CEREMONY" }), { code: "PT409" });
   await call("save_album", { ...album, title: "Dinner" });
   const [ceremony, dinner] = await albums();
-  assert.deepEqual(ceremony, { id: ceremony.id, title: album.title, description: album.description, coverId: null });
+  assert.deepEqual(ceremony, { ...album, id: ceremony.id, view: defaultView });
   await assert.rejects(call("move_album", { id: ceremony.id, direction: "left" }), { code: "PT400" });
   await call("move_album", { id: dinner.id, direction: "up" });
   assert.deepEqual(await albums(), [dinner, ceremony]);
@@ -693,6 +711,7 @@ async function exerciseAlbums({ call, db, albumDefaults, oak, river, reserveName
   const read = () => call("row", { id });
   assert.deepEqual(original.albumIds, [ceremony.id]);
   assert.equal(original.suggestedAlbumId, ceremony.id);
+  assert.deepEqual((await albums())[0].photoIds, [], "an unfinished upload stays out of the album editor");
   await call("save_album", { ...ceremony, photoIds: [] });
   assert.deepEqual((await read()).albumIds, [ceremony.id], "an album edit keeps suggestions still uploading");
   const assign = { mode: "add", ids: [id, otherPhoto], albumIds: [dinner.id] };
@@ -741,10 +760,21 @@ async function exerciseAlbums({ call, db, albumDefaults, oak, river, reserveName
   const approved = await call("approve", { id, expectedRevision: revised.metadataRevision });
   assert.ok(Date.parse(approved.approvedAt) >= Date.parse(approved.uploadedAt));
   await assert.rejects(edit({ caption: "Skip review" }), { code: "PT403" });
-  await call("save_album", { ...ceremony, title: "Our vows", photoIds: [id, otherPhoto], coverId: id });
-  assert.equal((await albums())[0].coverId, id);
+  const view = { inherit: false, sort: "manual", dir: "desc", dates: false };
+  const orderedAlbum = { ...ceremony, title: "Our vows", photoIds: [id, otherPhoto], coverId: id, view };
+  await call("save_album", orderedAlbum);
+  assert.deepEqual((await albums())[0], orderedAlbum);
+  const reversed = { ...orderedAlbum, photoIds: [otherPhoto, id] };
+  await call("save_album", reversed);
+  assert.deepEqual((await albums())[0], reversed, "a handpicked order can be changed without changing the cover");
+  await call("save_album", { ...album, id: ceremony.id, title: "Our vows", photoIds: [id, otherPhoto], coverId: id });
+  assert.deepEqual((await albums())[0], reversed, "older clients keep the view and handpicked order intact");
+  await call("save_album", { ...reversed, photoIds: [id] });
+  await call("assign_albums", { ...assign, albumIds: [ceremony.id] });
+  assert.deepEqual((await albums())[0], orderedAlbum, "bulk assignments append to the handpicked order");
   await call("assign_albums", assign);
   await call("assign_albums", assign);
+  assert.deepEqual((await albums())[1].view, defaultView, "another album still inherits the gallery defaults");
   assert.deepEqual((await read()).albumIds, [ceremony.id, dinner.id]);
   await call("assign_albums", { ...assign, mode: "remove" });
   assert.deepEqual((await read()).albumIds, [ceremony.id]);
@@ -788,6 +818,7 @@ async function exerciseAlbums({ call, db, albumDefaults, oak, river, reserveName
     assert.equal((await comment({ text: "Note " + index })).status, "approved");
   await assert.rejects(comment({ text: "Too fast" }), { code: "PT429" });
   await call("delete_mark", lease);
+  assert.deepEqual((await albums())[0].photoIds, [], "the viewing order excludes photos queued for deletion");
   await assert.rejects(comment(), { code: "PT403" });
   await call("delete_finalize", lease);
   assert.equal((await albums())[0].coverId, null);

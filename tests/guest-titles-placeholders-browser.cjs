@@ -132,26 +132,19 @@ const titleRpc=client.rpc;client.rpc=async(name,args)=>{
         color: getComputedStyle(n).backgroundColor,
       }));
       assert.match(before.tick, /✓/);
-      const centered = await page
+      const introductionOffset = await page
         .locator(".venue-welcome")
         .first()
         .evaluate((n) => {
-          const options = n
+          const venue = n
               .closest(".rsvp-session")
-              .querySelector(".response-options")
+              .querySelector(".venue-name")
               .getBoundingClientRect(),
             r = n.getBoundingClientRect(),
             s = getComputedStyle(n);
-          return {
-            textAlign: s.textAlign,
-            offset: Math.abs(
-              (r.left + parseFloat(s.paddingLeft) + r.right) / 2 -
-                (options.left + options.right) / 2,
-            ),
-          };
+          return Math.abs(r.left + parseFloat(s.paddingLeft) - venue.left);
         });
-      assert.equal(centered.textAlign, "center");
-      assert(centered.offset < 5, JSON.stringify({ width, ...centered }));
+      assert.ok(introductionOffset < 2, JSON.stringify({ width, introductionOffset }));
       if (process.env.RSVP_GUEST_ALBUM_PREVIEW_DIR) {
         fs.mkdirSync(process.env.RSVP_GUEST_ALBUM_PREVIEW_DIR, {
           recursive: true,
@@ -231,7 +224,7 @@ const titleRpc=client.rpc;client.rpc=async(name,args)=>{
       await page.close();
     }
     console.log(
-      "PASS guest titles/placeholders: EN/DE/FO, phone hiding, centered welcome, selected tick, reference search and failed-save/retry without publication.",
+      "PASS guest titles/placeholders: EN/DE/FO, phone hiding, aligned session introduction, selected tick, reference search and failed-save/retry without publication.",
     );
   } finally {
     await browser.close();

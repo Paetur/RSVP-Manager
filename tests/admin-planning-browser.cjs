@@ -1,5 +1,4 @@
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
-const { openBox } = require("./helpers/local-edit-ui.cjs");
 // Real planning controls and shared save lifecycle; synthetic APIs only.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -39,14 +38,12 @@ return priorPlanningRpc(name,args);};`;
     );
     await page.locator("[data-tab=events]").click();
 
-    await openBox(page, "event-planning");
     const host = page.locator("#planningConfigHost"),
       form = host.locator("form"),
       groups = host.locator(".planning-groups > fieldset");
     const save = form.getByRole("button", {
       name: "Save",
       exact: true,
-      includeHidden: true,
     });
     assert.equal(await save.isDisabled(), true);
     assert.equal(
@@ -100,7 +97,7 @@ return priorPlanningRpc(name,args);};`;
       "wedding",
     );
     assert.equal(await save.isDisabled(), true);
-    await openBox(page, "event-planning");
+    assert.ok(await form.isVisible(), "Cancel leaves the planning editor available");
     await form.getByRole("button", { name: "Add group", exact: true }).click();
     assert.equal(await groups.count(), 3);
     assert.equal(
@@ -179,7 +176,8 @@ return priorPlanningRpc(name,args);};`;
       await groups.first().getByLabel("English", { exact: true }).inputValue(),
       "Retained family",
     );
-    await openBox(page, "event-planning");
+    await form.locator("[data-discard]:enabled").waitFor();
+    assert.ok(await form.isVisible(), "Save leaves the planning editor available");
     assert.equal(await groups.count(), 4);
     const calls = await page.evaluate(() => window.__planningCalls);
     assert.deepEqual(

@@ -20,6 +20,9 @@ const gatewayArguments = {
   add_household_guest: ["p_code", "p_guest_id", "p_first_name", "p_last_name", "p_is_child"],
   set_household_food_claim: ["p_code", "p_food_item_id", "p_quantity", "p_notes"],
   confirm_household_food: ["p_code", "p_expected_claims"],
+  set_session_food_interest: ["p_code", "p_session_id", "p_interest", "p_expected_interest"],
+  set_session_food_claim: ["p_code", "p_session_id", "p_food_item_id", "p_quantity", "p_notes"],
+  confirm_session_food: ["p_code", "p_session_id", "p_expected_claims"],
   submit_household_rsvp: ["p_code", "p_request_id", "p_responses", "p_comment"],
   submit_household_response: ["p_code", "p_request_id", "p_responses", "p_comment", "p_food_interest"],
 };
@@ -112,8 +115,8 @@ async function createGuestJourneyFixture(origin) {
     const sessions = [];
     for (const [index, name] of ["Ceremony", "Reception"].entries()) {
       const session = await get(
-        "INSERT INTO public.event_sessions(session_key,name,location_id,sort_order) VALUES($1,$2,$3,$4) RETURNING id v",
-        [name.toLowerCase(), name, venue, index + 1],
+        "INSERT INTO public.event_sessions(session_key,name,location_id,sort_order,starts_at) VALUES($1,$2,$3,$4,$5) RETURNING id v",
+        [name.toLowerCase(), name, venue, index + 1, index ? "2027-06-13T11:00:00Z" : "2027-06-12T14:00:00Z"],
       );
       sessions.push(session);
       for (const { id } of households) {
@@ -127,7 +130,7 @@ async function createGuestJourneyFixture(origin) {
       "INSERT INTO public.food_items(name_en,quantity_needed) VALUES('Synthetic fruit basket',1) RETURNING id v",
     );
     await db.exec(
-      "UPDATE public.event_settings SET event_name='Synthetic celebration', event_date=current_date+14, rsvp_deadline=now()+interval '1 day', food_stage='interest', food_enabled=false WHERE id=1",
+      "UPDATE public.event_settings SET event_name='Synthetic celebration', event_date='2027-06-12', rsvp_deadline=now()+interval '1 day', food_stage='interest', food_enabled=false WHERE id=1",
     );
 
     await signIn(db);
@@ -175,12 +178,30 @@ async function createGuestJourneyFixture(origin) {
       saveFoodInterest: (person, interest) => asRole("service_role",
         "SELECT public.set_household_food_interest($1,$2) v", [person.code, interest],
       ),
+      extendInvitation: async person => {
+        const session = await get(
+          "INSERT INTO public.event_sessions(session_key,name,location_id,sort_order,starts_at,food_mode) VALUES('brunch','Brunch',$1,3,'2027-06-14T09:00:00Z','none') RETURNING id v",
+          [venue],
+        );
+        await organizer("SELECT public.admin_edit_session_households($1,ARRAY[$2]::uuid[],ARRAY[]::uuid[])",
+          [session, person.id]);
+        return session;
+      },
       correct: (person, status) => organizer(
         "SELECT public.admin_correct_rsvp($1,$2,$3,'Synthetic correction') v",
         [person.guest, sessions[0], status],
       ),
       enableFood: () => db.exec("UPDATE public.event_settings SET food_enabled=true WHERE id=1"),
       openFoodChoices: () => organizer("SELECT public.admin_set_food_stage('selection','interest') v"),
+      separateFood: async session => {
+        await db.exec("UPDATE public.event_settings SET food_deadline=now()-interval '1 hour',food_auto_close=true WHERE id=1");
+        await db.query(`UPDATE public.event_sessions SET food_mode='separate',
+          food_quantities=$1,food_deadline_mode='custom',food_deadline=now()+interval '1 day',food_auto_close=true
+          WHERE id=$2`, [{ [item]: 2 }, session]);
+      },
+      closeSessionFood: session => db.query(
+        "UPDATE public.event_sessions SET food_deadline=now()-interval '1 hour' WHERE id=$1", [session],
+      ),
       denyFoodAccess: person => organizer("SELECT public.admin_set_food_access($1,false,true,'Synthetic permission check') v", [person.id]),
       resetDeadline: () => db.exec("UPDATE public.event_settings SET rsvp_deadline=now()+interval '1 day' WHERE id=1"),
       responseState: person => get(`

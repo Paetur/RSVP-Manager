@@ -39,31 +39,6 @@
 .rsvp-submit-row #rsvpValidation {
   margin: 0;
 }
-.guest-attending-venues {
-  margin: 16px 0 0;
-}
-:is(.rsvp-session, .guest-confirmed-session) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(88px, 25%, 140px);
-  column-gap: 16px;
-  align-items: start;
-}
-:is(.rsvp-session, .guest-confirmed-session) > .guest-session-heading,
-:is(.rsvp-session, .guest-confirmed-session) > .venue-welcome,
-:is(.rsvp-session, .guest-confirmed-session) > .guest-session-details {
-  grid-column: 1;
-}
-:is(.rsvp-session, .guest-confirmed-session) > .guest-mini-map {
-  grid-column: 2;
-  grid-row: 1 / span 3;
-  width: 100%;
-  justify-self: end;
-  margin-bottom: 12px;
-}
-.rsvp-session > .rsvp-guest,
-:is(.rsvp-session, .guest-confirmed-session) > p.micro {
-  grid-column: 1/-1;
-}
 .guest-map-thumbnail {
   height: auto;
   aspect-ratio: 4/3;
@@ -123,9 +98,6 @@
   width: clamp(88px, 16vw, 112px);
 }
 @media (max-width: 600px) {
-  :is(.rsvp-session, .guest-confirmed-session) {
-    column-gap: 12px;
-  }
   .venue-summary-content {
     gap: 10px;
   }
@@ -139,20 +111,6 @@
   min-height: 44px;
 }
 
-/* Tighter attendance rhythm; prompt above its left-aligned action. */
-:is(.rsvp-session, .guest-confirmed-session) > .guest-session-heading {
-  margin-bottom: 4px;
-}
-:is(.rsvp-session, .guest-confirmed-session) > .guest-session-heading h3 {
-  margin-bottom: 0;
-}
-:is(.rsvp-session, .guest-confirmed-session) > .venue-welcome {
-  grid-column: 1/-1;
-  grid-row: 4;
-  margin: 8px 0 12px;
-  padding-left: calc((100% - 12px) * 0.85 / 3 + 12px);
-  text-align: center;
-}
 #rsvpEditor > .rsvp-rows {
   margin-bottom: 8px;
 }
@@ -475,11 +433,6 @@
   }
 }
 
-@media (max-width: 700px) {
-
-  :is(.rsvp-session, .guest-confirmed-session) > .venue-welcome { padding-left: 0; }
-}
-
 /* Inline editors belong to the represented record, without a modal backdrop. */
 .inline-editor-panel,
 #adminApp .inline-editor-panel {
@@ -575,6 +528,7 @@
 #adminApp .interface-edit-panel .interface-choice {
   margin: 0;
   padding-inline: 10px;
+  text-wrap: balance;
 }
 #adminApp .interface-edit-panel .interface-choice[aria-pressed="true"] {
   color: var(--action-text);
@@ -604,15 +558,11 @@
 .interface-date-example output {
   font-weight: 700;
 }
-.admin-picker-preview:not([hidden]) {
-  display: block;
-  font-size: .82rem;
-  overflow-wrap: anywhere;
-}
 .admin-fixed-clock-datetime {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: end;
+  min-width: 0;
   gap: 6px;
 }
 .admin-fixed-clock-datetime input {

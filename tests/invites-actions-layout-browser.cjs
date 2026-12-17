@@ -596,8 +596,8 @@ async function mergedInvitesGeometry(page) {
    const invitationPopup=householdPopup(page,'invitation');
    const current=invitationPopup.locator('[data-invite-delivery-submenu="drafts"] [data-delivery-id="action-layout-draft"]');
    assert.ok(await current.locator(':scope > .delivery-message').isVisible());
-   const ready=current.locator('[data-mark-delivery-ready]');
-   assert.equal(await ready.evaluate(node=>node===document.activeElement),true,'Review opens the current draft and focuses Make invitation(s)');
+   const ready=invitationPopup.locator('[data-mark-delivery-ready]');
+   assert.equal(await ready.evaluate(node=>node===document.activeElement),true,'Review opens the current draft and focuses Make invitation');
    assert.equal(await current.getByRole('button',{name:'Copy message',exact:true}).count(),0);
    assert.equal(await draft.locator(':scope > summary [data-bulk-select]').isChecked(),false,'opening Review does not select the household');
    await closeHouseholdPopup(invitationPopup);
@@ -605,9 +605,10 @@ async function mergedInvitesGeometry(page) {
 
    const household=page.locator('#inviteRows .invite-household').first();
    const publishedActions=await expandInvitedHousehold(household);
-   assert.deepEqual(await householdActionLabels(publishedActions),['Invitation','RSVP','Preview'],
-    'published rows offer Preview while Household editing is reserved for planning');
+   assert.deepEqual(await householdActionLabels(publishedActions),['Household','Invitation','RSVP','Preview'],
+    'publication keeps the expanded household actions in the same order');
    await household.locator(':scope > summary .invite-compact-name').click();
+   if(width===820)await expandedHouseholdPermissions(page);
    assert.equal(await household.locator('.invite-share,.invite-create').count(),0);
    if(process.env.RSVP_INVITE_PREVIEW_DIR&&[390,820,1366].includes(width)){
     await page.evaluate(()=>{

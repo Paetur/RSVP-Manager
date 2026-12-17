@@ -279,7 +279,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.deepEqual(await page.evaluate(()=>window.__savedTypeTranslations.map(row=>row.p_language)),['en','de']);
  const sections=[
   {category:'food-category',picker:'Food categories',label:'Main dishes',fields:1,source:'Main dishes',edits:[['fo',0,'Maturflokkur'],['de',0,'Hauptgerichte']]},
-  {category:'venue',picker:'Venue',label:'Main hall',fields:3,source:'Main hall',edits:[['fo',0,'Høvuðshøll'],['fo',1,'Vælkomin í nýggju høllina'],['de',2,'Bitte den Haupteingang benutzen']]},
+  {category:'venue',picker:'Venue',label:'Main hall',fields:2,source:'Main hall',edits:[['fo',0,'Høvuðshøll'],['de',1,'Bitte den Haupteingang benutzen']]},
   {category:'session',picker:'Session',label:'Dinner',fields:2,source:'Dinner',edits:[['de',0,'Abendessen'],['de',1,'Bitte früh ankommen']]}
  ];
  for(const section of sections){
@@ -313,6 +313,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
   const batchSaves=await page.evaluate(()=>window.__batchTranslationSaves);
   assert.equal(batchSaves.length,before+1,'one atomic request');
   assert.equal(batchSaves.at(-1).p_changes.length,section.edits.length);
+  if(section.category==='venue')assert.deepEqual(batchSaves.at(-1).p_changes.map(change=>change.key).sort(),['venue:venue-1:name','venue:venue-1:notes'],'venue translations leave the session introduction in Settings untouched');
   await openBox(page,await grid.locator('[data-local-edit]').first().getAttribute('data-local-edit'));
   for(const [language,index,value] of section.edits)assert.equal(await grid.locator('[data-language-code="'+language+'"]').getByRole('textbox').nth(index).inputValue(),value);
   await page.setViewportSize({width:390,height:844});

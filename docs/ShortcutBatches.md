@@ -17,8 +17,8 @@ Email, SMS, ordinary WhatsApp, postal and Manual workflows remain available.
 
 ## Experimental application setting
 
-With Settings edit permission, open **Settings → Interface → Experimental**.
-Choose the pencil, select **Enable Apple Shortcuts** and choose **Save**.
+With Settings edit permission, open **Settings → Interface → General → Experimental**.
+Select **Enable Apple Shortcuts** and choose **Save**.
 This setting applies to the whole installation.
 
 The flag `app_private.shortcut_runtime.enabled` starts false. The authenticated
@@ -284,7 +284,8 @@ guest-facing errors.
 ### Recover a backup
 
 Current application backups use **format 3**, schema `20261114034908` and
-a **44-table manifest**. Restore checks the exact column definitions.
+a **45-table manifest**. The 0.16.0 release used 44 tables. Restore checks the
+table list and exact column definitions, even when the format number matches.
 The opened JSON and the compressed file must each fit within 20 MiB.
 Recover older exports on a matching installation. Download a fresh Full
 backup after updating. See [backup compatibility and infrastructure recovery](Backups.md#current-format-and-infrastructure-recovery).

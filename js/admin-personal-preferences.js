@@ -92,11 +92,11 @@
     time: "timeFormat",
     hover: "buttonHover",
   };
-  const dateFormats = ["locale", "short", "dots", "iso"];
+  const dateFormats = ["system", "locale", "short", "dots", "iso"];
   const sampleDate = "2026-11-24";
+  const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const sampleDateBounds = { min: "0001-01-01", max: "9999-12-31" };
   const datePickerSelector = "input[type=date],input[type=datetime-local],input[type=time],input[data-clock-source]";
-  const deviceHourCycle = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
   let account = null,
     baseline = null,
     draft = null,
@@ -104,7 +104,6 @@
     busy = false,
     generation = 0,
     timePreference = "locale",
-    pickerPreviewId = 0,
     overviewCards = new Map(),
     draggedOverviewId = null,
     inviteScreen = "phone",
@@ -258,7 +257,7 @@
             : {
                 language: window.RSVP_I18N.defaultLanguage,
                 appearance: "system",
-                date: "locale",
+                date: "system",
                 time: "locale",
                 hover: "toolbar",
                 grouped: true,
@@ -332,7 +331,10 @@
     if (resetPhotos) resetPhotos.disabled = busy || !account || !draft ||
       sameValue("photoProfiles", draft.photoProfiles, defaultPhotoProfiles);
     const sample = element("interfaceSampleDate");
-    if (sample) sample.disabled = busy || !account;
+    if (sample) {
+      sample.disabled = busy || !account;
+      refreshDatePicker(sample);
+    }
     const overviewSave = element("saveOverviewAppearance"), reset = element("resetOverviewAppearance");
     if (overviewSave) overviewSave.disabled = busy || !account || !hasUnsaved(overviewKinds);
     if (reset) reset.disabled = busy || !account || !draft ||
@@ -660,13 +662,14 @@
     stageInviteScreen({ [kind]: [...selected] });
   }
   function displayTimeFormat(value) {
-    if (value !== "locale") return value;
-    return deviceHourCycle === "h11" || deviceHourCycle === "h12" ? "12" : "24";
+    // Existing accounts store "locale" for automatic time, independently
+    // of "locale" in the date setting (which means interface language).
+    return value === "locale" ? "system" : value;
   }
   function formatDate(value, language, timezone, options = {}) {
     return window.RSVP.formatDate(value, language || window.RSVP_I18N.language, timezone, {
       ...options,
-      dateFormat: baseline?.date,
+      dateFormat: baseline?.date || "system",
       timeFormat: displayTimeFormat(timePreference),
     });
   }
@@ -679,7 +682,7 @@
     const instant = new Date(day + "T18:30:00Z");
     if (!Number.isFinite(instant.getTime()) || !instant.toISOString().startsWith(day + "T")) return "";
     return window.RSVP.formatDate(instant, values?.language || window.RSVP_I18N.language, "UTC", {
-      dateFormat: values?.date,
+      dateFormat: values?.date || "system",
       timeFormat: displayTimeFormat(values?.time || "locale"),
       separator: " · ",
     });
@@ -690,15 +693,19 @@
   }
   function syncDateTimeControls() {
     const date = element("dateFormat");
-    if (date)
-      for (const option of date.options) option.textContent = option.value === "locale"
-        ? T("Language default")
-        : window.RSVP.formatDate(sampleDate, window.RSVP_I18N.language, "UTC", { dateFormat: option.value });
+    if (date) {
+      for (const option of date.options) {
+        const format = option.value;
+        const example = window.RSVP.formatDate(sampleDate, window.RSVP_I18N.language, "UTC", { dateFormat: format });
+        option.textContent = format === "system" ? T("System default") + " (" + example + ")"
+          : format === "locale" ? T("Language default") : example;
+      }
+    }
     const time = element("timeFormat");
     if (time)
-      for (const option of time.options) option.textContent = T({
-        locale: "System default", 12: "12-hour (AM/PM)", 24: "24-hour",
-      }[option.value]);
+      for (const option of time.options) option.textContent = option.value === "locale"
+        ? T("System default") + " (" + window.RSVP.formatClock("18:30", undefined, "system") + ")"
+        : T({ 12: "12-hour (AM/PM)", 24: "24-hour" }[option.value]);
     const sample = element("interfaceSampleDate");
     if (sample) sample.previousElementSibling.textContent = T("Sample date");
     const example = element("interfaceLiveExample");
@@ -722,7 +729,6 @@
       const result = R.dom("div");
       const output = R.dom("output", { id: "interfaceLiveExample", for: "dateFormat timeFormat interfaceSampleDate" });
       input.value = sampleDate;
-      input.addEventListener("input", renderDateTimeExample);
       label.append(R.dom("span"), input);
       result.append(R.dom("span"), output);
       example.append(label, result);
@@ -730,105 +736,226 @@
     syncDateTimeControls();
     renderDateTimeExample();
   }
+  // Keep canonical values in the original fields. Native date inputs choose
+  // their own display order, so only use them behind the calendar buttons.
   const clockEditors = new WeakMap();
-  function pickerParts(value, hasDate, mode) {
-    const [day, time] = hasDate ? value.split("T") : ["", value];
-    if (!time) return [day, ""];
-    const [hours, minutes] = time.split(":");
-    const hour = Number(hours);
-    return [day, mode === "24" ? hours + ":" + minutes
-      : String((hour % 12) || 12) + ":" + minutes + (hour < 12 ? " AM" : " PM")];
-  }
-  function typedClock(value, mode) {
-    const text = value.trim();
-    if (!text) return "";
-    const match = mode === "24"
-      ? /^([01]?\d|2[0-3]):?([0-5]\d)$/.exec(text)
-      : /^(0?[1-9]|1[0-2]):([0-5]\d)\s*(am|pm)$/i.exec(text);
-    if (!match) return null;
-    const hour = mode === "24" ? Number(match[1]) : Number(match[1]) % 12 + (match[3].toLowerCase() === "pm" ? 12 : 0);
-    return String(hour).padStart(2, "0") + ":" + match[2];
-  }
-  function syncClockEditor(input) {
-    const existing = clockEditors.get(input);
-    const explicit = timePreference === "12" || timePreference === "24";
-    if (existing && existing.mode !== timePreference) {
-      const value = input.value;
-      existing.date?.remove();
-      existing.clock.remove();
-      existing.wrapper.before(existing.label);
-      existing.wrapper.remove();
-      input.type = input.dataset.clockSource;
-      input.required = existing.required;
-      input.value = value;
-      delete input.dataset.clockSource;
-      clockEditors.delete(input);
-    } else if (existing) {
-      existing.sync();
-      return true;
+  const datePatterns = new Map();
+  const devicePatterns = new Map();
+  // Read the order and separators from the same formatter used for labels.
+  // The calendar and database still exchange Gregorian ISO values.
+  function devicePattern(style) {
+    if (devicePatterns.has(style)) return devicePatterns.get(style);
+    const formatter = window.RSVP.systemDateTimeFormatter(style);
+    const sample = hour => formatter.formatToParts(new Date(sampleDate + "T" + hour + ":30:15Z"));
+    const parts = sample("18");
+    const order = parts.filter(p => p.type !== "literal").map(p => p.type);
+    const periods = order.includes("dayPeriod")
+      ? ["06", "18"].map(hour => sample(hour).find(p => p.type === "dayPeriod").value) : [];
+    const symbols = { day: "DD", month: "MM", year: "YYYY", hour: "HH", minute: "MM", second: "SS", dayPeriod: periods.join("/") };
+    const placeholder = parts.map(p => symbols[p.type] || p.value).join("");
+    const digits = Array.from(new Intl.NumberFormat(undefined, { useGrouping: false }).format(9876543210)).reverse();
+    const literals = parts.filter(p => p.type === "literal").map(p => p.value.trim()).filter(Boolean);
+    function normalize(text) {
+      if (digits[0] !== "0") text = text.replace(/\p{Nd}/gu, digit => digits.includes(digit) ? digits.indexOf(digit) : digit);
+      for (const literal of literals) text = text.replaceAll(literal, " ");
+      return text.replace(/[\u061c\u200e\u200f]/g, "").trim();
     }
-    if (!explicit || !["time", "datetime-local"].includes(input.type)) return false;
+    const pattern = { formatter, order, periods, placeholder, normalize };
+    devicePatterns.set(style, pattern);
+    return pattern;
+  }
+  function datePattern(format, language) {
+    const key = language + ":" + format;
+    if (datePatterns.has(key)) return datePatterns.get(key);
+    const system = format === "system" ? devicePattern("date") : null;
+    const numeric = system !== null || format === "dots" || format === "iso";
+    const months = new Map();
+    const display = iso => {
+      if (!iso) return "";
+      if (format === "iso") return iso;
+      if (format === "dots") return iso.split("-").reverse().join(".");
+      return window.RSVP.formatDate(iso, language, "UTC", { dateFormat: format });
+    };
+    const monthKey = text => text.toLowerCase().replace(/[.\s]/g, "");
+    if (!numeric) {
+      for (let i = 1; i <= 12; i++) {
+        const month = String(i).padStart(2, "0");
+        const word = display("2026-" + month + "-24").replace(/[0-9]/g, "");
+        months.set(monthKey(word), month);
+      }
+    }
+    function parse(text) {
+      const value = text.trim();
+      if (!value) return "";
+      let day, month, year;
+      const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value);
+      const compact = /^\d{8}$/.test(value);
+      if (iso) [, year, month, day] = iso;
+      else if (system) {
+        const normalized = system.normalize(value);
+        const packed = /^\d{8}$/.test(normalized);
+        const fields = packed ? [] : normalized.split(/[. /-]+/);
+        if (!packed && fields.length !== 3) return null;
+        const values = {};
+        let offset = 0;
+        for (const part of system.order) {
+          const width = part === "year" ? 4 : 2;
+          values[part] = packed ? normalized.slice(offset, offset + width) : fields.shift();
+          offset += width;
+        }
+        ({ day, month, year } = values);
+        if (!/^\d{4}$/.test(year) || !/^\d{1,2}$/.test(month) || !/^\d{1,2}$/.test(day)) return null;
+      } else if (compact && format === "iso") [year, month, day] = [value.slice(0, 4), value.slice(4, 6), value.slice(6)];
+      else if (compact) [day, month, year] = [value.slice(0, 2), value.slice(2, 4), value.slice(4)];
+      else {
+        const parts = /^(\d{1,2})[. /-]+(\d{1,2}|\p{L}+)[. /-]+(\d{4})$/u.exec(value);
+        if (!parts) return null;
+        [, day, month, year] = parts;
+        if (!/^\d+$/.test(month)) month = months.get(monthKey(month));
+      }
+      if (!month || year === "0000") return null;
+      const date = year + "-" + month.padStart(2, "0") + "-" + day.padStart(2, "0");
+      const check = new Date(date + "T00:00:00Z");
+      return Number.isFinite(check.getTime()) && check.toISOString().startsWith(date + "T") ? date : null;
+    }
+    const placeholder = system?.placeholder || (format === "iso" ? "YYYY-MM-DD" : format === "dots" ? "DD.MM.YYYY" : "DD/MM/YYYY");
+    const pattern = { display, parse, numeric, placeholder };
+    datePatterns.set(key, pattern);
+    return pattern;
+  }
+
+  function displayClock(time, mode, seconds) {
+    if (!time) return "";
+    if (mode === "locale") return devicePattern(seconds ? "medium" : "short").formatter.format(new Date("2000-01-01T" + time + "Z"));
+    const [hh, mm, ss = "00"] = time.split(":");
+    const hour = Number(hh);
+    const suffix = seconds ? ":" + ss : "";
+    return mode === "24" ? hh + ":" + mm + suffix
+      : String(hour % 12 || 12) + ":" + mm + suffix + (hour < 12 ? " AM" : " PM");
+  }
+  function typedClock(value, mode, seconds) {
+    let text = value.trim();
+    if (!text) return "";
+    if (mode === "locale") {
+      const system = devicePattern(seconds ? "medium" : "short");
+      // Some regions put the day period before the time. Also accept a
+      // pasted 24-hour wall time and normalize it on blur.
+      const period = system.periods.findIndex(p => text.toLowerCase().includes(p.toLowerCase()));
+      if (period >= 0) text = text.toLowerCase().replace(system.periods[period].toLowerCase(), "");
+      text = system.normalize(text).replace(/\s+/g, ":");
+      if (period >= 0) text += period ? " PM" : " AM";
+      mode = period >= 0 || /[ap]m$/i.test(text) ? "12" : "24";
+    }
+    const match = mode === "24"
+      ? /^([01]?\d|2[0-3]):?([0-5]\d)(?::?([0-5]\d))?$/.exec(text)
+      : /^(0?[1-9]|1[0-2]):([0-5]\d)(?::([0-5]\d))?\s*(am|pm)$/i.exec(text);
+    if (!match || (!seconds && match[3])) return null;
+    const hour = mode === "24" ? Number(match[1]) : Number(match[1]) % 12 + (match[4].toLowerCase() === "pm" ? 12 : 0);
+    return String(hour).padStart(2, "0") + ":" + match[2] + (seconds ? ":" + (match[3] || "00") : "");
+  }
+  function mountPicker(input) {
     const label = input.closest("label");
-    if (!label?.parentNode) return false;
-    const R = window.RSVP, mode = timePreference, required = input.required, hasDate = input.type === "datetime-local";
-    if (input.nextElementSibling?.classList.contains("admin-picker-preview")) input.nextElementSibling.remove();
+    if (!label?.parentNode) return;
+    const R = window.RSVP, type = input.type, required = input.required;
+    const sample = input.id === "interfaceSampleDate";
+    const hasDate = type !== "time", hasClock = type !== "date";
+    const seconds = input.step === "1";
     const context = input.getAttribute("aria-label") || label.textContent.trim();
-    const wrapper = R.dom("div", { class: hasDate ? "admin-fixed-clock admin-fixed-clock-datetime" : "admin-fixed-clock" });
-    label.before(wrapper);
-    wrapper.append(label);
-    const clock = R.dom("input", { type: "text", placeholder: mode === "24" ? "HH:MM" : "HH:MM AM/PM" });
-    clock.dataset.clockPart = "";
-    clock.autocomplete = "off";
-    if (mode === "24") clock.inputMode = "numeric";
-    clock.setAttribute("aria-label", hasDate ? context + " · " + T("Event time") : context);
-    const date = hasDate ? R.dom("input", { type: "date" }) : null;
-    if (date) {
-      date.dataset.clockPart = "";
-      date.setAttribute("aria-label", context);
-      label.append(date);
-      wrapper.append(clock);
-    } else label.append(clock);
     const stored = input.value;
-    input.dataset.clockSource = input.type;
+    input.dataset.clockSource = type;
     input.type = "hidden";
     input.required = false;
+    input.removeAttribute("aria-label");
     input.value = stored;
-    function updateValidity(time) {
-      clock.required = required || Boolean(date?.value);
-      clock.setCustomValidity(time === null ? T("Invalid date and time.") : "");
-      if (date) date.required = required || Boolean(clock.value.trim());
-    }
-    function sync() {
-      const [day, time] = pickerParts(input.value, hasDate, mode);
-      if (date) date.value = day;
-      clock.value = time;
-      updateValidity(typedClock(time, mode));
-    }
-    function update() {
-      const time = typedClock(clock.value, mode);
-      updateValidity(time);
-      const value = time && (!date || date.value) ? (date ? date.value + "T" + time : time) : "";
-      const baseline = input.dataset.cleanOriginal;
-      const baselineMinutes = baseline?.slice(0, hasDate ? 16 : 5);
-      input.value = value === baselineMinutes ? baseline : value;
-    }
-    for (const part of [clock, date].filter(Boolean)) {
-      part.addEventListener("input", update);
-      part.addEventListener("change", () => {
-        update();
-        if (input.value) sync();
+    let entry, calendar, clock, dates, mode;
+    if (hasDate) {
+      const field = R.dom("span", { class: "admin-date-field" });
+      entry = R.dom("input", { type: "text" });
+      entry.autocomplete = "off";
+      entry.dataset.dateEntry = "";
+      entry.dataset.clockPart = "date";
+      entry.spellcheck = false;
+      const icon = R.dom("span", { class: "log-date-calendar" });
+      calendar = R.dom("input", { type: "date", ...sampleDateBounds });
+      calendar.dataset.clockPart = "calendar";
+      icon.append(calendar);
+      field.append(entry, icon);
+      input.after(field);
+      for (const event of ["click", "keydown"]) calendar.addEventListener(event, e => {
+        if (event === "keydown" && !["Enter", " "].includes(e.key)) return;
+        try {
+          if (!calendar.showPicker) return;
+          calendar.showPicker();
+          e.preventDefault();
+        } catch { /* Leave the native picker available on touch devices. */ }
       });
     }
-    if (input.dataset.cleanOriginal !== undefined) {
-      const [day, time] = pickerParts(input.dataset.cleanOriginal, hasDate, mode);
-      if (date) date.dataset.cleanOriginal = day;
-      clock.dataset.cleanOriginal = time;
+    if (hasClock) {
+      clock = R.dom("input", { type: "text" });
+      clock.dataset.clockPart = "time";
+      clock.autocomplete = "off";
+      if (hasDate) {
+        const wrapper = R.dom("div", { class: "admin-fixed-clock admin-fixed-clock-datetime" });
+        label.before(wrapper);
+        wrapper.append(label, clock);
+      } else label.append(clock);
     }
-    if (date) date.disabled = input.disabled;
-    clock.disabled = input.disabled;
-    clockEditors.set(input, { mode, required, label, wrapper, clock, date, sync });
-    sync();
-    return true;
+    function validity(day, time) {
+      if (entry) {
+        entry.required = required || Boolean(clock?.value);
+        entry.setCustomValidity(day === null ? T("Invalid date and time.") : "");
+      }
+      if (clock) {
+        clock.required = required || Boolean(entry?.value);
+        clock.setCustomValidity(time === null ? T("Invalid date and time.") : "");
+      }
+    }
+    function sync() {
+      const [day, time] = hasDate ? input.value.split("T") : ["", input.value];
+      const name = sample ? T("Sample date") : context;
+      if (entry) {
+        const preference = sample ? draft : baseline;
+        dates = datePattern(preference?.date || "system", preference?.language || window.RSVP_I18N.language);
+        entry.setAttribute("aria-label", name);
+        entry.placeholder = dates.placeholder;
+        entry.inputMode = dates.numeric ? "numeric" : "text";
+        calendar.setAttribute("aria-label", T("interface.messages.log_date_calendar", { field: name }));
+        entry.disabled = calendar.disabled = input.disabled;
+        calendar.value = day;
+        entry.value = dates.display(day);
+      }
+      if (clock) {
+        mode = timePreference;
+        clock.setAttribute("aria-label", hasDate ? name + " · " + T("Event time") : name);
+        const system = mode === "locale" ? devicePattern(seconds ? "medium" : "short") : null;
+        clock.inputMode = mode === "24" || system?.periods.length === 0 ? "numeric" : "text";
+        clock.placeholder = system?.placeholder || "HH:MM" + (seconds ? ":SS" : "") + (mode === "12" ? " AM/PM" : "");
+        clock.disabled = input.disabled;
+        clock.value = displayClock(time, mode, seconds);
+      }
+      validity(day, time);
+    }
+    function update(event) {
+      const picked = event.target === calendar;
+      const day = !entry ? "" : picked ? calendar.value : dates.parse(entry.value);
+      const time = clock ? typedClock(clock.value, mode, seconds) : "";
+      validity(day, time);
+      if (picked || (event.target === entry && event.type === "change" && day)) {
+        entry.value = dates.display(day);
+      }
+      if (event.target === entry && calendar.value !== (day || "")) calendar.value = day || "";
+      if (event.target === clock && event.type === "change" && time) clock.value = displayClock(time, mode, seconds);
+      const value = type === "date" ? day : type === "time" ? time : day && time ? day + "T" + time : "";
+      const original = input.dataset.cleanOriginal;
+      input.value = value && !seconds && hasClock && value === original?.slice(0, hasDate ? 16 : 5) ? original : value || "";
+      if (sample) renderDateTimeExample();
+    }
+    for (const part of [clock, entry, calendar].filter(Boolean)) {
+      part.addEventListener("input", update);
+      part.addEventListener("change", update);
+    }
+    clockEditors.set(input, sync);
+    return sync;
   }
   function formatPicker(input) {
     if (!input.matches(datePickerSelector)) return null;
@@ -842,21 +969,9 @@
     return formatDate(date, undefined, "UTC");
   }
   function refreshDatePicker(input) {
-    if (!input.matches?.(datePickerSelector) || input.id === "interfaceSampleDate" || Object.hasOwn(input.dataset, "clockPart")) return;
-    if (syncClockEditor(input)) return;
-    let hint = input.nextElementSibling;
-    if (!hint?.classList.contains("admin-picker-preview")) {
-      hint = window.RSVP.dom("small", {
-        class: "muted admin-picker-preview", id: "admin-picker-preview-" + ++pickerPreviewId,
-        "aria-hidden": "true",
-      });
-      input.after(hint);
-      // Exclude the companion from the label's name and expose it as a description.
-      input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), hint.id].filter(Boolean).join(" "));
-    }
-    const formatted = formatPicker(input);
-    hint.hidden = !formatted;
-    if (hint.textContent !== formatted) hint.textContent = formatted;
+    if (!input.matches?.(datePickerSelector) || input.hasAttribute("data-clock-part")) return;
+    const sync = clockEditors.get(input) || mountPicker(input);
+    sync?.();
   }
   function refreshDatePickers(root = document) {
     for (const input of root.querySelectorAll(datePickerSelector)) refreshDatePicker(input);
@@ -1015,6 +1130,7 @@
       return timePreference;
     },
     formatDate,
+    formatLocalTimestamp: value => formatDate(value, undefined, deviceTimeZone),
     formatClock,
     formatPicker,
     refreshDatePicker,
@@ -1178,7 +1294,6 @@
     syncPhotoScreen();
     updateControls();
     refreshDatePickers();
-    for (const name of ["input", "change"]) document.addEventListener(name, event => refreshDatePicker(event.target));
     document.addEventListener("reset", event => queueMicrotask(() => refreshDatePickers(event.target)));
   });
 })();

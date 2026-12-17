@@ -184,35 +184,36 @@ code {
   max-width: 46ch;
   line-height: 1.8;
 }
+[data-guest-page] .topbar-inner,
 .guest-layout {
-  padding-top: 70px;
-  padding-bottom: 80px;
-  display: grid;
-  grid-template-columns: minmax(260px, 0.9fr) minmax(450px, 1.1fr);
-  gap: 8%;
-  align-items: start;
+  max-width: 816px;
 }
 .hero-panel {
-  padding-top: 30px;
-  position: sticky;
-  top: 40px;
+  position: relative;
+  padding-block: clamp(22px, 4vw, 38px) clamp(16px, 3vw, 24px);
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .hero-panel h1 {
-  font-size: clamp(2.8rem, 4.3vw, 5rem);
-  line-height: 1.09;
-  margin-bottom: 26px;
+  font-size: clamp(1.75rem, 6vw, 3rem);
+  line-height: 1.14;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
+  margin: 0;
 }
 .hero-panel h1 em {
   font-weight: 500;
   color: var(--teal);
 }
 .hero-date {
-  font-family: "Playfair Display", Georgia, serif;
-  font-size: 1.8rem;
-  letter-spacing: -0.02em;
+  font-size: clamp(0.9rem, 2.4vw, 1.125rem);
+  font-weight: 600;
+  color: var(--action-text);
+  margin: 8px 0 0;
 }
 .guest-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 .panel {
@@ -358,6 +359,22 @@ textarea {
   width: 100%;
   outline-offset: 2px;
   color: var(--ink);
+}
+/* Safari's native button gives single-line selects its own height. Let them
+   use the same font and padding as text fields, keeping the native picker. */
+@media not all and (forced-colors: active) {
+  select:not([multiple]):is(:not([size]), [size="1"]) {
+    -webkit-appearance: none;
+    appearance: none;
+    /* Keep the arrow clear even when a compact editor resets padding. */
+    padding-inline-end: 28px !important;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 15px center, right 10px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
 }
 input:focus,
 select:focus,
@@ -757,18 +774,6 @@ textarea {
   margin-top: 8px;
 }
 @media (max-width: 900px) {
-  .guest-layout {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    padding-top: 30px;
-  }
-  .hero-panel {
-    position: static;
-    padding: 5px 0 14px;
-  }
-  .hero-panel h1 {
-    font-size: 3.3rem;
-  }
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -777,6 +782,7 @@ textarea {
   }
 }
 @media (max-width: 600px) {
+  [data-guest-page] .topbar-inner,
   .site-width {
     padding-left: 17px;
     padding-right: 17px;
@@ -787,12 +793,6 @@ textarea {
   .panel {
     padding: 23px 20px;
     border-radius: 15px;
-  }
-  .guest-layout {
-    padding-bottom: 35px;
-  }
-  .hero-panel h1 {
-    font-size: 2.75rem;
   }
   .admin-heading {
     align-items: start;

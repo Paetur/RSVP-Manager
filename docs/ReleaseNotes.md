@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.17.0
+
+- **Session deadlines** let you keep the event RSVP deadline, set a cutoff in the venue’s time zone or leave a session open. Guests can [reply in stages](Guests.md#replying-in-stages) when sessions have separate deadlines. After confirmation, **Venue** shows each session’s local date and time.
+- **Extend invitation** lets you add a session after a household replies. Earlier answers stay locked and food commitments stay in place. Ask the household to reopen its original link. Use **Partially confirmed** in Invites to find households with more answers due. [Extend an invitation](HouseholdsAndInvites.md#extend-an-invitation-after-a-reply)
+- **Individual invitations** can be prepared, copied and marked sent from a household’s Invitation window. **Make draft** uses a single matching template immediately. If several match the service and language, choose one by name and message preview. Bulk drafting skips those households. [Prepare one invitation](HouseholdsAndInvites.md#prepare-one-invitation)
+- **Food by session** lets you share the event menu, skip food or manage separate quantities, assignments and deadlines. A food deadline is a reminder unless you enable automatic closing. Select eligible sessions under **Food access** for one household or several at once. [Session menus](FoodAndRecipes.md#session-menus-and-food-deadlines)
+- **Guest gallery** adds a slideshow, viewing preferences and handpicked album order. Set the opening view, grouping, thumbnail size and sort order. Successful photo batches clear after five seconds. Errors remain visible for retry. [Gallery settings](PhotoSharing.md#guest-gallery)
+- **Invitation wording** separates the headline in **Languages** from the invitation and session introductions in **Settings → Language → Translations**. [Wording guide](Languages.md)
+- **Organizer editing** opens venue and session forms directly for editors. Event settings, planning, features and selected Interface panels have their own Save and Cancel controls. Date fields use your selected format while you edit, and **System default** shows examples from the browser.
+
+**Upgrading from 0.16.0** requires matching database and Edge Function updates. Backup format 3 now covers 45 tables. Keep the previous build with its 44-table backup and make a fresh Full backup after the update. [Upgrade instructions](../INSTALL.md#existing-installations)
+
 ## 0.16.0
 
 - **Invites** now has **Combined**, **Delivery** and **Responses** views. Switch views without losing your search, filters or selection. Combine **Seen** and **Waiting** to find households that opened the invitation and still need to reply. In Responses, select households to export a CSV or choose an eligible household to follow up with. [Invites guide](HouseholdsAndInvites.md#find-households-to-follow-up-with)

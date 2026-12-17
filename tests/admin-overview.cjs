@@ -88,6 +88,29 @@ const contact = {
   contactChannel: "email",
 };
 let model = plain(invitationOverview(store, h, contact));
+const partial = { ...store, submissions: [
+  { id: "first", household_id: "h", submission_number: 1, comment: "Early reply",
+    is_partial: true, submission_snapshot: [{ guest_id: "adult", session_id: "s", status: "attending" }] },
+  { id: "another", household_id: "other", submission_number: 2, comment: "Another household", is_partial: true },
+] };
+assert.equal(invitationOverview(partial, h, contact).replied, false);
+assert.equal(invitationOverview(partial, h, { ...contact, sessionId: "s" }).replied, true);
+assert.equal(context.window.RSVP_ADMIN_OVERVIEW.replyComment(partial, h), "Early reply");
+assert.equal(model.partial, false, "a draft response has no submission");
+assert.equal(invitationOverview(partial, h, contact).partial, true);
+const extension = { ...partial,
+  sessions: [...store.sessions, { id: "brunch", is_active: true, requires_rsvp: true }],
+  defaults: [...store.defaults, { household_id: h.id, session_id: "brunch", is_invited: true }],
+  submissions: [{ ...partial.submissions[0], is_partial: false }],
+};
+assert.equal(invitationOverview(extension, h, contact).partial, true);
+assert.equal(invitationOverview(extension, h, { ...contact, sessionId: "s" }).replied, true);
+const pending = invitationOverview(extension, h, { ...contact, sessionId: "brunch" });
+assert.equal(pending.replied || pending.partial, false, "the new session is awaiting a reply");
+assert.equal(context.window.RSVP_ADMIN_OVERVIEW.replyComment(extension, h), "Early reply");
+const live = { ...extension, submissions: [], responses: [{ ...store.responses[0], confirmed: true }] };
+assert.equal(invitationOverview(live, h, contact).partial, true, "a live confirmation precedes a full reload");
+assert.equal(invitationOverview(live, { ...h, rsvp_state: "locked" }, contact).partial, false);
 assert.equal(model.latest.id, "followup");
 assert.equal(model.sent, true); // A new draft must not erase prior sending history.
 assert.equal(model.ready, false);
@@ -182,3 +205,61 @@ assert.equal(
 console.log(
   "PASS food-interest projection: active households with guests only; Yes/No/null separate from food access and commitments.",
 );
+
+vm.runInNewContext(fs.readFileSync("js/admin-invite-views.js", "utf8"), context);
+const { foodStatus } = context.window.RSVP_ADMIN_INVITE_VIEWS;
+const { withGuestOverview } = context.window.RSVP_ADMIN_OVERVIEW;
+const plan = {
+  ...original,
+  households: [{ ...original.households[0], food: true, food_interest: true, food_confirmed: true }],
+  sessions: [
+    { id: "s", is_active: true, food_mode: "event" },
+    { id: "shared", is_active: true, food_mode: "event" },
+    { id: "dinner", is_active: true, food_mode: "separate", requires_rsvp: true },
+    { id: "brunch", is_active: true, food_mode: "separate" },
+    { id: "ceremony", is_active: true, food_mode: "none" },
+  ],
+  defaults: ["s", "shared", "dinner", "brunch", "ceremony"].map(session_id =>
+    ({ household_id: "h", session_id, is_invited: true })),
+  sessionFood: [
+    { household_id: "h", session_id: "brunch", enabled: false, claims: {} },
+    { household_id: "other", session_id: "dinner", interest: true, claims: { cake: { quantity: 1 } } },
+  ],
+};
+const summary = (data, sessionId) => invitationOverview(data, data.households[0], { ...contact, sessionId });
+assert.equal(summary(plan).food.quantity, 2, "Two shared invitations use the same claims once");
+assert.equal(foodStatus(summary(plan), "selection"), "food-pending", "Dinner still needs an answer");
+assert.equal(foodStatus(summary(plan, "ceremony"), "interest"), null);
+assert.equal(foodStatus(summary(plan, "brunch"), "selection"), null);
+assert.equal(foodStatus(summary(plan, "shared"), "selection"), "food-confirmed");
+assert.deepEqual(plain(foodInterestCounts(plan)), { yes: 0, no: 0, unanswered: 1 });
+const updated = withGuestOverview(plan, {
+  ...plan, submissions: 1, sessionFood: [
+    ...plan.sessionFood,
+    { household_id: "h", session_id: "dinner", enabled: true, interest: true,
+      confirmed_at: "2030-01-01", claims: { cake: { quantity: 3 } } },
+  ],
+});
+assert.equal(foodStatus(summary(updated), "selection"), "food-confirmed");
+assert.equal(summary(updated).food.quantity, 5);
+assert.equal(summary(updated, "dinner").food.quantity, 3);
+assert.equal(eventCounts(updated, false).contributingHouseholds, 2, "Deduplicate across all menus");
+assert.deepEqual(plain(foodInterestCounts(updated)), { yes: 1, no: 0, unanswered: 0 });
+const overrides = ["adult", "child"].map(guest_id => ({ guest_id, session_id: "dinner", is_invited: false }));
+assert.equal(foodStatus(summary({ ...plan, overrides }), "selection"), "food-confirmed");
+const declined = { ...plan, sessionFood: [...plan.sessionFood,
+  { household_id: "h", session_id: "dinner", interest: false, claims: {} }] };
+assert.equal(foodStatus(summary(declined), "selection"), "food-confirmed");
+assert.equal(summary(declined, "dinner").foodStatus, "no");
+console.log("PASS independent menu status, shared quantities, no-food sessions and live household counts.");
+
+const restricted = {
+  ...plan, households: [{ ...h, food: true }], claims: [],
+  sessions: ["s", "shared"].map(id => ({ id, food_mode: "event", is_active: true, requires_rsvp: true })),
+  sessionFood: [{ household_id: "h", session_id: "shared", enabled: false, claims: {} }],
+};
+assert.equal(foodStatus(summary(restricted, "shared"), "interest"), null);
+assert.equal(foodStatus(summary(restricted), "interest"), "food-pending");
+assert.equal(foodStatus(summary({ ...restricted, households: [{ ...h, food: false }] }), "interest"), null);
+assert.equal(foodStatus(summary({ ...restricted, responses: ["adult", "child"].map(guest_id =>
+  ({ guest_id, session_id: "s", rsvp_status: "declined" })) }), "interest"), null);

@@ -129,7 +129,11 @@ client.functions.invoke = async (name, request) => {
           const venue = completed.locator("#guestCompletedVenue > summary");
           const rsvp = completed.locator("#guestCompletedRsvp > summary");
           assert.equal(await venues.isHidden(), true);
-          assert.match(await venue.locator(".guest-completed-status").innerText(), /^2 /);
+          const venueDates = venue.locator(".guest-completed-status");
+          assert.equal(await venueDates.locator("time").getAttribute("datetime"), "2027-02-20");
+          assert.equal(await venueDates.locator(".guest-session-time").innerText(), "10:30–19:00");
+          assert.equal(await venueDates.locator(":scope > span").nth(1).innerText(), "Open house",
+            "an invited session without a date falls back to its name");
           await venue.press("Enter");
           assert.equal(await venues.isVisible(), true);
           assert.equal(await page.locator("#rsvpReview").isHidden(), true);

@@ -71,9 +71,11 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
       if (method !== "sms") await db.query("SELECT public.admin_save_guest_details($1,$2,$3)", [guest, id, { ...details, preferred_contact_method: method }]);
       return id;
     };
-    const generate = (household, template, channel = "sms") => value("SELECT public.admin_save_delivery(NULL,$1,$2,NULL) v", [household, {
+    const generate = (household, template, channel = "sms", options = {}) => value("SELECT public.admin_save_delivery(NULL,$1,$2,NULL) v", [household, {
       channel, status: "draft", only_if_missing: true, template_id: template.id, template_revision: template.revision, message_body: "Matched {invitation_link}",
+      ...options,
     }]);
+    const choose = (household, template, channel) => generate(household, template, channel, { template_selected: true });
     const messagesFamily = await createFamily("Messages family", "en", null);
     const germanFamily = await createFamily("German family", "de", null);
     const smsFamily = await createFamily("SMS family", "en", "sms");
@@ -83,21 +85,50 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     assert.equal(await generate(messagesFamily, messages, "email"), null, "stale household channel cannot create a draft");
     const duplicateId = await createTemplate({ ...messageTemplateValues, name: "Another Messages template" });
     assert.equal(await generate(messagesFamily, messages), null, "a concurrent matching template prevents generation");
+    const alternateId = await createTemplate({ ...messageTemplateValues, name: "Third Messages template" });
+    const alternate = await loadTemplate(alternateId);
+    const pickerFamily = await createFamily("Picker family", "en", null);
+    for (const invalid of [false, "true", null, 1]) {
+      await assert.rejects(generate(pickerFamily, alternate, "sms", { template_selected: invalid }), /valid delivery details/);
+    }
+    await assert.rejects(generate(pickerFamily, alternate, "sms", { template_selected: true, only_if_missing: false }), /valid delivery details/);
+    await assert.rejects(generate(pickerFamily, alternate, "sms", {
+      template_selected: true, source_template_id: messages.id, source_template_revision: messages.revision,
+    }), /valid delivery details/);
+    assert.equal(await choose(pickerFamily, sms), null, "an explicit choice still requires the matching service");
+    assert.equal(await choose(germanFamily, alternate), null, "an explicit choice still requires the household language");
+    assert.equal(await choose(pickerFamily, alternate, "email"), null, "the selected channel must still match");
+    assert.equal(await choose(pickerFamily, { ...alternate, revision: messages.revision }), null, "a different template's revision is rejected");
+    assert.equal(await generate(pickerFamily, alternate), null, "bulk generation still skips three matches");
+    const selectedDraft = await choose(pickerFamily, alternate);
+    assert.ok(selectedDraft, "an organizer can choose a template among three matches");
+    assert.equal(await choose(pickerFamily, messages), null, "a second choice cannot overwrite or duplicate the draft");
+    await db.query("SELECT public.admin_delete_invitation_template($1,$2)", [alternateId, alternate]);
+    assert.equal(await choose(messagesFamily, alternate), null, "a deleted template is unavailable");
+    const tables = (await value("SELECT public.admin_export_backup() v")).payload.tables;
+    const saved = tables["public.invitation_send_queue"].filter(row => row.household_id === pickerFamily);
+    assert.deepEqual(saved.map(row => row.id), [selectedDraft]);
+    const snapshot = tables["app_private.invitation_snapshots"].find(row => row.id === saved[0].template_snapshot_ref);
+    assert.equal(snapshot.content.id, alternate.id, "the saved draft retains the chosen template after deletion");
+    assert.equal(snapshot.content.revision, alternate.revision);
     await db.query("SELECT public.admin_delete_invitation_template($1,$2)", [duplicateId, await loadTemplate(duplicateId)]);
     await db.query("SELECT public.admin_save_invitation_template($1,$2,$3)", [messageTemplateId, { ...messageTemplateValues, name: "Updated Messages template" }, messages]);
     assert.equal(await generate(messagesFamily, messages), null, "a concurrent template edit invalidates the old revision");
+    assert.equal(await choose(messagesFamily, messages), null, "an explicit choice rejects the stale revision too");
     const updatedMessages = await loadTemplate(messageTemplateId);
     assert.ok(await generate(messagesFamily, updatedMessages), "two versions of one tagged template count as one match");
     assert.equal(await generate(messagesFamily, updatedMessages), null, "a second generation preserves the existing draft");
     assert.ok(await generate(smsFamily, sms), "the untagged legacy template does not make the SMS match ambiguous");
     assert.equal(await value("SELECT is_published v FROM public.event_settings WHERE id=1"), false, "generating drafts does not publish");
     await assert.rejects(db.query("SELECT app_private.matches_bulk_draft_template(NULL,'sms',NULL,NULL)"), /permission denied/);
+    await assert.rejects(db.query("SELECT app_private.matches_draft_template(NULL,'sms',NULL,NULL,true)"), /permission denied/);
     await db.exec("RESET ROLE; UPDATE public.admins SET access_permissions=app_private.permission_preset('view'); SET ROLE authenticated");
+    await assert.rejects(choose(messagesFamily, updatedMessages), /permission/);
     await assert.rejects(db.query("SELECT public.admin_delete_delivery_draft($1,2)", [draft]), /permission/);
     await assert.rejects(db.query("SELECT public.admin_delete_invitation_template($1,$2)", [id, named]), /permission/);
     await db.exec("SET ROLE anon");
     await assert.rejects(db.query("SELECT public.admin_delete_delivery_draft($1,2)", [draft]), /permission/);
     await assert.rejects(db.query("SELECT public.admin_delete_invitation_template($1,$2)", [id, named]), /permission/);
-    console.log("PASS template options, validation, backup inclusion, guarded deletion, exact service/language matching, stale revisions, and draft preservation.");
+    console.log("PASS template options, guarded deletion, service/language matching, explicit choices, snapshot retention, stale revisions and duplicate prevention.");
   } finally { await db.close(); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -231,6 +231,65 @@
     const draftable = row => row.queue?.status === "ready" && revisioned(row.queue);
     const canMakeDraft = row => !row.queue || draftable(row);
 
+    function matchingTemplates(row) {
+      const service = row.group === "none" ? "manual" : row.group;
+      return (getStore().invitationTemplates || []).filter(template =>
+        template.channels.includes(service) && template.language_tags?.includes(row.household.language));
+    }
+
+    function draftFor({ household, group }, template) {
+      return invitationDraft(household, deliveries[group], {
+        templateId: template.id, templateService: group === "none" ? "manual" : group, language: household.language,
+      });
+    }
+
+    function createDraft(row, template, selected = false) {
+      const draft = draftFor(row, template);
+      // Only an explicit choice can disambiguate matches. The server rechecks
+      // eligibility, revision and the absence of a delivery under the same lock.
+      return managementRpc("admin_save_delivery", {
+        p_id: null, p_household_id: row.household.id, p_expected_revision: null,
+        p_values: { channel: deliveries[row.group], contact_id: null, message_subject: draft.subject || "", message_body: draft.body,
+          message_image: draft.image, status: "draft", only_if_missing: true,
+          ...(selected && { template_selected: true }),
+          template_id: template.id, template_revision: template.revision },
+      });
+    }
+
+    // The popup captures one household independently of the visible selection.
+    function householdActions(id) {
+      const [row] = rows(id);
+      if (!row || !getActor() || !can("invites")) return null;
+      const owner = getActor(), language = row.household.language, matches = row.queue ? [] : matchingTemplates(row);
+      const available = () => getActor() === owner && !busy && !sends.has(id) && can("invites");
+      return {
+        group: row.group, matches,
+        canCreate: available() && canDraft() && matches.length > 0,
+        preview: template => draftFor(row, template).body,
+        canRecord: available() && canSend() && eligible(row) && sendable(row),
+        async create(choice) {
+          const fresh = current(row);
+          if (!available() || !canDraft() || !fresh || fresh.queue || fresh.household.language !== language) return false;
+          const explicit = matches.length > 1;
+          const expected = explicit ? choice : matches[0];
+          if (!expected || !matches.includes(expected)) return false;
+          const templates = matchingTemplates(fresh);
+          const template = templates.find(t => t.id === expected.id && t.revision === expected.revision);
+          if (!template || (!explicit && templates.length !== 1)) return false;
+          const created = await createDraft(fresh, template, explicit);
+          if (owner !== getActor() || !canDraft()) return false;
+          if (!await reload()) throw Error(T("Bulk invites could not be refreshed."));
+          return created || false;
+        },
+        record() {
+          const fresh = current(row);
+          if (!available() || !canSend() || !fresh || !eligible(fresh) || !sendable(fresh)) return false;
+          queueSends([fresh]);
+          return true;
+        },
+      };
+    }
+
     async function saveAsDraft({ household, queue }) {
       const id = await managementRpc("admin_save_delivery", {
         p_id: queue.id,
@@ -309,28 +368,13 @@
           reverted++;
           return true;
         }
-        const { household } = row;
-        const service = row.group === "none" ? "manual" : row.group;
-        const matches = (getStore().invitationTemplates || []).filter(template =>
-          template.channels.includes(service) && template.language_tags?.includes(household.language));
+        const matches = matchingTemplates(row);
         if (matches.length !== 1) {
           if (matches.length) ambiguous++;
           else unmatched++;
           return false;
         }
-        const [template] = matches;
-        const channel = deliveries[row.group];
-        const draft = invitationDraft(household, channel, {
-          templateId: template.id, templateService: service, language: household.language,
-        });
-        const values = { channel, contact_id: null, message_subject: draft.subject || "",
-          message_body: draft.body, message_image: draft.image };
-        // The server checks template identity and eligibility under its delivery lock.
-        const queueId = await managementRpc("admin_save_delivery", {
-          p_id: null, p_household_id: household.id, p_expected_revision: null,
-          p_values: { ...values, status: "draft", only_if_missing: true,
-            template_id: template.id, template_revision: template.revision },
-        });
+        const queueId = await createDraft(row, matches[0]);
         if (!queueId) {
           changed++;
           return false;
@@ -388,6 +432,11 @@
       syncVisible(getVisibleHouseholdIds?.());
       const items = [...visibleRows.values()].filter(row => selected.has(row.household.id));
       if (busy || !canSend() || !items.length || !items.every(row => eligible(row) && sendable(row))) return;
+      queueSends(items);
+      focusAfterReadiness("[data-bulk-mark-sent]:enabled");
+    }
+
+    function queueSends(items) {
       const ids = [];
       for (const row of items) {
         const id = row.household.id;
@@ -398,7 +447,6 @@
       selectionVersion++;
       notice = null;
       updateSending(ids);
-      focusAfterReadiness("[data-bulk-mark-sent]:enabled");
       void drainSends();
     }
 
@@ -624,7 +672,7 @@
       if (focusedAction) box.querySelector(focusedAction + ":enabled")?.focus({ preventScroll: true });
     }
 
-    return { render, clear, syncVisible, selectionControl, selectAllControl, clearSelection, changeToDraft, retrySent,
+    return { render, clear, syncVisible, selectionControl, selectAllControl, clearSelection, changeToDraft, retrySent, householdActions,
       sentState: id => sends.get(id)?.state || null,
       selected: id => selected.has(id) };
   }

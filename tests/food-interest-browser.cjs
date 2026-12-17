@@ -1,4 +1,3 @@
-const {openBox}=require('./helpers/local-edit-ui.cjs');
 // Actual UI with synthetic APIs only. No live accounts or event data.
 const { chromium } = require("playwright");
 const fs = require("node:fs"),
@@ -188,8 +187,8 @@ client.functions.invoke=async(name,request)=>{
     );
     await form.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.locator("[data-tab=events]").click();
-    await openBox(page,'event-features');
     const stage = page.locator("#eventFeaturesHost form");
+    assert.ok(await stage.isVisible());
     assert.equal(await stage.locator(".feature-stage-card").count(), 2);
     await stage.locator("input[value=selection]").check();
     await stage.locator("button[type=submit]").click();
@@ -198,6 +197,7 @@ client.functions.invoke=async(name,request)=>{
     await stage.locator("button[type=submit]").click();
     await page.locator(".inline-confirmation").getByRole("button",{name:"Save",exact:true}).click();
     await page.waitForFunction(() => window.__stageWrites === 1);
+    await stage.locator("[data-discard]:enabled").waitFor();
     assert.equal(
       await page.evaluate(
         () => window.__fixtures.event_settings[0].is_published,
@@ -216,7 +216,6 @@ client.functions.invoke=async(name,request)=>{
       fullPage: true,
     });
     assert.deepEqual(errors, []);
-    await openBox(page,'event-features');
     await stage.getByRole("checkbox", { name: "Food", exact: true }).uncheck();
     assert.equal(
       await stage.locator("input[value=interest]").isDisabled(),
@@ -230,7 +229,6 @@ client.functions.invoke=async(name,request)=>{
     assert.equal(await foodTab.isVisible(), true);
     assert.equal(await foodTab.isDisabled(), true);
     assert.equal(await page.locator("[data-panel=food]").isHidden(), true);
-    await openBox(page,'event-features');
     await stage.getByRole("checkbox", { name: "Food", exact: true }).check();
     await stage.locator("button[type=submit]").click();
     await page.waitForFunction(
@@ -238,7 +236,6 @@ client.functions.invoke=async(name,request)=>{
     );
     assert.equal(await foodTab.isVisible(), true);
     assert.equal(await foodTab.isEnabled(), true);
-    await openBox(page, 'event-features');
     await stage.locator("input[value=interest]").check();
     await stage.locator("button[type=submit]").click();
     await page.waitForFunction(() => window.__stageWrites === 4);

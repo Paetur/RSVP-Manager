@@ -94,7 +94,7 @@ async function run(){
    await page.locator('[data-preference-choices="appearance"] [data-preference-choice="system"]').click();await page.locator('#savePersonalPreferences').click();await page.locator('#mainSectionToggle').click();
    await page.locator('[data-tab="events"]').click();
    await page.screenshot({path:path.join(previewDir,'admin-settings-dark.png'),fullPage:true});
-   assert.equal(await page.locator('[data-reading-for=event-settings]').isVisible(),true,'event settings summary visible in dark mode');
+   assert.equal(await page.locator('#eventSettingsForm').isVisible(),true,'event settings editor visible in dark mode');
    await page.locator('#mainSectionToggle').click();
    await page.reload({waitUntil:'load'});
    await page.locator('#adminApp:not(.hidden)').waitFor();
@@ -265,13 +265,11 @@ async function run(){
    await newVenue.getByLabel('Country code').fill('FO');
    await newVenue.getByLabel('Venue timezone').selectOption('Atlantic/Faroe');
    await newVenue.getByLabel('Venue address').fill('Synthetic Faroe address');
-   await newVenue.getByLabel('Welcome message — English',{exact:true}).fill('Welcome to our Faroese celebration.');
+   assert.equal(await newVenue.locator('.venue-welcome-editor').count(),0);
    await newVenue.getByRole('button',{name:'Create venue'}).click();
    await waitForApp(page,()=>window.__fixtures.event_locations.length===1);
    await waitForApp(page,()=>document.querySelector('#newVenueForm [aria-label="Venue name"]').value==='');
-   assert.equal(await page.evaluate(()=>window.__fixtures.event_locations[0].welcome_en),'Welcome to our Faroese celebration.');
-   assert.equal(await page.locator('#eventContentForm textarea').count(),3,'event introduction has three language editors');
-   assert.equal(await newVenue.locator('.venue-welcome-editor textarea').count(),3,'venue welcome messages remain separate from the event introduction');
+   assert.deepEqual(await page.evaluate(()=>window.__calls.find(c=>c.name==='admin_save_venue_with_translations').args.p_translations),{},'venue saves leave the introduction alone');
    await newVenue.getByLabel('Venue name',{exact:true}).fill('Germany test venue');
    await newVenue.getByLabel('Country code').fill('DE');
    await newVenue.getByLabel('Venue timezone').selectOption('Europe/Berlin');
@@ -280,15 +278,17 @@ async function run(){
    await waitForApp(page,()=>document.querySelector('#newVenueForm [aria-label="Venue name"]').value==='');
    const venueIds=await page.evaluate(()=>window.__fixtures.event_locations.map(v=>v.id));
    const savedVenue=page.locator('#venueList > details').first();await savedVenue.locator('summary').first().click();await savedVenue.locator('[data-record-pencil]').click();
-   await savedVenue.locator('.venue-welcome-editor').screenshot({path:path.join(root,'artifacts','venue-welcome-preview.png')});
+   assert.equal(await savedVenue.locator('.venue-welcome-editor').count(),0);
    await page.locator('[data-venue-tab="sessions"]').click();await openSection(page,'Add session');
    const newSession=page.locator('#newSessionEditor form');
    for(const [name,key,id] of [['Faroe celebration','faroe-celebration',venueIds[0]],['German celebration','german-celebration',venueIds[1]]]){
      await newSession.getByLabel('Session name',{exact:true}).fill(name);
      await newSession.getByLabel('Session key').fill(key);
      await newSession.getByLabel('Session venue').selectOption(id);
-     await newSession.getByLabel('Starts (venue local time)').fill('2027-02-20T18:00');
-     await newSession.getByLabel('Ends (venue local time)').fill('2027-02-20T23:00');
+     for(const [field,time] of [['Starts','18:00'],['Ends','23:00']]){
+       await newSession.getByLabel(field+' (venue local time)',{exact:true}).fill('2027-02-20');
+       await newSession.getByLabel(field+' (venue local time) · Event time',{exact:true}).fill(time);
+     }
      await newSession.getByRole('button',{name:'Create session'}).click();
      await waitForApp(page,key=>window.__fixtures.event_sessions.some(s=>s.session_key===key),key);
      await waitForApp(page,()=>document.querySelector('#newSessionEditor [aria-label="Session name"]').value==='');
@@ -318,7 +318,7 @@ async function run(){
    const inlineDetails=compactInviteRow.locator('.invite-household-content');
    await inlineDetails.locator('.shortcut-facts').waitFor();
    assert.equal(await inviteHeading.locator('[data-expanded-popup-action]').count(),0,'compact row excludes the household actions');
-   assert.deepEqual(await inlineDetails.locator('[data-expanded-popup-action]').allTextContents(),['Invitation','RSVP','Preview']);
+   assert.deepEqual(await inlineDetails.locator('[data-expanded-popup-action]').allTextContents(),['Household','Invitation','RSVP','Preview']);
    const inviteMenu=await openHouseholdPopup(page,compactInviteRow,'invitation');
    await inviteMenu.getByText('Delivery logs',{exact:true}).click();
    assert.equal(await inviteMenu.getByText('No delivery recorded yet.',{exact:true}).isVisible(),true);
@@ -348,7 +348,9 @@ async function run(){
    await waitForApp(page,n=>window.__fetchCount>n,before);
    await waitForApp(page,()=>!document.querySelector('#refreshButton').disabled);
    assert.equal(await page.locator('#refreshButton').isDisabled(),false,'refresh completes');
-   assert.match(await page.locator('#adminMessage time').innerText(),/^\d{2}:\d{2}:\d{2}$/);
+   const noticeTime=page.locator('#adminMessage time');
+   assert.equal(await noticeTime.textContent(),await noticeTime.evaluate(node=>
+     new Intl.DateTimeFormat(undefined,{timeStyle:'medium'}).format(new Date(node.dateTime))));
    await page.locator('#adminMessage').waitFor({state:'hidden',timeout:6500});
    await page.setViewportSize({width:390,height:844});
    const dims=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
@@ -395,7 +397,7 @@ async function run(){
    await selectWorkTab(page,'households');
    await page.locator('#expandHouseholds').click();await editHousehold(childNode);
    const details=childNode.locator(':scope > .household-expanded > .household-inline-editor');
-   await details.getByLabel('Allow food',{exact:true}).check();
+   await details.getByLabel('Food access · Faroe celebration',{exact:true}).check();
    await details.getByRole('button',{name:'Save',exact:true}).click();
    await waitForApp(page,id=>window.__fixtures.households.find(h=>h.id===id).food,childId);
    await page.locator('#expandHouseholds').click();await openSection(childNode,'Household details');
@@ -419,7 +421,7 @@ async function run(){
    const draftRecord=deliveryPopup.locator('[data-invite-delivery-submenu="drafts"] [data-primary-delivery]');
    assert.ok(await draftRecord.getByText('Edit delivery',{exact:true}).isVisible());
    assert.equal(await draftRecord.getByRole('button',{name:'Copy message',exact:true}).count(),0);
-   await draftRecord.getByRole('button',{name:'Make invitation(s)',exact:true}).click();
+   await deliveryPopup.getByRole('button',{name:'Make invitation',exact:true}).click();
    await waitForApp(page,()=>window.__fixtures.invitation_send_queue[0].status==='ready');
    const current=deliveryPopup.locator('[data-invite-delivery-submenu="current"]');
    const record=current.locator('[data-primary-delivery]');
@@ -494,8 +496,8 @@ async function run(){
    assert.equal(await page.locator('.session-venue').count(),2);
    assert.equal(await page.locator('#adminLink').isVisible(),false);assert.equal(await page.locator('#languageSwitcher').isVisible(),true);
    assert.ok((await page.locator('.venue-welcome').innerText()).includes('A special welcome'));
-   assert.ok((await page.locator('.session-venue').nth(0).innerText()).includes('18:00'));
-   assert.ok((await page.locator('.session-venue').nth(1).innerText()).includes('18:00'));
+   assert.equal(await page.locator('#eventDate').isHidden(),true,'separate weekends have no single headline date');
+   assert.deepEqual(await page.locator('#rsvpRows .guest-session-time').allTextContents(),['18:00','18:00']);
    assert.equal(await page.locator('#rsvpRows input[type=radio]').count(),4);
    await page.screenshot({path:path.join(root,'artifacts','guest-two-venues-dark.png'),fullPage:true});
    const acceptPage=await browser.newPage({viewport:{width:390,height:950}});

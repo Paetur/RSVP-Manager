@@ -83,7 +83,9 @@
         controls.scrollIntoView({ block: "center" });
       },
     });
-    panel.append(heading, nav, gallery.node, upload);
+    const galleryHeader = dom("div", { class: "guest-photo-header" });
+    galleryHeader.append(heading, gallery.play);
+    panel.append(galleryHeader, nav, gallery.node, upload);
     host.append(panel);
 
     const tabs = {
@@ -138,19 +140,23 @@
         node.setAttribute("aria-labelledby", multiple && tab ? tabs[tab].button.id : fallback);
       }
       const galleryTab = active === "upload" ? null : active;
+      gallery.play.classList.toggle("hidden", !galleryTab);
       show(gallery.node, !!galleryTab, galleryTab, "guestPhotoAlbumTitle");
       show(upload, active === "upload" || inlineStatus, inlineStatus ? null : "upload",
         inlineStatus ? title.id : tabs.upload.button.id);
     }
 
     function renderPanels(albumVisible, uploadsOpen, canChoose) {
-      const returnToGallery = !uploadsOpen && selectedTab === "upload";
-      const hasAlbums = gallery.render(albumVisible, returnToGallery ? "albums" : undefined);
       const hasUpload = uploadsOpen && (canChoose || receipts.length > 0);
+      if (!hasUpload && selectedTab === "upload") selectedTab = null;
+      const initial = albumVisible && !selectedTab
+        ? (store.getSettings().galleryPreferences?.open === "all" ? "all" : "albums") : undefined;
+      const hasAlbums = gallery.render(albumVisible, initial);
       enabledTabs = [];
       if (hasAlbums) enabledTabs.push("albums");
       if (albumVisible) enabledTabs.push("all");
       if (hasUpload) enabledTabs.push("upload");
+      if (initial) selectedTab = hasAlbums ? initial : "all";
       if (!enabledTabs.includes(selectedTab)) selectedTab = null;
       inlineStatus = uploadsOpen && !hasUpload;
       showPanels();

@@ -53,6 +53,7 @@
         else control.value = control.dataset.cleanOriginal;
         control.dispatchEvent(new Event("change", { bubbles: true }));
       }
+      window.RSVP_ADMIN_PREFERENCES?.refreshDatePickers(form);
       window.RSVP_I18N.markClean(form);
       formFeedback(form);
       form.cleanSaveUpdate?.();
@@ -94,7 +95,8 @@
     function cleanSave(form, reset = true) {
       const controls = () =>
         Array.from(form.querySelectorAll("input,textarea,select")).filter(
-          (control) => !["button", "submit", "search"].includes(control.type),
+          (control) => !control.hasAttribute("data-clock-part") &&
+            !["button", "submit", "search"].includes(control.type),
         );
       const value = (control) =>
         ["checkbox", "radio"].includes(control.type)
@@ -104,6 +106,12 @@
         for (const control of controls())
           control.dataset.cleanOriginal = value(control);
       }
+      // A partially typed date or deadline is a draft even while its ISO value is empty.
+      const incompleteDate = () => Boolean(form.querySelector("[data-clock-part]:invalid"));
+      const changedValues = () => controls().some(
+        (control) => value(control) !== control.dataset.cleanOriginal,
+      );
+      form.hasCleanSaveChanges = () => changedValues() || incompleteDate();
       const update = () => {
         const actions = form.saveActions || form;
         const save = actions.querySelector('button[type="submit"]');
@@ -112,10 +120,8 @@
             form.dataset.restoreOnly === "true" ||
             !isEditing() ||
             form.getAttribute("aria-busy") === "true" ||
-            (form.dataset.initialDraft !== "true" &&
-              !controls().some(
-                (control) => value(control) !== control.dataset.cleanOriginal,
-              ));
+            incompleteDate() ||
+            (form.dataset.initialDraft !== "true" && !changedValues());
         for (const cancel of actions.querySelectorAll("[data-discard]"))
           cancel.disabled = form.getAttribute("aria-busy") === "true";
       };
@@ -132,7 +138,7 @@
       if (message) formFeedback(form, message.state, message.detail);
       update();
     }
-    function readingView(form, key, onEdit) {
+    function readingView(form, key, onEdit, canEditOnExpand) {
       for (const old of form.parentElement.querySelectorAll(
         "[data-reading-for],[data-record-pencil]",
       ))
@@ -144,7 +150,8 @@
       if (form.renderReadSummary) form.renderReadSummary(view);
       else {
         for (const control of form.querySelectorAll("input,textarea,select")) {
-          if (Object.hasOwn(control.dataset, "clockPart") || (control.type === "hidden" && !control.dataset.clockSource)) continue;
+          if (Object.hasOwn(control.dataset, "clockPart") || (control.type === "hidden" && !control.dataset.clockSource)
+            || control.closest(".session-deadline[hidden]")) continue;
           const label = control.closest("label");
           const text =
             control.getAttribute("aria-label") ||
@@ -172,19 +179,18 @@
       form.before(view);
       form.classList.add("reading-editor");
       form.dataset.recordEditor = key;
-      const settingsCard = ["event-settings", "language-preferences"].includes(
-        key,
-      )
+      const settingsCard = key === "language-preferences"
         ? form.closest("[data-settings-card]")
         : null;
-      const open = () => {
+      const parent = form.closest("details");
+      const open = (focus = true) => {
+        if (canEditOnExpand && !canEditOnExpand()) return;
         settingsCard?.classList.add("settings-card-editing");
         recordEditors.add(key);
         form.classList.add("record-open");
         view.classList.add("editing-open");
-        const parent = form.closest("details");
         if (parent) parent.open = true;
-        form.querySelector("input,select,textarea")?.focus();
+        if (focus) form.querySelector("input,select,textarea")?.focus();
         onEdit?.();
       };
       const button = iconAction(
@@ -201,7 +207,6 @@
         "edit-only",
       );
       button.dataset.recordPencil = key;
-      const parent = form.closest("details");
       const host =
         settingsCard?.querySelector(":scope>.settings-card-heading") ||
         parent?.querySelector(":scope>summary .session-order-actions");
@@ -211,6 +216,14 @@
       } else {
         button.classList.add("record-pencil");
         form.before(button);
+      }
+      if (parent && canEditOnExpand) {
+        if (!canEditOnExpand()) recordEditors.delete(key);
+        parent.addEventListener("toggle", () => {
+          if (!parent.open) closeReading(form);
+          // Keep focus on the summary. Only the pencil requests field focus.
+          else if (!form.classList.contains("record-open")) open(false);
+        });
       }
       settingsCard?.classList.toggle(
         "settings-card-editing",

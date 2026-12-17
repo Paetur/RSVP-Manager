@@ -1012,6 +1012,53 @@ test("album writes, receipt edits, caption review, comments and download links a
   assert.deepEqual((await state()).settings.albums, [{ id: albumId, title: "Dinner" }]);
 });
 
+test("gallery defaults and per-album viewing order include only photos visible to this guest", async () => {
+  const setup = rig(), admin = { token: editToken }, guest = { code: "ABCDEFGH" };
+  const prefs = { open: "all", order: "alpha", group: "none", sort: "approve", dir: "desc", size: "small", allow: true };
+  const patch = galleryPreferences => ({ action: "settings", settings: { galleryPreferences } });
+  assert.equal((await setup.post(patch(prefs), { token: viewToken })).status, 403);
+  assert.equal((await setup.post({ ...patch(prefs), ...guest })).status, 403);
+  for (const invalid of [null, [], {}, { ...prefs, extra: true }, { ...prefs, open: "new" }, { ...prefs, order: "manual" },
+    { ...prefs, group: "photographer" }, { ...prefs, sort: "manual" }, { ...prefs, dir: "newest" },
+    { ...prefs, size: null }, { ...prefs, allow: "false" }]) {
+    assert.equal((await setup.post(patch(invalid), admin)).status, 400);
+  }
+  await setup.ok(patch(prefs), admin);
+
+  const [first, other, hidden, pending, last] = Array.from({ length: 5 }, () => crypto.randomUUID());
+  const photoIds = [last, hidden, other, first, pending];
+  const view = { inherit: false, sort: "manual", dir: "asc", dates: false };
+  const album = { action: "save-album", title: "Highlights", description: "Our favourites", coverId: hidden, photoIds };
+  for (const invalid of [null, [], {}, { ...view, bad: false }, { ...view, inherit: 1 }, { ...view, dates: "true" },
+    { ...view, sort: "shuffle" }, { ...view, dir: false }]) {
+    assert.equal((await setup.post({ ...album, view: invalid }, admin)).status, 400);
+  }
+  await setup.ok({ ...album, view }, admin);
+  const albumId = setup.prefs.albums[0].id;
+  // The photo list is newer than the settings read. One approved photo
+  // has left the album and the saved cover is now hidden.
+  for (const id of [first, other, hidden, pending, last]) {
+    setup.rows.set(id, { id, ...file, mode: "supabase", uploadedAt: "2026-06-20T12:00:00Z",
+      status: id === hidden ? "hidden" : id === pending ? "pending" : "approved",
+      albumIds: id === other ? [] : [albumId] });
+  }
+  const organizerState = await setup.ok({ action: "state" }, admin);
+  assert.deepEqual(organizerState.settings.galleryPreferences, prefs);
+  assert.deepEqual(organizerState.settings.albums[0].photoIds, photoIds);
+  for (const state of [await setup.ok({ action: "state", ...guest }),
+    await setup.ok({ action: "preview-state", householdId: null }, admin)]) {
+    assert.deepEqual(state.settings.galleryPreferences, prefs);
+    assert.deepEqual(state.settings.albums, [{ id: albumId, title: album.title, description: album.description,
+      coverId: null, photoIds: [last, first], view }]);
+    assert.deepEqual(state.photos.map(p => p.id), [first, other, last]);
+    for (const id of [hidden, pending]) assert.ok(!JSON.stringify(state).includes(id));
+  }
+  setup.prefs.guestAlbumVisible = false;
+  const uploadOnly = await setup.ok({ action: "state", ...guest });
+  assert.deepEqual(uploadOnly.settings.albums, [{ id: albumId, title: album.title }]);
+  assert.equal(Object.hasOwn(uploadOnly.settings, "galleryPreferences"), false);
+});
+
 test("a relative manual move persists for organizers and preserves the guest album order", async () => {
   const setup = rig();
   const guest = { code: "ABCDEFGH" };

@@ -279,6 +279,12 @@ async function main() {
     const comment = "Synthetic review note";
 
     await openInvite(guest, primary);
+    const weekend = await guest.locator("#eventDate").innerText();
+    assert.match(weekend, /12\s*–\s*13 June 2027/, "the headline covers both days of the invitation");
+    const sessionDates = await guest.locator("#rsvpRows .guest-session-date").allTextContents();
+    assert.equal(sessionDates.length, 2);
+    assert.match(sessionDates[0], /Saturday,? 12 June/);
+    assert.match(sessionDates[1], /Sunday,? 13 June/);
     const choosePhotos = guest.getByRole("button", { name: "Choose photos" });
     const sharing = guest.locator("#guestPhotoSharing");
     const guestAlbum = sharing.locator(".guest-photo-album");
@@ -412,6 +418,7 @@ async function main() {
     await guest.locator("#saveRsvp").click();
     await confirmRsvp.waitFor();
     assert.equal(await completedResponses(guest).isHidden(), true, "an unsubmitted review stays expanded");
+    assert.deepEqual(await guest.locator("#rsvpReviewRows .guest-session-date").allTextContents(), sessionDates);
     assert.equal(await guest.locator("#rsvpReviewRows li").count(), 4);
     assert.match(await guest.locator("#rsvpReviewRows").innerText(), /not attending/i);
     assert.equal(await guest.locator("#rsvpCommentPreview p").textContent(), comment);
@@ -455,9 +462,12 @@ async function main() {
     await guest.locator("#inviteCode").fill(primary.code);
     await guest.locator("#codeForm button").click();
     await openCompletedResponse(completedVenue(guest));
-    assert.equal(await completedVenue(guest).locator(".guest-completed-status").innerText(), "1 Venue",
-      "two sessions at the same location count as one venue");
+    const venueDates = completedVenue(guest).locator("summary time");
+    assert.deepEqual(await venueDates.evaluateAll(dates => dates.map(date => date.dateTime)),
+      ["2027-06-12", "2027-06-13"], "both session dates are shown even at the same venue");
     assert.equal(await completedVenue(guest).locator("#guestAttendingVenues .guest-confirmed-session").count(), 2);
+    assert.equal(await guest.locator("#guestInvitationDate").count(), 0, "the household heading omits the date range");
+    assert.deepEqual(await completedVenue(guest).locator("#guestAttendingVenues .guest-session-date").allTextContents(), sessionDates);
     assert.equal(await completedFood(guest).isHidden(), true, "disabled Food does not add a disclosure");
     await openCompletedResponse(completedRsvp(guest));
     await assertGalleryOnly();
@@ -477,6 +487,9 @@ async function main() {
     await openCompletedResponse(completedVenue(guest));
     assert.deepEqual(await completedVenue(guest).locator(".guest-confirmed-session h3").allTextContents(),
       ["Reception"], "only sessions with an attending household member remain in Venue");
+    assert.equal(await venueDates.getAttribute("datetime"), "2027-06-13",
+      "the Venue summary drops sessions declined by everyone");
+    assert.deepEqual(await completedVenue(guest).locator("#guestAttendingVenues .guest-session-date").allTextContents(), [sessionDates[1]]);
     await openCompletedResponse(completedRsvp(guest));
     assert.match(await guest.locator("#rsvpReviewRows li").first().innerText(), /not attending/i);
     assert.equal(await confirmRsvp.isVisible(), false, "A direct correction keeps the response locked");
@@ -597,8 +610,10 @@ async function main() {
 
     await openInvite(winningGuest, winner);
     await completedFood(winningGuest).waitFor();
-    assert.equal(await winningGuest.locator("#invitationCard #guestInvitationDate").isVisible(), true);
-    assert.equal(await winningGuest.locator("#eventDate").isHidden(), true, "the date appears only once on a completed invitation");
+    assert.equal(await winningGuest.locator("#guestInvitationDate").count(), 0);
+    assert.equal(await winningGuest.locator("#eventDate").isHidden(), true);
+    assert.equal(await completedVenue(winningGuest).locator("summary time").first().isVisible(), true,
+      "the collapsed Venue row keeps the session date after confirmation");
     assert.deepEqual(await completedResponses(winningGuest).locator("details > summary .guest-completed-label").allTextContents(),
       ["Venue", "RSVP", "Food"], "the invitation includes all three disclosures in order");
     assert.equal(await completedRsvp(winningGuest).locator(".guest-completed-status").innerText(), "Confirmed");
@@ -898,6 +913,65 @@ async function main() {
       assert.equal(bytes.length, preparedUploads.get(id).size, "verification uses the prepared byte count");
       assert.equal(preparedUploads.get(id).finishes, 1);
     }
+
+    // Extend a fully submitted invitation with food already confirmed. Returning
+    // via the original link must send only the newly invited session.
+    await fixture.startNextVisit();
+    const brunch = await fixture.extendInvitation(winner);
+    await openInvite(noFood, winner);
+    const extraSession = noFood.locator('input[data-session-id="' + brunch + '"][value=attending]');
+    await extraSession.first().waitFor({ state: "attached" });
+    const previousChoices = noFood.locator('#rsvpRows input[type=radio]:not([data-session-id="' + brunch + '"])');
+    assert.equal(await previousChoices.count(), 4 * await extraSession.count());
+    assert.equal(await previousChoices.evaluateAll(choices => choices.every(c => c.disabled)), true);
+    assert.equal(await noFood.locator("#rsvpRows input:checked").count(), 2 * await extraSession.count());
+    assert.equal(await noFood.locator(".guest-add-person:visible").count(), 0);
+    for (const radio of await extraSession.all()) await radio.check();
+    await noFood.locator("#saveRsvp").click();
+    assert.deepEqual(await noFood.locator("#rsvpReviewRows h4").allTextContents(), ["Brunch"]);
+    await noFood.locator("#confirmRsvp").click();
+    await noFood.locator("#guestStatus.success").waitFor();
+    const extraAnswers = calls("submit_household_rsvp", winner).at(-1).args.p_responses;
+    assert.deepEqual(extraAnswers.map(a => a.session_id), Array(await extraSession.count()).fill(brunch));
+    assert.deepEqual(await fixture.responseState(winner), { rsvp: "locked", food: true, submissions: 2 });
+    const afterExtension = await fixture.snapshot();
+    assert.deepEqual(afterExtension.claims, final.claims);
+    assert.deepEqual(afterExtension.confirmed, final.confirmed);
+    await fixture.startNextVisit();
+    await openInvite(noFood, winner);
+    await noFood.locator("#rsvpReview").waitFor();
+    assert.equal(await noFood.locator("#rsvpReviewRows h4").count(), 3);
+    assert.equal(await noFood.locator("#guestResponseFooter").isHidden(), true);
+
+    // The event-wide reservation already filled the available capacity above.
+    // Reuse the same dish with a separate quantity while the shared menu is closed.
+    await fixture.startNextVisit();
+    await fixture.separateFood(reception);
+    await openInvite(noFood, answeredFoodFirst);
+    const shared = noFood.locator('.guest-food-menu[data-menu="shared"]');
+    const separate = noFood.locator('.guest-food-menu[data-menu="' + reception + '"]');
+    await shared.getByText("Food choices are closed.").waitFor();
+    assert.equal(await shared.locator("button:enabled:visible").count(), 0);
+    await separate.getByRole("button", { name: "I can bring food", exact: true }).click();
+    await separate.getByRole("button", { name: "Confirm food answer" }).click();
+    await separate.getByRole("spinbutton").fill("2");
+    await separate.getByRole("button", { name: "Synthetic fruit basket" }).click();
+    await separate.getByRole("button", { name: "Review food selections" }).click();
+    await separate.getByRole("button", { name: "Confirm my selections" }).click();
+    await separate.getByText("Food confirmed", { exact: true }).waitFor();
+    const sessionConfirmation = calls("confirm_session_food", answeredFoodFirst);
+    assert.equal(sessionConfirmation.length, 1);
+    assert.equal(sessionConfirmation[0].args.p_session_id, reception);
+    assert.deepEqual(sessionConfirmation[0].args.p_expected_claims, [{ food_item_id: fixture.item, quantity: 2 }]);
+    assert.deepEqual((await fixture.snapshot()).claims, final.claims);
+    await fixture.startNextVisit();
+    await fixture.closeSessionFood(reception);
+    await openInvite(noFood, answeredFoodFirst);
+    await separate.getByText(/Closed on/).waitFor();
+    assert.match(await separate.locator(".food-review-list").innerText(), /2 × Synthetic fruit basket/);
+    assert.equal(await choice(noFood, 0, "attending").isEnabled(), true);
+    assert.equal(await choice(noFood, 1, "attending").isEnabled(), true);
+
     await fixture.startNextVisit();
     await fixture.setPublished(false);
     await noFood.goto(invite(decliningFood));

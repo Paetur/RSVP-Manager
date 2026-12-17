@@ -59,6 +59,7 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     const brand = page.locator("#guestBrand");
     await page.goto(base + "/");
     await page.locator("#codeCard:not(.hidden)").waitFor();
+    assert.equal(await page.locator("#eventDate").isHidden(), true, "no date before opening an invitation");
     assert.deepEqual(photoRequests, []);
     assert.equal(await brand.getAttribute("href"), "./");
     assert.equal(await page.locator(".guest-mini-map").count(), 0);
@@ -70,6 +71,7 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     );
     await page.goto(base + "/?AAAAAAAA");
     await page.locator("#guestStatus.warning").waitFor();
+    assert.equal(await page.locator("#eventDate").isHidden(), true, "an invalid code reveals no dates");
     assert.deepEqual(photoRequests, []);
     assert.equal(await brand.getAttribute("href"), "./");
     assert.equal(await page.locator(".rsvp-session").count(), 0);
@@ -99,13 +101,13 @@ const { root, out, server, mock, extra, stageExtra } = createFoodHarness(
     );
     assert.equal(await page.evaluate(() => location.search), "");
     const placement = await page.locator(".rsvp-session").evaluate((n) => {
-      const heading = n
-          .querySelector(".guest-session-heading")
+      const address = n
+          .querySelector(".session-venue-lines")
           .getBoundingClientRect(),
         map = n.querySelector(".guest-mini-map").getBoundingClientRect();
-      return map.left >= heading.right && Math.abs(map.top - heading.top) < 2;
+      return map.top >= address.bottom - 1 && map.right <= n.getBoundingClientRect().right;
     });
-    assert.ok(placement);
+    assert.ok(placement, "the compact directions link sits below the address on a phone");
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,

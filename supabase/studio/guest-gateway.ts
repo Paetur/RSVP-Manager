@@ -1,4 +1,4 @@
-// Generated Studio entrypoint for RSVP Manager 0.16.0.
+// Generated Studio entrypoint for RSVP Manager 0.17.0.
 // Paste the COMPLETE file into index.ts for guest-gateway.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
@@ -94,7 +94,11 @@ export async function readLimitedBody(request: Request | Response, maxBytes: num
 // RSVP guest gateway — prevents direct PostgREST bypass and enforces atomic rate limits.
 // Keep the hosted default; local/self-hosted installations set their exact frontend origin.
 const allowedOrigin = siteOrigin(Deno.env.get("RSVP_SITE_ORIGIN"));
+const sessionFood = new Set([
+  "set_session_food_interest", "set_session_food_group", "set_session_food_claim", "confirm_session_food"
+]);
 const allowed = new Set([
+  ...sessionFood,
   "set_household_food_interest", "add_household_guest", "set_household_food_group", "get_invitation_v2", "get_household_food", "set_household_food_claim",
   "confirm_household_food", "submit_household_rsvp", "submit_household_response", "acknowledge_household_visit"
 ]);
@@ -109,7 +113,13 @@ async function sha256(value: string) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(hash)].map(v => v.toString(16).padStart(2, "0")).join("");
 }
-function requestValid(action: string, args: Record<string, unknown>) {
+function requestValid(action: string, args: Record<string, unknown>): boolean {
+  if (sessionFood.has(action)) {
+    const {p_session_id, ...foodArgs} = args;
+    if (typeof p_session_id !== "string" || !uuidPattern.test(p_session_id)) return false;
+    if (action === "confirm_session_food" && !Array.isArray(foodArgs.p_expected_claims)) return false;
+    return requestValid(action.replace("_session_food", "_household_food"), foodArgs);
+  }
   const keys = Object.keys(args).sort().join(",");
   if (action === "set_household_food_interest") return keys === "p_code,p_expected_interest,p_interest" && typeof args.p_interest === "boolean" && (args.p_expected_interest === null || typeof args.p_expected_interest === "boolean");
   if (action === "add_household_guest") return keys === "p_code,p_first_name,p_guest_id,p_is_child,p_last_name"

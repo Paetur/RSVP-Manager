@@ -14,6 +14,17 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+### From 0.16.0 to 0.17.0
+
+**Use the fresh installer only on an empty application schema.** For an existing event, prepare a scoped update against the installed database and rehearse the update and rollback on a disposable copy.
+
+1. Protect the current website, configuration, database, Auth accounts and [private photos](docs/PhotoSharing.md#recover-existing-photos). Download a Full backup and keep the matching 0.16.0 build. Both versions use backup format 3, but 0.17.0 adds `session_food_answers` and changes columns. Restore a 44-table backup on a matching 0.16.0 installation.
+2. Review and apply the database changes for session deadlines, invitation extensions, draft selection, session food access and assignments, gallery preferences, album ordering, translations and backup routines. Include the matching permissions and policies. Keep existing sessions on the event defaults and preserve replies, food commitments, guest exceptions, photo access and publication status.
+3. Deploy the 0.17.0 `guest-gateway` and, if using Photo Sharing, `photo-sharing` Edge Functions. Publish the matching website files while preserving the site’s connection settings. [Studio instructions](docs/StudioSetup.md)
+4. Check a household in Preview, including its session dates, saved answers and available menus. If photos are enabled, verify album order and guest access. Download a new [45-table Full backup](docs/Backups.md#current-format-and-infrastructure-recovery) and export a fresh [translation CSV](docs/Languages.md#enabled-languages-and-interface-wording).
+
+### Earlier versions
+
 When updating from 0.15.0 to **0.16.0** with [albums and comments](docs/PhotoSharing.md#albums-captions-and-comments), protect the database, configuration and [private photo records and files](docs/PhotoSharing.md#recover-existing-photos). The installer is for empty application schemas only. Prepare and test a scoped update for the invitation queue and restore routines, photo albums, captions, comments and translation registry. Deploy matching functions and website files. Review existing organizer comments before enabling the guest gallery because they can appear as captions.
 
 The new queue columns change the exact backup manifest even though the format remains 3. Keep the previous build with its backup for recovery. After updating, download a fresh [Full backup](docs/Backups.md#current-format-and-infrastructure-recovery) and export fresh [translation files](docs/Languages.md#enabled-languages-and-interface-wording) before editing shared wording. [Release notes](docs/ReleaseNotes.md#0160)

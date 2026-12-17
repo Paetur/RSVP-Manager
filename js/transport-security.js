@@ -51,7 +51,7 @@
   function requestError(code) {
     return Object.assign(new Error(), { code });
   }
-  function create(root, { T, getActor, getToken, canEdit, saved, cancelled }) {
+  function create(root, { T, getActor, getToken, canEdit }) {
     if (!root) return null;
     const find = selector => root.querySelector(selector);
     const wizard = root.dataset.transportSecurity === "wizard";
@@ -139,13 +139,17 @@
         : "Enter a valid hostname for this certificate.");
       host.disabled = busy;
       for (const input of modes) input.disabled = busy;
-      if (retry) retry.hidden = !managed || !actor || Boolean(state) || busy;
+      if (retry) {
+        retry.hidden = !managed || !actor || Boolean(state) || busy;
+        retry.classList.toggle("hidden", retry.hidden);
+      }
       if (wizard) {
         finish.disabled = busy || (mode !== "none" &&
           !(ready && certificate?.mode === mode && certificate.hostname === hostname(host.value)));
         return;
       }
       if (!editable) {
+        syncProtocolDraft();
         generation.hidden = true;
         upload.hidden = true;
         upload.reset();
@@ -172,10 +176,10 @@
       https.disabled = !usable || (!ready && !https.checked) || (!http.checked && https.checked);
       save.disabled = !usable || (!http.checked && !https.checked) ||
         (sameProtocols(protocolDraft(), state) && !(pending && https.checked));
-      cancel.disabled = busy;
+      cancel.disabled = !usable;
+      protocols.hidden = !editable || !state;
+      protocols.dataset.dirty = String(!protocols.hidden && !sameProtocols(protocolDraft(), state));
       protocols.setAttribute("aria-busy", String(busy));
-      protocols.dataset.editorAvailable = String(managed && Boolean(actor) && Boolean(state));
-      if (protocols.localEditor && canEdit()) protocols.localEditor.button.disabled = !usable;
       hint.textContent = T(!ready ? "A matching certificate enables HTTPS/SSL." :
         !state.httpsEnabled ? "Enable and verify HTTPS/SSL before disabling HTTP." :
         pending ? "Save with HTTPS/SSL enabled to apply the new certificate." : "HTTPS/SSL is verified.");
@@ -304,8 +308,6 @@
         }, "Verifying the connection settings…");
       });
     } else {
-      // Keep the connection/certificate summary visible alongside the action buttons.
-      protocols.renderReadSummary = () => {};
       openGenerate.addEventListener("click", () => {
         generation.hidden = !generation.hidden;
         upload.hidden = true;
@@ -351,27 +353,27 @@
           feedback();
         }, "Downloading public certificate…");
       });
-      http.addEventListener("change", render);
-      https.addEventListener("change", render);
-      redirect?.addEventListener("change", render);
+      protocols.addEventListener("change", () => {
+        if (!busy) feedback();
+        render();
+      });
       cancel.addEventListener("click", () => {
         if (busy) return;
         syncProtocolDraft();
         feedback();
-        cancelled(protocols);
         render();
       });
-      protocols.addEventListener("submit", event => {
+      protocols.addEventListener("submit", async event => {
         event.preventDefault();
-        if (save.disabled) return;
+        if (save.disabled || !managed || !state || !canEdit() || getActor() !== actor) return;
+        const focusAfterSave = document.activeElement === save;
         const options = protocolDraft();
-        void operate(current => request("apply", options, current), next => {
+        await operate(current => request("apply", options, current), next => {
           if (!sameProtocols(next, options) ||
               (options.httpsEnabled && state.certificate?.active === false && next.certificate?.active !== true))
             throw new Error();
           accept(next);
-          feedback();
-          saved(protocols);
+          feedback("Saved");
           if (next.httpRedirect && window.location.protocol === "http:") {
             const securePage = new URL(window.location.href);
             securePage.protocol = "https:";
@@ -379,6 +381,8 @@
             window.location.replace(securePage.href);
           }
         }, "Verifying the connection settings…");
+        if (focusAfterSave && document.activeElement === document.body)
+          (save.disabled ? cancel : save).focus({ preventScroll: true });
       });
     }
     showMode();

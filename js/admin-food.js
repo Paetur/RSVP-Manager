@@ -19,6 +19,7 @@
     rpcAction,
     openFoodChoices,
     foodAccess,
+    sessionFood,
     show,
     iconAction,
     deleteFoodCategory,
@@ -74,6 +75,8 @@
     function render() {
       const store = getStore();
       renderStage(store.settings);
+      sessionFood.render();
+      const foodVenueEligible = sessionFood.eventEligibility();
       R.closePopups();
       const creation = $("addFoodForm"),
         savedCategory = $("newFoodCategory").value,
@@ -506,7 +509,7 @@
           meta.append(links);
           headerActions.append(buttons, meta);
           info.append(headerActions);
-          detail.append(foodSelections(f, claims, claim), edit);
+          detail.append(foodSelections(f, claims, claim, foodVenueEligible), edit);
           wrapper.append(main, detail);
           itemList.append(wrapper);
         }
@@ -527,7 +530,7 @@
         );
     }
 
-    return { render };
+    return { render, openMenu: sessionFood.openMenu };
   }
   window.RSVP_ADMIN_FOOD = { create };
 })();

@@ -418,6 +418,40 @@ async function waitBlocked(db, pid) {
       ),
       3,
     );
+    // The same catalog item has independent capacity in each session. Hold
+    // the first reservation open so another household actually waits for it.
+    const foodSessions = [];
+    for (const key of ["dinner", "brunch"]) {
+      const id = await value(
+        "INSERT INTO public.event_sessions(session_key,name,food_mode,food_quantities) VALUES($1,$1,'separate',$2) RETURNING id v",
+        [key, { [quantityItem]: 3 }],
+      );
+      await db.query("INSERT INTO public.household_session_defaults VALUES($1,$3,true),($2,$3,true)",
+        [households[0], households[1], id]);
+      foodSessions.push(id);
+    }
+    const reserve = (client, code, id) => client.query(
+      "SELECT public.set_session_food_claim($1,$2,$3,3,NULL)", [code, id, quantityItem],
+    );
+    await left.query("BEGIN");
+    await reserve(left, codes[0], foodSessions[0]);
+    await reserve(right, codes[1], foodSessions[1]);
+    const sameDinner = reserve(right, codes[1], foodSessions[0]).catch(error => error);
+    try {
+      await waitBlocked(db, pid);
+    } finally {
+      await left.query("COMMIT");
+    }
+    assert.match((await sameDinner).message || "", /Insufficient remaining quantity/);
+    for (const [n, id] of foodSessions.entries()) {
+      const reservations = await db.query(
+        "SELECT household_id,claims FROM public.session_food_answers WHERE session_id=$1", [id],
+      );
+      assert.deepEqual(reservations.rows, [
+        { household_id: households[n], claims: { [quantityItem]: { quantity: 3, notes: null } } },
+      ]);
+    }
+
     const responseHousehold = await value(
       "INSERT INTO public.households(household_name,language,planning_group_id,food) VALUES('Joint response','en','general',true) RETURNING id v",
     );
@@ -503,9 +537,42 @@ async function waitBlocked(db, pid) {
         state: "locked", interest: !organizerFirst,
         submissions: [{ source: winner, responses: [organizerFirst ? organizerAnswer : guestAnswer] }],
       });
+
+      // Another invitation can arrive while the guest completes a previous
+      // extension. Whichever transaction wins, exactly the new session is open.
+      const addSession = key => value(
+        "INSERT INTO public.event_sessions(session_key,name) VALUES($1,$1) RETURNING id v",
+        [key + "_" + winner],
+      );
+      const pending = await addSession("pending"), later = await addSession("later");
+      const extend = id => left.query(
+        "SELECT public.admin_edit_session_households($1,ARRAY[$2]::uuid[],'{}')", [id, householdId],
+      );
+      const reply = () => right.query(
+        "SELECT public.submit_household_rsvp($1,gen_random_uuid(),$2)",
+        [code, JSON.stringify([{ ...guestAnswer, session_id: pending }])],
+      );
+      await extend(pending);
+      await winningClient.query("BEGIN");
+      await (organizerFirst ? extend(later) : reply());
+      const other = (organizerFirst ? reply() : extend(later)).catch(error => error);
+      try {
+        await waitBlocked(db, organizerFirst ? pid : organizerPid);
+      } finally {
+        await winningClient.query("COMMIT");
+      }
+      const result = await other;
+      if (result instanceof Error) throw result;
+      const current = await value("SELECT public.get_invitation_v2($1) v", [code]);
+      assert.equal(current.household.has_partial_rsvp, true);
+      assert.deepEqual(current.invitations.filter(row => row.can_submit_rsvp).map(row => row.session_id), [later]);
+      assert.equal(current.invitations.find(row => row.session_id === responseSession).response,
+        organizerFirst ? "declined" : "attending");
+      assert.equal(current.invitations.find(row => row.session_id === pending).response, "attending");
+      await assert.rejects(reply, /RSVP is locked/);
     }
     console.log(
-      "PASS real PostgreSQL: competing food capacity and rollback, food stage/reservation/archive locks, companion retries and limits, category cycle prevention, and exactly one RSVP under concurrent retry or organizer and guest submissions",
+      "PASS real PostgreSQL: invitation extensions racing guest replies, competing event and session food capacity and rollback, food stage/reservation/archive locks, companion retries and limits, category cycle prevention, and exactly one RSVP under concurrent retry or organizer and guest submissions",
     );
   } finally {
     if (leftConnected) {

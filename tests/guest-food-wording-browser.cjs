@@ -130,7 +130,7 @@ const wordingInvoke=client.functions.invoke;client.functions.invoke=async(name,r
             path: path.join(previews, "interest-overview-" + width + ".png"),
           });
       await page.locator("[data-tab=events]").click();
-      await openBox(page, "event-features");
+      assert.ok(await page.locator("#eventFeaturesHost form").isVisible());
       assert.equal(
         await page.locator("#eventFeaturesHost textarea").count(),
         0,

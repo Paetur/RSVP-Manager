@@ -4,7 +4,7 @@ A private invitation and event-planning app for keeping guests, replies, venues,
 
 Guests use their own invitation link. Organizers sign in to manage the event, with access that can be tailored to each administrator.
 
-[What’s new in 0.16.0](docs/ReleaseNotes.md#0160)
+[What’s new in 0.17.0](docs/ReleaseNotes.md#0170)
 
 ## Screenshots
 
@@ -12,11 +12,11 @@ Examples from fictional events at iPad landscape width.
 
 ### Invites
 
-![Invites in Responses view with attendance and Food status, and the View menu open](docs/images/ipad-invites.png)
+![Responses view with a partially confirmed household and follow-up actions](docs/images/ipad-invites.png)
 
 ### Food access
 
-![Grouped household Food access dialog with food-interest responses and access checkboxes](docs/images/ipad-food-access.png)
+![Food access by household and session](docs/images/ipad-food-access.png)
 
 ### Templates
 
@@ -29,24 +29,24 @@ Examples from fictional events at iPad landscape width.
 ## What you can do
 
 - Organize households and individual guests in a nested list.
-- Invite different households or guests to different sessions and venues.
+- Choose who to invite to each session and set separate RSVP deadlines. Extend an invitation after a reply while keeping the original link and confirmed answers.
 - Review replies and organizer changes in household RSVP history, and submit a first RSVP on behalf of a household.
-- Collect food interest and manage access in a grouped household dialog before opening category-based choices. Food Groups reserve every included item together without exceeding capacity.
+- Share a menu across sessions or set separate dishes, deadlines and assignments. Manage food access by household and session. Food Groups reserve every included item together without exceeding capacity.
 - Open shared read-only recipe dialogs with Print and Close, including printable PDFs.
 - Track practical jobs and things to bring in Other.
-- Filter households that need a draft and generate selected drafts from service/language-matched templates. Review drafts and move selected invitations between Draft and Ready. Copy recipients and invitations for manual sending, then mark the selected households Sent in the background.
+- Choose between matching templates for one invitation or generate drafts in bulk for households with a single match. Review drafts and move selected invitations between Draft and Ready. Copy recipients and invitations for manual sending, then mark the selected households Sent in the background.
 - Switch between Combined, Delivery and Responses in Invites. Find households that opened an invitation and still need to reply, prepare reminders and export selected responses.
 - Follow guest visits, replies and food activity in the Overview while you work. Receive a refresh notice when another administrator changes event data.
-- Collect photos and captions, organize approved photos into albums and moderate guest comments. Choose when guests can browse and upload. Store originals in private Supabase Storage, Google Drive, or Direct Disk on a configured host.
+- Collect photos and captions, organize approved photos into albums and moderate guest comments. Choose when guests can browse and upload. Set the gallery order and let guests play a slideshow. Store originals in private Supabase Storage, Google Drive, or Direct Disk on a configured host.
 - Manage event wording in multiple languages.
 - Give administrators Full, View only or Custom access.
 - Download Full or selected Partial backups, optionally protect them with password-based encryption, and restart planning on an unpublished installation with a Full safety backup.
 
 ## Downloads and installation
 
-Download **[0.16.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.16.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
+Download **[0.17.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.17.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
 
-Use the current installer for a fresh database. Version 0.16.0 adds albums, captions, moderated photo comments, new Invites views and privacy cleanup for deleted drafts. For an existing installation, use a reviewed update that preserves existing data and photos. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
+Use the installer only for a fresh database. For an existing event, back up the database and private photos before applying the 0.17.0 database, Edge Function and website updates. Keep the prior build with its backup. The backup manifest now covers 45 tables. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
 
 For a new cloud project, the [trusted automatic setup companion](docs/AutomaticSetup.md) can perform first-time setup from your own computer. The manual wizard and Studio guides remain available. Encryption usage and requirements are in [Backup encryption](docs/BackupEncryption.md).
 

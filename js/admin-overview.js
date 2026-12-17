@@ -14,6 +14,8 @@
       // A just-opened household can have a newer visit than a concurrent overview request.
       return {
         ...household, ...activity,
+        // An extension can reopen a previously complete household between full refreshes.
+        ...(activity.rsvp_state === "open" ? { latest_rsvp_submission_id: null } : {}),
         ...(Number(visit_count) > Number(activity.visit_count)
           ? { visit_count, first_visited_at, last_visited_at } : {}),
       };
@@ -25,27 +27,87 @@
       responses: snapshot.responses,
       guestSubmissionCount: snapshot.submissions,
       claims: snapshot.claims,
+      sessionFood: snapshot.sessionFood ?? store.sessionFood,
       overrides: snapshot.overrides,
     };
   }
-  function foodInterestStatus(store, household) {
-    if (
-      household.archived_at ||
-      !store.guests.some(
-        (g) => g.household_id === household.id && !g.archived_at,
-      )
-    )
-      return "ineligible";
-    return household.food_interest === true
-      ? "yes"
-      : household.food_interest === false
-        ? "no"
-        : "unanswered";
+  function invitedTo(store, guest, session) {
+    const override = store.overrides.find(
+      row => row.guest_id === guest.id && row.session_id === session.id,
+    );
+    return override ? override.is_invited : store.defaults.find(
+      row => row.household_id === guest.household_id && row.session_id === session.id,
+    )?.is_invited;
   }
-  function foodInterestCounts(store) {
+
+  function foodResponse(store, household, guests, sessionId) {
+    const event = {
+      interest: household.food_interest,
+      confirmed: household.food_confirmed === true,
+      quantity: (store.claims || []).reduce((sum, claim) =>
+        claim.household_id === household.id ? sum + claim.quantity : sum, 0),
+    };
+    const unavailable = { eligible: false, quantity: 0 };
+    if (household.archived_at || !guests.length) return unavailable;
+    const sessions = (store.sessions || []).filter(s => s.is_active);
+    // Retain an existing answer in reports, but never chase a blocked household for a reply.
+    if (household.food === false && (sessionId || event.interest == null)) return unavailable;
+    const menus = [];
+    let shared = false, sharedAttending = false, invited = false, independent = false;
+    const answers = new Map((store.sessionFood || []).filter(row => row.household_id === household.id)
+      .map(row => [row.session_id, row]));
+    for (const session of sessions) {
+      const participants = guests.filter(g => invitedTo(store, g, session));
+      if (!participants.length) continue;
+      if (session.food_mode && session.food_mode !== "event") independent = true;
+      if (sessionId && sessionId !== session.id) continue;
+      invited = true;
+      const row = answers.get(session.id);
+      if (session.food_mode === "none" || row?.enabled === false) continue;
+      const declined = session.requires_rsvp && participants.every(g => store.responses.some(
+        r => r.guest_id === g.id && r.session_id === session.id && r.rsvp_status === "declined",
+      ));
+      if (session.food_mode !== "separate") {
+        shared = true;
+        if (!declined) sharedAttending = true;
+        continue;
+      }
+      const quantity = Object.values(row?.claims || {}).reduce((sum, c) => sum + c.quantity, 0);
+      if (!declined || quantity) menus.push({ interest: row?.interest, confirmed: !!row?.confirmed_at, quantity });
+    }
+    if (!independent) {
+      if (!invited) {
+        const assigned = store.defaults?.some(row => row.household_id === household.id) ||
+          store.overrides?.some(row => guests.some(g => g.id === row.guest_id));
+        return sessionId || assigned ? unavailable : { ...event, eligible: true };
+      }
+      if (!shared || (!sharedAttending && !event.quantity && event.interest == null)) return unavailable;
+      return { ...event, eligible: true };
+    }
+    if (shared && (sharedAttending || event.quantity || event.confirmed)) menus.push(event);
+    if (!menus.length) return unavailable;
+    // Count a household once. A partial reply stays pending until all its menus
+    // have answers. Declining to bring food is a completed answer for that menu.
+    return {
+      eligible: true,
+      interest: menus.every(m => typeof m.interest === "boolean") ? menus.some(m => m.interest) : null,
+      confirmed: menus.every(m => m.confirmed || (m.interest === false && !m.quantity)),
+      quantity: menus.reduce((sum, m) => sum + m.quantity, 0),
+    };
+  }
+  function interestStatus(food) {
+    if (!food.eligible) return "ineligible";
+    return food.interest === true ? "yes" : food.interest === false ? "no" : "unanswered";
+  }
+  function foodInterestStatus(store, household, sessionId) {
+    const guests = store.guests.filter(g => g.household_id === household.id && !g.archived_at);
+    return interestStatus(foodResponse(store, household, guests, sessionId));
+  }
+  function foodInterestCounts(store, models) {
     const counts = { yes: 0, no: 0, unanswered: 0 };
-    for (const h of store.households) {
-      const status = foodInterestStatus(store, h);
+    const statuses = models ? models.map(m => m.foodStatus) :
+      store.households.map(h => foodInterestStatus(store, h));
+    for (const status of statuses) {
       if (status in counts) counts[status]++;
     }
     return counts;
@@ -58,13 +120,7 @@
     const counts = { attending: 0, declined: 0, pending: 0 };
     for (const guest of guests)
       for (const session of sessions) {
-        const override = store.overrides.find(
-          row => row.guest_id === guest.id && row.session_id === session.id,
-        );
-        const invited = override ? override.is_invited : store.defaults.find(
-          row => row.household_id === guest.household_id && row.session_id === session.id,
-        )?.is_invited;
-        if (!invited) continue;
+        if (!invitedTo(store, guest, session)) continue;
         const answer = store.responses.find(
           row => row.guest_id === guest.id && row.session_id === session.id,
         )?.rsvp_status;
@@ -109,9 +165,11 @@
       available,
       full,
       hidden: store.food.filter((f) => !f.archived_at && !f.active).length,
-      contributingHouseholds: new Set(
-        store.claims.filter((c) => c.quantity > 0).map((c) => c.household_id),
-      ).size,
+      contributingHouseholds: new Set([
+        ...store.claims.filter(c => c.quantity > 0).map(c => c.household_id),
+        ...(store.sessionFood || []).filter(row => Object.values(row.claims).some(c => c.quantity > 0))
+          .map(row => row.household_id),
+      ]).size,
     };
   }
   function invitationService(contact, guest, delivery) {
@@ -136,6 +194,15 @@
         (b.updated_at || "").localeCompare(a.updated_at || "") ||
         b.id.localeCompare(a.id),
       );
+  }
+  function replyComment(store, h) {
+    // The final submission may have no comment when the household left one earlier.
+    let latest;
+    for (const entry of store.submissions || []) {
+      if (entry.household_id !== h.id || !entry.comment) continue;
+      if (!latest || entry.submission_number > latest.submission_number) latest = entry;
+    }
+    return latest?.comment;
   }
   function invitationOverview(store, h, { primary, guest, contactChannel, sessionId }) {
     const records = invitationRecords(store, h.id),
@@ -186,8 +253,19 @@
     const attendance = attendanceCounts(store, guests,
       sessionId ? sessions.filter(session => session.id === sessionId) : sessions);
     const answers = attendance.attending + attendance.declined;
+    // An organizer can save draft answers without confirming a session. Only
+    // submitted replies qualify for Partially confirmed, even on a live refresh.
+    const complete = h.rsvp_state === "locked" || Boolean(h.latest_rsvp_submission_id);
+    const confirmed = !complete && (store.submissions?.some(entry =>
+      entry.household_id === h.id && (!sessionId ||
+        entry.submission_snapshot?.some(answer => answer.session_id === sessionId))) ||
+      store.responses.some(row => (row.confirmed || row.last_submission_id) &&
+        (!sessionId || row.session_id === sessionId) && guests.some(g => g.id === row.guest_id)));
+    const food = foodResponse(store, h, guests, sessionId);
     return {
       h,
+      food,
+      foodStatus: interestStatus(food),
       latest,
       sent: !!last,
       seen: Number(h.visit_count) > 0,
@@ -202,11 +280,13 @@
       total: answers + attendance.pending,
       answers,
       attendance,
-      replied: h.rsvp_state === "locked" || Boolean(h.latest_rsvp_submission_id),
+      replied: complete || Boolean(sessionId && confirmed && answers && !attendance.pending),
+      partial: !sessionId && confirmed,
       ready: latest?.status === "ready",
     };
   }
   window.RSVP_ADMIN_OVERVIEW = {
+    replyComment,
     withGuestOverview,
     eventCounts,
     rsvpSessions,

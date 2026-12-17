@@ -221,6 +221,94 @@
 .invitation-delivery-sections > section { min-width: 0; }
 .invite-inactive-households { margin-block-start: 12px; }
 .invite-inactive-households > details { margin-inline: 12px; }
+.invite-delivery-toolbar {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  container-type: inline-size;
+}
+.invite-delivery-info, .invite-delivery-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.invite-delivery-info {
+  color: var(--muted);
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+.invite-delivery-state {
+  flex: none;
+  margin-inline-start: auto;
+  border-radius: 20px;
+  background: var(--light);
+  color: var(--action-text);
+  padding: 4px 12px;
+  font-weight: 700;
+}
+.invite-delivery-controls { flex-wrap: wrap; align-items: stretch; }
+#adminApp .invite-delivery-controls .btn {
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  min-height: 44px;
+  font-size: .83rem;
+}
+.invite-delivery-toolbar svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.invite-delivery-toolbar .micro { margin: 0; overflow-wrap: anywhere; }
+.invite-template-picker.record-popup {
+  width: min(32rem, calc(100vw - 24px));
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.invite-template-picker .rsvp-popup-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.invite-template-picker .micro { margin: 0; }
+#adminApp .invite-template-picker .invite-template-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 12px;
+  text-align: start;
+  white-space: normal;
+}
+.invite-template-option small {
+  grid-column: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.45;
+}
+.invite-template-option::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border: solid var(--action-text);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.invite-template-picker .rsvp-popup-content > :last-child { justify-self: end; }
+.invite-delivery-toolbar :is(.micro, .invite-delivery-controls):empty { display: none; }
+@container (max-width: 31rem) {
+  #adminApp .invite-delivery-controls .btn { flex-basis: 100%; }
+}
 #adminApp :is(.invitation-delivery-sections, .invite-household-submenus .current-invitation) h3 {
   margin-block: 0 8px;
   font-size: .88rem;

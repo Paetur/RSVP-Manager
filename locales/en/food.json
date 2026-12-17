@@ -4,7 +4,7 @@
     "event_is_unpublished_guest_facing_event_details_and_food_remain_h": "Event is unpublished: guest-facing event details and food remain hidden until you publish.",
     "food_access": "Food access",
     "remove_commitments_before_no": "Remove the household’s food assignments before changing its answer to No.",
-    "food_access_scope": "Allow food applies to the whole event for each household.",
+    "food_access_scope": "Select the sessions where each household can bring food. Clear all its sessions to turn off food access.",
     "food_access_allowed": "Allowed",
     "food_access_blocked": "Blocked",
     "food_access_search": "Search households",

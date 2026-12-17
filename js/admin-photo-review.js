@@ -30,6 +30,7 @@
     const storageRetryStates = new Set(["failed", "cleanup-pending", "deletion-pending"]);
     const reviewJobs = new Map();
     const previewImages = new Map();
+    const dateLabels = new Map();
     const uploadRows = new Map();
     const preferences = window.RSVP_ADMIN_PREFERENCES;
     const columnOptions = preferences.photoColumns;
@@ -868,7 +869,11 @@
     }
 
     function photoDate(photo) {
-      return window.RSVP_PHOTO_ALBUM?.captureDateLabel(photo.takenAt, R, window.RSVP_I18N?.language) ?? "—";
+      const day = window.RSVP_PHOTO_ALBUM?.captureDate(photo.takenAt)?.day;
+      if (!day) return "—";
+      // A single event day can cover hundreds of rows, including repeat album entries.
+      if (!dateLabels.has(day)) dateLabels.set(day, preferences.formatDate(day));
+      return dateLabels.get(day);
     }
 
     function albumSections(photos) {
@@ -1074,6 +1079,7 @@
       };
       inputs.householdName.maxLength = inputs.guestName.maxLength = 120;
       inputs.takenAt.step = "1";
+      inputs.takenAt.dataset.cleanOriginal = inputs.takenAt.value;
       inputs.comment.rows = 3;
       inputs.comment.maxLength = 1000;
       inputs.comment.value = photo.comment || "";
@@ -1081,9 +1087,16 @@
       for (const [name, label] of [["householdName", "Household"], ["guestName", "Guest"],
         ["takenAt", "Date taken"], ["comment", "Caption"]]) {
         const field = R.dom("label");
-        if (name === "comment" || name === "takenAt") field.className = "photo-review-metadata-wide";
+        if (name === "comment") field.className = "photo-review-metadata-wide";
         field.append(R.dom("span", {}, T(label)), inputs[name]);
-        fields.append(field);
+        if (name === "takenAt") {
+          // Prepare the date controls before the dialog opens. Replacing a focused
+          // native picker on its first input event interrupts the edit.
+          const dateRow = R.dom("div", { class: "photo-review-metadata-wide" });
+          dateRow.append(field);
+          fields.append(dateRow);
+          preferences.refreshDatePicker(inputs.takenAt);
+        } else fields.append(field);
       }
       const visible = R.dom("label", { class: "checkbox-label photo-review-metadata-wide" });
       visible.append(inputs.showCaption, R.dom("span", {}, T("Show caption to guests")));
@@ -1112,9 +1125,9 @@
         return Object.fromEntries(Object.entries(current).filter(([name, content]) => content !== initial[name]));
       }
       function update() {
-        const dirty = Object.keys(patch()).length > 0;
+        const dirty = entries.some(([name, input]) => value(name, input) !== initial[name]);
         form.dataset.dirty = String(dirty);
-        save.disabled = !dirty || !form.checkValidity() || saving || stale;
+        save.disabled = !dirty || saving || stale || !form.checkValidity();
       }
       form.addEventListener("input", update);
       form.addEventListener("change", update);
@@ -1130,7 +1143,8 @@
         saving = true;
         form.setAttribute("aria-busy", "true");
         feedback.textContent = "";
-        for (const input of Object.values(inputs)) input.disabled = true;
+        const controls = fields.querySelectorAll(":enabled");
+        for (const input of controls) input.disabled = true;
         cancel.disabled = true;
         update();
         let outcome;
@@ -1144,7 +1158,7 @@
         saving = false;
         stale = outcome?.reason === "metadata-conflict";
         form.removeAttribute("aria-busy");
-        for (const input of Object.values(inputs)) input.disabled = false;
+        for (const input of controls) input.disabled = false;
         cancel.disabled = false;
         feedback.textContent = T(stale ? "Photo details changed. Reopen the editor to review the latest details." :
           "Photo details could not be saved.");
@@ -1598,6 +1612,7 @@
 
     function render() {
       if (disposed) return;
+      dateLabels.clear();
       if (reviewActor && getActor() !== reviewActor) resetReviewQueue();
       if (!editable()) {
         selecting = false;

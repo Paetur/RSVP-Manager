@@ -165,7 +165,8 @@
     for (const control of $("foodTranslationGrid").querySelectorAll(
       "form input,form textarea,form button,.wording-summary button",
     ))
-      control.disabled = !ctx.isEditing();
+      control.disabled = !ctx.isEditing() ||
+        (!!control.closest(".wording-row") && !canEditWording());
     for (const row of $("foodTranslationGrid").querySelectorAll(
       ".wording-row",
     )) {
@@ -174,7 +175,7 @@
       );
       row
         .querySelector("form")
-        .classList.toggle("hidden", !ctx.isEditing() || !model?.open);
+        .classList.toggle("hidden", !canEditWording() || !model?.open);
     }
     for (const form of $("foodTranslationGrid").querySelectorAll("form"))
       form.updateSaveState?.();
@@ -469,7 +470,6 @@
         records: ctx.ordered(s.locations, "name"),
         fields: [
           ["Name", "name", "name"],
-          ["Welcome messages", "welcome", "welcome_en", "textarea"],
           ["Guest venue notes", "notes", "notes", "textarea"],
         ],
       },
@@ -775,21 +775,23 @@
       ),
     );
     renderTranslationRows(
-      translationCard(host, "welcome", T("Welcome Message"), true),
+      translationCard(host, "welcome", T("interface.messages.welcome_message_title"), true),
       [["Translation", "welcome"]],
       () => "",
       saveTranslationRows,
       true,
     );
   }
-  function wordingModel(source, language) {
+  function canEditWording() {
+    return ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("languages", "edit");
+  }
+  function wordingModel(source, language, value) {
     const id = language + "\u0000" + source;
     let model = wordingDrafts.get(id);
     if (
       !model ||
       (!model.open && !model.saving && model.value === model.original)
     ) {
-      const value = I.nativeWording(source, language);
       model = {
         id,
         source,
@@ -868,6 +870,28 @@
       return "other";
     return "general";
   }
+  // Keep the existing per-venue translation keys. They are event content, so
+  // saving them must never create a shared interface override or a CSV key.
+  function invitationWording(language) {
+    const store = ctx.getStore();
+    const headings = new Map();
+    const intro = "interface.messages.invitation_custom_we_look_forward_to_celebrating_our_day_with_you";
+    const source = Object.keys(I.catalog).find((key) => I.catalog[key].key === intro);
+    if (source) headings.set(source, { title: T("interface.messages.event_welcome") });
+    for (const venue of ctx.ordered(store.locations, "name")) {
+      const key = "venue:" + venue.id + ":welcome";
+      const value = (code) => store.content.find((row) =>
+        row.content_key === key && row.language_code === code,
+      )?.content_value ?? (code === "en" ? venue.welcome_en || "" : "");
+      headings.set(key, {
+        title: T("interface.messages.venue_welcome") + " · " + venue.name,
+        venue: true,
+        english: value("en"),
+        translation: value(language),
+      });
+    }
+    return headings;
+  }
   function renderInterfaceTranslations(search) {
     const R = ctx.R,
       host = $("foodTranslationGrid");
@@ -894,9 +918,12 @@
         renderTranslationKeys();
       },
     );
-    const allSources = Object.keys(I.catalog);
+    const introductions = invitationWording(wordingLanguage);
+    const allSources = [...new Set([...introductions.keys(), ...Object.keys(I.catalog)])];
+    const sectionOf = (source) => introductions.get(source)?.venue
+      ? "venues" : wordingSection(I.catalog[source].key);
     const sections = allSources.reduce((counts, source) => {
-      const section = wordingSection(I.catalog[source].key);
+      const section = sectionOf(source);
       counts[section] = (counts[section] || 0) + 1;
       return counts;
     }, {});
@@ -917,17 +944,17 @@
       .filter(
         (source) =>
           wordingCategory === "all" ||
-          wordingSection(I.catalog[source].key) === wordingCategory,
+          sectionOf(source) === wordingCategory,
       )
-      .sort((a, b) => a.localeCompare(b))
       .filter(
         (source) =>
           !search ||
           [
             source,
-            I.catalog[source].key,
-            I.nativeWording(source, "en"),
-            I.nativeWording(source, wordingLanguage),
+            introductions.get(source)?.title,
+            I.catalog[source]?.key,
+            introductions.get(source)?.english ?? I.nativeWording(source, "en"),
+            introductions.get(source)?.translation ?? I.nativeWording(source, wordingLanguage),
           ]
             .join(" ")
             .toLowerCase()
@@ -935,8 +962,9 @@
       )
       .sort(
         (a, b) =>
-          Number(b.toLowerCase() === search) -
-            Number(a.toLowerCase() === search) || a.localeCompare(b),
+          Number(introductions.has(b)) - Number(introductions.has(a)) ||
+          Number(b.toLowerCase() === search) - Number(a.toLowerCase() === search) ||
+          (introductions.get(a)?.title || a).localeCompare(introductions.get(b)?.title || b),
       );
     const pages = Math.max(1, Math.ceil(sources.length / wordingPageSize));
     wordingPage = Math.min(wordingPage, pages - 1);
@@ -1006,17 +1034,21 @@
       wordingPage * wordingPageSize,
       (wordingPage + 1) * wordingPageSize,
     )) {
-      const model = wordingModel(source, wordingLanguage),
+      const intro = introductions.get(source),
+        english = intro?.english ?? I.nativeWording(source, "en"),
+        model = wordingModel(source, wordingLanguage,
+          intro?.translation ?? I.nativeWording(source, wordingLanguage)),
         row = R.dom("div", { class: "wording-row" });
-      row.dataset.wordingKey = I.catalog[source].key;
+      row.dataset.wordingKey = intro?.venue ? source : I.catalog[source].key;
       row.dataset.wordingSource = source;
+      if (intro) row.append(R.dom("strong", { class: "small" }, intro.title));
       const summary = R.dom("div", { class: "wording-summary" });
       summary.append(
-        R.dom("span", {}, I.nativeWording(source, "en") || source),
+        R.dom("span", {}, english || (intro?.venue ? "—" : source)),
         R.dom(
           "span",
           { class: model.original ? "" : "muted" },
-          model.original || I.t(source, {}, wordingLanguage),
+          model.original || (intro?.venue ? "—" : I.t(source, {}, wordingLanguage)),
         ),
       );
       const pencil = ctx.iconAction(
@@ -1031,24 +1063,24 @@
         false,
         "edit-only",
       );
-      pencil.disabled = !ctx.isEditing();
+      pencil.disabled = !canEditWording();
       pencil.setAttribute("aria-expanded", String(model.open));
       summary.append(pencil);
       row.append(summary);
       const editor = R.dom("form", {
         class:
           "wording-edit-form" +
-          (model.open && ctx.isEditing() ? "" : " hidden"),
+          (model.open && canEditWording() ? "" : " hidden"),
       });
       const field = R.dom("label", {}, T("interface.messages.translation"));
       const input = R.dom("textarea", { rows: 3, maxlength: 12000 });
       input.value = model.value;
-      input.placeholder = I.t(source, {}, wordingLanguage);
+      input.placeholder = intro?.venue ? english : I.t(source, {}, wordingLanguage);
       input.setAttribute(
         "aria-label",
-        T("interface.messages.translation") + " · " + source,
+        T("interface.messages.translation") + " · " + (intro?.title || source),
       );
-      input.disabled = !ctx.isEditing();
+      input.disabled = !canEditWording();
       input.addEventListener("input", () => {
         model.value = input.value;
         editor.updateSaveState?.();
@@ -1062,7 +1094,11 @@
           ) || [],
         ),
       ];
-      if (tokens.length)
+      if (intro?.venue)
+        window.RSVP_PLACEHOLDER_HELP.attach(input, {
+          R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens("venue"),
+        });
+      else if (tokens.length)
         window.RSVP_PLACEHOLDER_HELP.attach(input, {
           R,
           T,
@@ -1078,7 +1114,7 @@
       );
       editor.updateSaveState = () => {
         save.disabled =
-          !ctx.isEditing() || model.saving || model.value === model.original;
+          !canEditWording() || model.saving || model.value === model.original;
       };
       editor.updateSaveState();
       const cancel = R.dom(
@@ -1097,7 +1133,7 @@
       list.append(row);
       editor.addEventListener("submit", async (event) => {
         event.preventDefault();
-        if (!ctx.isEditing() || model.saving) return;
+        if (!canEditWording() || model.saving) return;
         if (model.value === model.original) {
           model.open = false;
           editor.classList.add("hidden");
@@ -1111,7 +1147,7 @@
         ctx.formFeedback(editor, "saving");
         try {
           await rpc("admin_save_translation", {
-            p_key: "ui:" + source,
+            p_key: intro?.venue ? source : "ui:" + source,
             p_language: model.language,
             p_value: model.value,
           });
@@ -1125,7 +1161,7 @@
           model.saving = false;
           editor.updateSaveState();
           cancel.disabled = false;
-          input.disabled = !ctx.isEditing();
+          input.disabled = !canEditWording();
         }
       });
     }
@@ -1245,11 +1281,6 @@
       const item = s.food.find((item) => item.id === parts[1]);
       return { en: item?.[parts[2] + "_en"] || "" };
     }
-    if (parts[0] === "venue")
-      return {
-        en:
-          s.locations.find((venue) => venue.id === parts[1])?.welcome_en || "",
-      };
     return {};
   }
   const otherFields = ["item", "notes", "assigned_to", "status"];

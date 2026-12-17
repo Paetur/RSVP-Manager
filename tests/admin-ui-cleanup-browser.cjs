@@ -17,12 +17,21 @@ const oldRpc=client.rpc;client.rpc=async(name,args)=>{if(name==='admin_save_venu
  assert.equal(await page.locator('.section-current .section-icon-label').innerText(),'Home');
  assert.equal(await page.locator('[data-tab=invites]').innerText(),'Main');
  await page.locator('[data-tab=venues]').click();const venue=page.locator('#venueList>details').first();await venue.locator(':scope>summary').click();
- assert.equal(await venue.locator('input:visible,textarea:visible,select:visible').count(),0);assert.match(await venue.locator('.form-reading').innerText(),/Parking behind the hall/);
- await page.screenshot({path:path.join(out,'venues-view.png'),fullPage:true});
- await venue.locator('[data-record-pencil]').click();let form=venue.locator('form.management-form');
+ let form=venue.locator('form.management-form');
+ await form.waitFor();
+ assert.equal(await venue.locator('.form-reading').isVisible(),false);
  const save=()=>form.getByRole('button',{name:'Save',exact:true});assert.equal(await save().isEnabled(),false);
  const name=()=>form.getByLabel('Venue name',{exact:true});await name().fill('Changed draft');assert.equal(await save().isEnabled(),true);
+ const summary=venue.locator(':scope>summary');
+ await summary.press('Enter');
+ await form.waitFor({state:'hidden'});
+ await summary.press('Enter');
+ await form.waitFor();
+ assert.equal(await name().inputValue(),'Changed draft');
+ assert.equal(await summary.evaluate(node=>node===document.activeElement),true);
  await form.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await name().inputValue(),'Garden hall');assert.equal(await form.isVisible(),false);
+ assert.match(await venue.locator('.form-reading').innerText(),/Parking behind the hall/);
+ await page.screenshot({path:path.join(out,'venues-view.png'),fullPage:true});
  await venue.locator('[data-record-pencil]').click();await name().fill('Garden pavilion');await page.evaluate(()=>{window.__failVenue=true;window.__holdVenue=true;});await save().click();
  await form.locator('.form-feedback').filter({hasText:'Saving…'}).waitFor();assert.equal(await save().isEnabled(),false);
  await page.evaluate(()=>{window.__holdVenue=false;window.__releaseVenue();});await form.locator('.form-feedback[data-state=error]').waitFor();assert.equal(await name().inputValue(),'Garden pavilion');
@@ -30,11 +39,33 @@ const oldRpc=client.rpc;client.rpc=async(name,args)=>{if(name==='admin_save_venu
  await page.evaluate(()=>window.__failVenue=false);await save().click();await page.waitForFunction(()=>window.__fixtures.event_locations[0].name==='Garden pavilion');
  await page.locator('#venueList .form-feedback[data-state=saved]').waitFor({state:'attached'});form=page.locator('#venueList form.management-form');assert.equal(await form.isVisible(),false);
  await page.screenshot({path:path.join(out,'venue-edit-saved.png'),fullPage:true});
+ for(const access of ['edit','view']){
+   await page.evaluate(level=>{
+     window.__accessPermissions.preset='custom';
+     window.__accessPermissions.sections.venues=level;
+   },access);
+   await page.locator('#refreshButton').click();
+   await page.locator('#refreshButton:enabled').waitFor();
+   await page.locator('[data-panel="venues"][data-permission-edit="'+(access==='edit')+'"]').waitFor();
+   for(const [tab,list] of [['venues','#venueList'],['sessions','#sessionsList']]){
+     await page.locator('[data-venue-tab="'+tab+'"]').click();
+     const row=page.locator(list+'>details').first();
+     await row.locator(':scope>summary').press('Enter');
+     if(access==='edit'){
+       await row.locator('form.management-form').waitFor();
+       assert.ok(await row.locator('form button[type=submit]').isDisabled());
+     }else{
+       await row.locator('.form-reading').waitFor();
+       assert.equal(await row.locator('form.management-form,[data-record-pencil]').filter({visible:true}).count(),0);
+       assert.equal(await row.locator('.record-open').count(),0);
+     }
+   }
+ }
  await page.locator('[data-tab=food]').click();const food=page.locator('#adminFoodList');assert.match(await food.innerText(),/Available/);assert.match(await food.innerText(),/Fully assigned/);assert.match(await food.innerText(),/Hidden/);
  await page.screenshot({path:path.join(out,'food-states.png'),fullPage:true});
  await page.locator('#settingsToggle').click();assert.equal(await page.locator('.section-current .section-icon-label').innerText(),'Settings');
  assert.equal(await page.locator('#eventSettingsForm input:visible').count(),0);await page.screenshot({path:path.join(out,'event-settings-view.png'),fullPage:true});
  await page.locator('#contentLanguagesToggle').click();assert.equal(await page.locator('.section-current .section-icon-label').innerText(),'Languages');await page.screenshot({path:path.join(out,'language-read-view.png'),fullPage:true});
  assert.deepEqual(errors,[]);await page.close();
- console.log('PASS WebKit: record read/edit states, Save/Cancel/failed retry, inline feedback, food states, active labels.');
+ console.log('PASS venue/session access, Save/Cancel/failed retry, inline feedback, food states, active labels.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;server.close();});

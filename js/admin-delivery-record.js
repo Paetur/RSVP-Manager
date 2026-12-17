@@ -752,12 +752,10 @@
         d.append(form);
       }
       const removeDraft = editable && canDeleteDraft(q);
-      const markReady = prepareDraft && canMarkReady();
-      const makeDraft = standalone && editable && q.status === "ready" && can("invites", "edit");
-      if (removeDraft || markReady || makeDraft) {
+      const markReady = !standalone && prepareDraft && canMarkReady();
+      if (removeDraft || markReady) {
         const actions = inviteEditAccess(R.dom("div", { class: "form-actions delivery-read-actions edit-only" }));
         if (markReady) actions.append(markReadyButton(h, q, d));
-        if (makeDraft) actions.append(changeToDraftButton(h, q, d));
         if (!markReady && copy) actions.append(copy);
         if (removeDraft) {
           const lifecycle = R.dom("span", { class: "editor-lifecycle-actions" });
@@ -804,6 +802,7 @@
 
     function invitationSection(h, current) {
       const store = getStore();
+      const transitions = {};
       const sections = R.dom("div", { class: "invite-household-submenus" });
       const invitations = disclosure(T("Current invitation(s)"));
       const drafts = disclosure(T("Drafts"));
@@ -850,6 +849,8 @@
           if (primary) {
             group.id = "invite-current-" + h.id;
             entry.dataset.primaryDelivery = "";
+            if (record.status === "draft" && canMarkReady()) transitions.ready = markReadyButton(h, record, entry);
+            if (record.status === "ready" && can("invites", "edit")) transitions.draft = changeToDraftButton(h, record, entry);
           }
           group.append(entry);
         }
@@ -864,7 +865,7 @@
         }
       } else logs.append(R.dom("p", { class: "micro" }, T("interface.messages.no_delivery_recorded_yet")));
       sections.append(invitations, drafts, logs);
-      return sections;
+      return { sections, transitions };
     }
 
     function deliverySection(h, { allowCreate = false, historyOnly = false } = {}) {

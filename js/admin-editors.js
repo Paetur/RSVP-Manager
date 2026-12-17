@@ -6,17 +6,8 @@
     let pendingFocus = null,
       pendingRecordFocus = null;
     const policies = [
-      ["#transportProtocols", "transport-security", "HTTP/SSL", "settings"],
-      ["#shortcutExperimentalForm", "experimental-shortcuts", "Experimental", "settings"],
       ["#guestNamesHost form", "guest-names", "Guest titles", "settings"],
       ["#guestResponseDisplayForm", "guest-response-display", "Response display", "settings"],
-      ["#eventFeaturesHost form", "event-features", "Features", "settings"],
-      [
-        "#planningConfigHost form",
-        "event-planning",
-        "Event planning",
-        "settings",
-      ],
       [
         "#guestAppearanceHost form",
         null,
@@ -228,7 +219,7 @@
       button.dataset.localEdit = key;
       if (!form.dataset.editorAction) button.classList.add("local-editor-pencil");
       const source = form.parentElement.querySelector(
-        ":scope > .planning-summary,:scope > .view-only",
+        ":scope > .view-only",
       );
       if (source) {
         source.classList.remove("view-only");

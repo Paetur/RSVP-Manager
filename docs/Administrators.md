@@ -71,7 +71,7 @@ For one household, open **Main → Invites**, expand the household, select **RSV
 
 ## Photo review
 
-Enable Photo Sharing in the existing Supabase project to accept photos from regular invitations. **Settings → Photos** holds guest uploads, the household limit and album visibility by RSVP stage. **Settings → Storage** holds the storage plan and provider details. [Photo Sharing setup](PhotoSharing.md)
+Enable Photo Sharing in the existing Supabase project to accept photos from regular invitations. **Settings → Photos** holds guest uploads, the household limit and album visibility by RSVP stage. In **Guest gallery**, choose the opening view, thumbnail size, grouping and sort order. [Allow guests to change their view](PhotoSharing.md#guest-gallery) if you want them to set their own preferences. **Settings → Storage** holds the storage plan and provider details. [Photo Sharing setup](PhotoSharing.md)
 
 In **Settings → Storage → Uploads**, choose a maximum file size and whether to convert HEIC photos and resize large files for everyone. Set guest parallel uploads for the event. Under **Organizer uploads**, you can test and set the transfer limit for each provider in this browser. [Upload settings](PhotoSharing.md#set-upload-limits-and-test-bandwidth)
 

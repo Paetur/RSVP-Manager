@@ -4,7 +4,7 @@ const { chromium } = require("playwright"),
   fs = require("node:fs"),
   path = require("node:path");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
-const { openBox } = require("./helpers/local-edit-ui.cjs");
+const { setFixtureSettingsAccess } = require("./helpers/local-edit-ui.cjs");
 const { selectDatabaseTab } = require("./helpers/admin-toolbar.cjs");
 const { server, mock, extra, stageExtra, cleanup } = createPublicFoodHarness("wide-card-layout");
 const previewDir = process.env.RSVP_WIDE_LAYOUT_PREVIEW_DIR;
@@ -66,12 +66,16 @@ async function checkSessionSchedule(form, width) {
 async function checkSessionEditor(page, session, width) {
   const form = session.locator("form.session-edit-form");
   const { schedule, venue, start } = await checkSessionSchedule(form, width);
-  const startValue = width === 820 ? "2027-02-20T18:00" : "2027-02-20";
+  const startValue = await page.evaluate(() => new Intl.DateTimeFormat(undefined, {
+    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC",
+  }).format(new Date("2027-02-20")));
   assert.equal(await start.inputValue(), startValue, "the saved start remains in the venue's local time");
-  if (width !== 820) {
-    const clock = schedule.getByRole("textbox", { name: "Starts (venue local time) · Event time", exact: true });
-    assert.equal(await clock.inputValue(), width === 390 ? "6:00 PM" : "18:00");
-  }
+  assert.equal(await schedule.locator('[data-clock-source="datetime-local"]').first().inputValue(), "2027-02-20T18:00");
+  const clock = schedule.getByRole("textbox", { name: "Starts (venue local time) · Event time", exact: true });
+  const deviceTime = await page.evaluate(() => new Intl.DateTimeFormat(undefined, {
+    timeStyle: "short", timeZone: "UTC",
+  }).format(new Date("2027-02-20T18:00Z")));
+  assert.equal(await clock.inputValue(), width === 390 ? "6:00 PM" : width === 1440 ? "18:00" : deviceTime);
 
   const footer = form.locator(".form-actions");
   const save = footer.getByRole("button", { name: "Save", exact: true });
@@ -128,11 +132,12 @@ async function checkSessionEditor(page, session, width) {
       await page.waitForFunction(() => document.querySelector("#inviteOverviewCounts .invite-stat-row"));
 
       await page.locator("[data-tab=events]").click();
+      await setFixtureSettingsAccess(page, "view");
       const events = page.locator("[data-panel=events]"), eventCards = events.locator(":scope > :is(.settings-card, #planningConfigHost):not(.hidden)");
       await checkPair(events, eventCards, width, "Event cards");
       await checkBounds(page, "Events reading view");
       await capture(events, "events-readonly", width);
-      await events.locator('[data-record-pencil="event-settings"]').click();
+      await setFixtureSettingsAccess(page, "edit");
       await checkFullRow(events, eventCards.first(), "Event settings");
       await page.locator("#settingName").fill("Unsaved example event");
       await page.setViewportSize({ width: width >= 1100 ? 820 : 1440, height: 1000 });
@@ -143,12 +148,14 @@ async function checkSessionEditor(page, session, width) {
       await capture(events, "events-edit", width);
       await page.locator("#eventSettingsForm").getByRole("button", { name: "Cancel", exact: true }).click();
       assert.equal(await page.locator("#settingName").inputValue(), "Example celebration", "Cancel restores event settings");
-      assert.equal(await page.locator("#eventSettingsForm").isVisible(), false);
-      await checkPair(events, eventCards, width, "Cancelled event cards");
-      const planning = await openBox(page, "event-planning");
+      assert.ok(await page.locator("#eventSettingsForm").isVisible());
+      await checkFullRow(events, eventCards.first(), "Event settings after Cancel");
+      const planning = page.locator("#planningConfigHost form");
       await checkFullRow(events, page.locator("#planningConfigHost"), "Planning");
       await planning.locator("[data-discard]").click();
-      await checkPair(events, eventCards, width, "Cancelled planning cards");
+      assert.ok(await planning.isVisible());
+      await checkFullRow(events, page.locator("#planningConfigHost"), "Planning after Cancel");
+      await checkFullRow(events, page.locator("#eventFeaturesHost"), "Features");
 
       await page.locator("[data-tab=venues]").click();
       const venues = page.locator("[data-panel=venues]"), venueWorkspace = venues.locator(":scope > .venue-workspace");
@@ -157,8 +164,7 @@ async function checkSessionEditor(page, session, width) {
       await checkBounds(page, "Venues reading view");
       await capture(venues, "venues-readonly", width);
       const venue = page.locator("#venueList > details").first();
-      await venue.locator(":scope > summary").click();
-      await venue.locator("[data-record-pencil]").click();
+      await venue.locator(":scope > summary strong").click();
       const venueForm = venue.locator("form.management-form"), venueName = venueForm.locator('input[type="text"]').first();
       await venueName.fill("Unsaved example venue");
       await checkBounds(page, "Venue editor");
@@ -166,8 +172,8 @@ async function checkSessionEditor(page, session, width) {
       await sessionTab.click();
       assert.equal(await venueForm.isVisible(), false, "the Venues editor is hidden on Sessions");
       const session = page.locator("#sessionsList > details").first();
-      await session.locator(":scope > summary").click();
-      await session.locator("[data-record-pencil]").click();
+      await session.locator(":scope > summary strong").click();
+      await session.locator("form.management-form").waitFor();
       await checkFullRow(venues, venueWorkspace, "Session editor");
       await checkBounds(page, "Session editor");
       const sessionDraft = await checkSessionEditor(page, session, width);
@@ -220,7 +226,7 @@ async function checkSessionEditor(page, session, width) {
       assert.deepEqual(errors, []);
       await page.close();
     }
-    console.log("PASS wide cards: Events split wide and stack narrow; Venues and Sessions share one workspace, retain drafts and fit at 390/820/1440px. Database choices, restore gates and unpublished state are retained.");
+    console.log("PASS wide cards: Events summaries split wide and stack narrow, editors span the row. Venues and Sessions share one workspace, retain drafts and fit at 390/820/1440px. Database choices, restore gates and unpublished state are retained.");
     if (previewDir) console.log("Synthetic previews: " + previewDir);
   } finally {
     await browser.close();

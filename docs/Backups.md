@@ -130,7 +130,7 @@ The current installation keeps its administrator access, website address, runtim
 
 ## Current format and infrastructure recovery
 
-Current exports use application backup **format 3**, schema **20261114034908**, with a 44-table manifest. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need.
+Current exports use application backup **format 3**, schema **20261114034908**, with a 45-table manifest. Full backups include separate session menus, household assignments and food answers. The 0.16.0 release used 44 tables. Restore its backups on a matching installation. Keep an earlier build with each backup and download a fresh Full backup after updating. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need.
 
 Restore checks the exact columns in every table. The invitation queue now records deletions, cancellations, failures and device handoffs. A format 3 file from before that change needs a matching installation for recovery, even with the same table count. Beta.3 exports use format 2 and need a matching beta.3 recovery installation. Download a fresh Full backup after updating. [Language CSV exports](Languages.md#enabled-languages-and-interface-wording) are separate.
 

@@ -58,6 +58,7 @@ client.from=function(name){
   query.update=values=>({eq:(column,id)=>{
     const write=async()=>{
       if(column!=='id'||id!==1)return {error:{message:'Expected an update of event settings ID 1'}};
+      if(window.__failEventSave){window.__failEventSave=false;return {error:{message:'Synthetic event save failure'}};}
       if(window.__accessPermissions.sections.languages==='none' && ('default_language' in values || 'fallback_language' in values)){
         return {error:{message:'Language preferences require Languages access'}};
       }
@@ -99,14 +100,21 @@ client.from=function(name){
     await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
     await page.locator("#mainSectionToggle").click();
     await page.locator('[data-tab="events"]').click();
-    await page.locator('[data-record-pencil="event-settings"]').click();
     const websiteUrl = "https://rehearsal.example.invalid/";
     const eventForm = page.locator("#eventSettingsForm");
-    await eventForm.getByLabel("Website URL", { exact: true }).fill(websiteUrl);
-    await eventForm.getByRole("button", { name: "Save", exact: true }).click();
-    const savedEvent = page.locator('[data-reading-for="event-settings"]');
-    await savedEvent.locator(".compact-contact-details > summary").click();
-    await savedEvent.getByText(websiteUrl, { exact: true }).waitFor();
+    const website = eventForm.getByLabel("Website URL", { exact: true });
+    const saveEvent = eventForm.getByRole("button", { name: "Save", exact: true });
+    await website.fill(websiteUrl);
+    await page.evaluate(() => { window.__failEventSave = true; });
+    await saveEvent.click();
+    await eventForm.locator('.form-feedback[data-state=error]').waitFor();
+    assert.equal(await website.inputValue(), websiteUrl, "a failed save retains the URL draft");
+    assert.ok(await saveEvent.isEnabled());
+    await saveEvent.click();
+    await page.waitForFunction(url => fixtures.event_settings[0].website_url === url &&
+      document.querySelector('#eventSettingsForm:not([aria-busy=true]) button[type=submit]:disabled'), websiteUrl);
+    assert.ok(await website.isVisible());
+    assert.equal(await website.inputValue(), websiteUrl);
     assert.equal(await page.evaluate(() => fixtures.event_settings[0].is_published), false);
     assert.equal(await page.evaluate(() => window.__publicationWrites.length), 0);
     await page.locator("#settingsToggle").click();

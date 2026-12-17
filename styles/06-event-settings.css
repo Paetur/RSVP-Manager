@@ -3,35 +3,13 @@
   min-width: 0;
 }
 @media (min-width: 1100px) {
-  #adminApp [data-panel="events"]:not(.hidden) {
+  #adminApp [data-panel="events"][data-permission-edit="false"]:not(.hidden) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
   }
-  /* Reading cards share a row; an open editor keeps its existing full width. */
-  #adminApp [data-panel="events"] > .settings-card-editing,
-  #adminApp [data-panel="events"] > #planningConfigHost:has(.settings-card-editing) {
-    grid-column: 1 / -1;
-  }
 }
-.planning-summary .record-read-grid {
-  margin: 0;
-}
-.planning-summary h4 {
-  font-size: 0.87rem;
-  margin: 18px 0 10px;
-}
-.planning-summary ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-}
-.planning-summary li {
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--light);
+#adminApp [data-panel="events"] .settings-card form > .form-actions {
+  justify-content: flex-end;
 }
 #adminApp .planning-editor {
   gap: 14px;
@@ -270,11 +248,6 @@
   .application-guidance > summary, .application-completed-checks > summary { min-height: 44px; display: flex; align-items: center; }
 }
 
-/* Saved event cards use their compact facts; fuller guidance stays in the editor. */
-#eventFeaturesHost:not(.settings-card-editing) > p.muted,
-#adminApp [data-settings-card="event-settings"]:not(.settings-card-editing) > p.muted {
-  display: none;
-}
 #adminApp [data-panel="events"] .compact-saved-view {
   min-width: 0;
 }
@@ -282,7 +255,7 @@
   margin-top: 0;
 }
 
-/* Long translated headings wrap before their stable header pencil. */
+/* Long translated headings wrap within their card. */
 #adminApp [data-panel="events"] .settings-card-heading > :is(h2, h3) {
   min-width: 0;
   overflow-wrap: anywhere;

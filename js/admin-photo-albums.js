@@ -15,6 +15,7 @@
     const photos = () => photoSharing.getUploads().filter(photo => !photo.deletePending);
     const belongs = (photo, id) => photo.albumIds?.includes(id);
     const members = id => photos().filter(photo => belongs(photo, id));
+    const albumRule = view => view?.inherit === false ? view : settings().galleryPreferences;
     const names = photo => albums().filter(album => belongs(photo, album.id)).map(album => album.title);
     const failed = () => T("Could not save changes. Please try again.");
     const stale = () => T("Photos changed. Reopen the editor and try again.");
@@ -127,7 +128,9 @@
       albums().forEach((album, index) => {
         const row = R.dom("article", { class: "photo-collection-row" });
         const approved = members(album.id).filter(photo => photo.status === "approved");
-        const cover = approved.find(photo => photo.id === album.coverId) || approved[0];
+        const rule = albumRule(album.view);
+        const cover = approved.find(photo => photo.id === album.coverId) ||
+          (rule ? window.RSVP_PHOTO_ALBUM.sortGalleryPhotos(approved, rule, album.photoIds)[0] : approved[0]);
         const content = R.dom("div", { class: "photo-collection-info" });
         content.append(R.dom("h3", {}, album.title));
         if (album.description) content.append(R.dom("p", {}, album.description));
@@ -175,8 +178,8 @@
         const badge = R.dom("span", { class: "photo-review-status" }, T(statuses[comment.status]));
         badge.dataset.status = comment.status;
         const time = new Date(comment.createdAt);
-        const label = [photo.comment, Number.isFinite(time.valueOf()) && time.toLocaleString(window.RSVP_I18N.language,
-          { dateStyle: "medium", timeStyle: "short" })].filter(Boolean).join(" · ");
+        const label = [photo.comment, Number.isFinite(time.valueOf()) &&
+          window.RSVP_ADMIN_PREFERENCES.formatLocalTimestamp(time)].filter(Boolean).join(" · ");
         content.append(badge, R.dom("p", {}, comment.text), note(label));
         row.append(thumbnail(photo), content);
         if (mayEdit()) {
@@ -224,8 +227,8 @@
       }
       if (active === "review") { signature = null; return; }
       // Keep loaded thumbnails and keyboard focus during unrelated upload progress.
-      const next = JSON.stringify([active, busy, ready, mayEdit(), settings().albumPreferences, albums(),
-        items.map(p => [p.id, p.status, p.albumIds, p.comment, p.comments, Boolean(p.thumbnailSrc)])]);
+      const next = JSON.stringify([active, busy, ready, mayEdit(), settings().albumPreferences, settings().galleryPreferences, albums(),
+        items.map(p => [p.id, p.status, p.albumIds, p.comment, p.comments, p.takenAt, p.approvedAt, Boolean(p.thumbnailSrc)])]);
       if (next === signature) return;
       signature = next;
       const panel = tabs.get(active).panel;
@@ -299,6 +302,106 @@
       return { form, open };
     }
 
+    function albumViewEditor(form, album, choices, grid) {
+      const { galleryOptions, sortGalleryPhotos, captureDate } = window.RSVP_PHOTO_ALBUM;
+      const defaults = settings().galleryPreferences;
+      const view = album?.view || { inherit: true, dates: true, sort: defaults.sort, dir: defaults.dir };
+      const panel = R.dom("section", { class: "photo-album-view" });
+      function toggle(text, checked) {
+        const label = R.dom("label", { class: "checkbox-label" });
+        const input = R.dom("input", { type: "checkbox" });
+        input.checked = checked;
+        label.append(input, R.dom("span", {}, T(text)));
+        panel.append(label);
+        return input;
+      }
+      function dropdown(text, options, selected) {
+        const label = R.dom("label");
+        const select = R.dom("select");
+        for (const [value, option] of Object.entries(options)) select.append(R.dom("option", { value }, T(option)));
+        select.value = selected;
+        label.append(R.dom("span", {}, T(text)), select);
+        panel.append(label);
+        return select;
+      }
+      const inherit = toggle("Use default sorting", view.inherit);
+      const dates = toggle("Show date taken", view.dates);
+      const sort = dropdown("Sort photos by", { ...galleryOptions.sort, manual: "Handpicked" }, view.sort);
+      const dir = dropdown("Sort direction", galleryOptions.dir, view.dir);
+      const hint = note("");
+      panel.append(hint);
+      form.append(panel);
+      const read = () => ({ inherit: inherit.checked, dates: dates.checked, sort: sort.value, dir: dir.value });
+      const byId = new Map(choices.map(choice => [choice.photo.id, choice]));
+      let order = album?.photoIds || [], photoIds;
+
+      function move(choice, delta) {
+        const from = order.indexOf(choice.photo.id);
+        const to = from + delta;
+        if (from < 0 || !order[to] || !mayEdit() || form.getAttribute("aria-busy") === "true") return;
+        [order[from], order[to]] = [order[to], order[from]];
+        arrange();
+        form.dispatchEvent(new Event("input", { bubbles: true }));
+        const controls = [choice.up, choice.down];
+        const target = controls[delta < 0 ? 0 : 1];
+        (target.disabled ? controls.find(control => !control.disabled) : target)?.focus({ preventScroll: true });
+        choice.card.scrollIntoView({ block: "nearest" });
+      }
+
+      function addOrderTools(choice) {
+        const { photo, card, label } = choice;
+        const day = captureDate(photo.takenAt)?.day;
+        choice.date = note(day ? window.RSVP_ADMIN_PREFERENCES.formatDate(day) : "—");
+        choice.date.classList.add("photo-album-date");
+        choice.tools = R.dom("div", { class: "photo-album-order-tools" });
+        for (const [key, title, delta] of [["up", "Move up", -1], ["down", "Move down", 1]]) {
+          const text = T(title) + " · " + label;
+          const control = R.dom("button", { type: "button", class: "btn secondary", title: text }, delta < 0 ? "↑" : "↓");
+          control.setAttribute("aria-label", text);
+          control.addEventListener("click", () => move(choice, delta));
+          choice.tools.append(control);
+          choice[key] = control;
+        }
+        card.append(choice.date, choice.tools);
+      }
+
+      // Keep the membership checkboxes, covers and thumbnails on the same cards while reordering.
+      function arrange() {
+        const rule = albumRule(read());
+        const manual = rule.sort === "manual";
+        sort.parentElement.hidden = inherit.checked;
+        dir.parentElement.hidden = inherit.checked || manual;
+        hint.textContent = manual ? T("Use the arrows to set the viewing order.") :
+          T(galleryOptions.sort[rule.sort]) + " · " + T(galleryOptions.dir[rule.dir]);
+        hint.hidden = !inherit.checked && !manual;
+        const selected = choices.filter(c => c.input.checked).map(c => c.photo);
+        const sorted = sortGalleryPhotos(selected, rule, order);
+        // Keep a handpicked order intact while trying date sorting or inheritance.
+        if (manual || !order.length) order = sorted.map(photo => photo.id);
+        photoIds = manual ? order : sortGalleryPhotos(selected, { sort: "manual" }, order).map(photo => photo.id);
+        for (const choice of choices) {
+          choice.card.classList.toggle("photo-album-member", choice.input.checked);
+          if (choice.input.checked && !choice.tools) addOrderTools(choice);
+          if (choice.tools) {
+            choice.tools.hidden = !choice.input.checked || !manual;
+            choice.date.hidden = !choice.input.checked || !dates.checked;
+          }
+        }
+        const focused = document.activeElement;
+        sorted.forEach((photo, index) => {
+          const choice = byId.get(photo.id);
+          choice.up.disabled = !index;
+          choice.down.disabled = index === sorted.length - 1;
+          if (grid.children[index] !== choice.card) grid.insertBefore(choice.card, grid.children[index]);
+        });
+        if (grid.contains(focused) && focused !== document.activeElement) focused.focus({ preventScroll: true });
+      }
+      panel.addEventListener("change", arrange);
+      grid.addEventListener("change", arrange);
+      arrange();
+      return () => ({ view: read(), photoIds });
+    }
+
     function editAlbum(trigger, album, selected = []) {
       if (!mayEdit() || busy || popups.get(popupKey)) return;
       const { form, open } = editor(trigger, album ? "Edit album" : "New album");
@@ -338,8 +441,9 @@
           card.append(wrapper);
         } else card.append(note(T(photo.status === "pending" ? "Pending" : "Hidden")));
         grid.append(card);
-        return { input, cover };
+        return { input, cover, card, label, photo };
       });
+      const viewSettings = settings().galleryPreferences && albumViewEditor(form, album, choices, grid);
       if (choices.length) {
         if (!choices.some(choice => choice.cover.checked)) auto.checked = true;
         form.append(R.dom("h3", {}, T("Photos")), note(T("Choose a cover from the approved photos in this album.")), automatic, grid);
@@ -350,7 +454,7 @@
       const read = () => ({
         ...(album && { id: album.id }), title: title.value.trim(), description: description.value.trim(),
         coverId: choices.find(choice => choice.cover.checked)?.cover.value || null,
-        photoIds: choices.filter(choice => choice.input.checked).map(choice => choice.input.value),
+        ...(viewSettings ? viewSettings() : { photoIds: choices.filter(choice => choice.input.checked).map(choice => choice.input.value) }),
       });
       open(read, values => {
         if (!values.title) return "";

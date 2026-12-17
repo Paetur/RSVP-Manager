@@ -33,19 +33,21 @@ const { server, mock, extra, stageExtra, out } =
       null,
     );
     await page.locator("[data-tab=events]").click();
-    assert.equal(
-      await page.locator("#eventFeaturesHost form").isVisible(),
-      false,
-    );
-    assert.equal(
-      await page.locator("#planningConfigHost form").isVisible(),
-      false,
-    );
-    const features = await openBox(page, "event-features");
-    await features
-      .getByRole("checkbox", { name: "Other", exact: true })
-      .uncheck();
-    const planning = await openBox(page, "event-planning");
+    const settings = page.locator("#eventSettingsForm");
+    const features = page.locator("#eventFeaturesHost form");
+    const planning = page.locator("#planningConfigHost form");
+    for (const form of [settings, planning, features]) {
+      assert.ok(await form.isVisible());
+      assert.ok(await form.locator("button[type=submit]").isDisabled());
+    }
+    const name = settings.locator("#settingName");
+    const originalName = await name.inputValue();
+    const group = planning.locator(".planning-groups > fieldset").first()
+      .getByLabel("English", { exact: true });
+    await name.fill("Unsaved celebration");
+    await group.fill("Unsaved family");
+    const other = features.getByRole("checkbox", { name: "Other", exact: true });
+    await other.uncheck();
     assert(
       await planning
         .getByRole("button", { name: "Remove group", exact: true })
@@ -62,21 +64,27 @@ const { server, mock, extra, stageExtra, out } =
     );
     assert(await planning.isVisible());
     await features.getByRole("button", { name: "Cancel", exact: true }).click();
-    assert.equal(await features.isVisible(), false);
-    assert(await planning.isVisible());
+    assert.ok(await features.isVisible() && await other.isChecked());
+    assert.equal(await group.inputValue(), "Unsaved family");
+    assert.equal(await name.inputValue(), "Unsaved celebration");
+    await other.uncheck();
+    const loads = await page.evaluate(() => window.__fetchCount);
+    await features.getByRole("button", { name: "Save", exact: true }).press("Enter");
+    await page.waitForFunction(previous => window.__stageWrites === 1 &&
+      window.__fetchCount > previous && document.querySelector("[data-tab=other]").disabled, loads);
+    await features.locator("[data-discard]:focus").waitFor({ timeout: 4000 });
+    assert.ok(await features.isVisible());
+    assert.ok(await features.locator("button[type=submit]").isDisabled());
+    assert.equal(await other.isChecked(), false);
+    assert.equal(await group.inputValue(), "Unsaved family", "saving Features retains the planning draft");
+    assert.equal(await name.inputValue(), "Unsaved celebration", "saving Features retains the event draft");
+    assert.ok(await planning.locator("button[type=submit]").isEnabled());
+    assert.ok(await settings.locator("button[type=submit]").isEnabled());
     await planning.getByRole("button", { name: "Cancel", exact: true }).click();
-    await openBox(page, "event-features");
-    await features
-      .getByRole("checkbox", { name: "Other", exact: true })
-      .uncheck();
-    await features.getByRole("button", { name: "Save", exact: true }).click();
-    await page.waitForFunction(() => window.__stageWrites === 1);
-    await page.waitForFunction(
-      () =>
-        !document
-          .querySelector('[data-editor-key="event-features"]')
-          .classList.contains("local-editor-open"),
-    );
+    assert.equal(await group.inputValue(), "Existing family");
+    assert.equal(await name.inputValue(), "Unsaved celebration");
+    await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await name.inputValue(), originalName);
     assert.equal(
       await page.evaluate(() => fixtures.event_settings[0].is_published),
       false,
@@ -130,7 +138,12 @@ const { server, mock, extra, stageExtra, out } =
     await selectInterfaceSettingsTab(page);
     const personal = page.locator("#personalPreferencesForm");
     assert.equal(await personal.isVisible(), true);
-    assert.equal(await personal.locator('[data-preference-choice="system"]').isEnabled(), true);
+    for (const group of ["appearance", "date"]) {
+      const system = personal.locator(
+        `[data-preference-choices="${group}"] [data-preference-choice="system"]`,
+      );
+      assert.equal(await system.isEnabled(), true, `Personal ${group} stays editable with view access`);
+    }
     await selectInterfaceSettingsTab(page, "invites");
     const invites = page.locator("#invitesAppearanceForm");
     assert.equal(await invites.isVisible(), true);
@@ -166,7 +179,7 @@ const { server, mock, extra, stageExtra, out } =
     assert.equal(await personal.isVisible(), true, "losing settings access returns to personal Interface");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS local editing: global switch absent; independent boxes, local Save/Cancel, failed drafts retained, successful Save closes only its box, bound guards, unpublished state, templates/Interface panels and view-only permissions.",
+      "PASS direct Events editing, independent drafts through Save, Cancel and failed saves, group guards, unpublished state, templates, Interface panels and view-only permissions.",
     );
   } finally {
     await browser.close();

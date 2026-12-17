@@ -47,7 +47,7 @@ html[data-theme="dark"] .small {
 html[data-theme="dark"] input,
 html[data-theme="dark"] select,
 html[data-theme="dark"] textarea {
-  background: #13231e;
+  background-color: #13231e;
   color: var(--ink);
   border-color: var(--line);
   color-scheme: dark;
@@ -468,23 +468,6 @@ html[data-theme="dark"] code {
   white-space: pre-wrap;
 }
 
-.venue-welcome-editor {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 16px;
-}
-.venue-welcome-editor legend {
-  font-size: 0.85rem;
-  font-weight: 700;
-  padding: 0 6px;
-}
-.venue-welcome-editor textarea {
-  width: 100%;
-}
-
 .management-form input[type="checkbox"] {
   width: 16px;
   height: 16px;
@@ -560,11 +543,16 @@ html[data-theme="dark"] code {
   font-weight: 700;
   line-height: var(--log-filter-label-height);
 }
-.log-date-field > input {
+.admin-date-field {
+  display: grid;
+  position: relative;
+  min-width: 0;
+}
+:is(.log-date-field, .admin-date-field) > input {
   padding-inline-end: 2.75rem;
   font-variant-numeric: tabular-nums;
 }
-.log-date-field > .log-date-calendar {
+:is(.log-date-field, .admin-date-field) > .log-date-calendar {
   position: absolute;
   inset-inline-end: 0;
   inset-block-end: 0;
@@ -575,7 +563,7 @@ html[data-theme="dark"] code {
   color: var(--ink);
   border-radius: 0.5rem;
 }
-.log-date-field > .log-date-calendar::before {
+:is(.log-date-field, .admin-date-field) > .log-date-calendar::before {
   content: "";
   inline-size: 14px;
   block-size: 12px;
@@ -584,11 +572,11 @@ html[data-theme="dark"] code {
   border-block-start-width: 4px;
   border-radius: 2px;
 }
-.log-date-field > .log-date-calendar:focus-within {
+:is(.log-date-field, .admin-date-field) > .log-date-calendar:focus-within {
   outline: 2px solid var(--teal);
   outline-offset: -3px;
 }
-.log-date-field > .log-date-calendar > input {
+:is(.log-date-field, .admin-date-field) > .log-date-calendar > input {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
@@ -598,7 +586,7 @@ html[data-theme="dark"] code {
   opacity: 0;
   cursor: pointer;
 }
-.log-date-field > .log-date-calendar > input::-webkit-calendar-picker-indicator {
+:is(.log-date-field, .admin-date-field) > .log-date-calendar > input::-webkit-calendar-picker-indicator {
   position: absolute;
   inset: 0;
   inline-size: 100%;

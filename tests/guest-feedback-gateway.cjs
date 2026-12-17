@@ -95,6 +95,21 @@ const assert = require("node:assert/strict");
       p_expected_claims: [{ food_item_id: person.p_guest_id, quantity: 1 }],
     };
     assert.equal((await send("confirm_household_food", reviewed)).status, 200);
+    for (const [action, params] of Object.entries({
+      set_session_food_claim: { p_code: person.p_code, p_food_item_id: person.p_guest_id, p_quantity: 2 },
+      set_session_food_group: group,
+      set_session_food_interest: interest,
+      confirm_session_food: reviewed,
+    })) {
+      const scoped = { ...params, p_session_id: person.p_guest_id };
+      assert.equal((await send(action, scoped)).status, 200);
+      assert.deepEqual(calls.at(-1).args, scoped);
+      assert.equal(calls.at(-2).args.p_action, action);
+      assert.equal((await send(action, params)).status, 400);
+      assert.equal((await send(action, { ...scoped, p_session_id: "invalid" })).status, 400);
+      assert.equal((await send(action, { ...scoped, p_household_id: person.p_guest_id })).status, 400);
+    }
+    assert.equal((await send("confirm_session_food", { p_code: person.p_code, p_session_id: person.p_guest_id })).status, 400);
     for (const args of [
       { ...reviewed, p_expected_claims: [] },
       {

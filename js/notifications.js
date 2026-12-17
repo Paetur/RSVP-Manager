@@ -59,9 +59,10 @@
     time.className = "status-time";
     time.dateTime = now.toISOString();
     time.title = time.dateTime;
+    const systemClock = scope === "admin" && window.RSVP_ADMIN_PREFERENCES?.timeFormat === "locale";
     time.textContent = new Intl.DateTimeFormat(
-      window.RSVP_I18N?.locale() || "en-GB",
-      {
+      systemClock ? undefined : window.RSVP_I18N?.locale() || "en-GB",
+      systemClock ? { timeStyle: "medium" } : {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",

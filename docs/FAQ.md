@@ -8,13 +8,21 @@ Your account may have View only access to this section, or its local editor may 
 
 An existing record normally needs a change first. Required fields must also be completed. A new prefilled reminder is already a draft that can be saved.
 
+**Why does Make draft show a choice of templates?**
+
+Several templates match the household’s delivery service and language. Compare the previews and select one to create the draft. A single match creates a draft immediately. If no template matches, check the service and language tags in **Settings → Templates**. Bulk drafting skips households with multiple matches. [Prepare one invitation](HouseholdsAndInvites.md#prepare-one-invitation)
+
+**Why is a household marked Partially confirmed?**
+
+The household has submitted some replies and still has another session to answer. Guests can use their original link to finish. If you [extend an invitation](HouseholdsAndInvites.md#extend-an-invitation-after-a-reply), tell the household about the new session. RSVP keeps the earlier answers and sends no automatic message.
+
 **Did opening WhatsApp or Messages send the invitation?**
 
 No. Review and send it in that app, then return to record the sending.
 
 **Why has a food item disappeared for guests?**
 
-It may be fully assigned, hidden, unavailable at their venue, or outside their household’s food/session eligibility.
+Check whether the item is hidden, fully assigned or restricted to a different venue. Then check the session’s menu and the household’s **Food access** for that session. Use **Preview** to see the available choices.
 
 **Does a venue assignment invite a household to a session?**
 

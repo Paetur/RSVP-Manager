@@ -23,20 +23,26 @@
       const pairs = (items) => new Map(items.map(a => [a.guest_id + ":" + a.session_id, a]));
       const overrides = pairs(store.overrides);
       const responses = pairs(store.responses);
+      const settled = new Set();
       const guests = store.guests.filter(g => g.household_id === h.id && !g.archived_at);
       const rows = [];
-      let hasNonRsvp = false;
+      const blocked = new Set((store.sessionFood || []).filter(row => row.household_id === h.id && !row.enabled)
+        .map(row => row.session_id));
+      let hasNonRsvp = false, sharedFood = false;
       for (const guest of guests) {
         for (const session of sessions) {
           const key = guest.id + ":" + session.id;
           if (!(overrides.get(key)?.is_invited ?? defaults.get(session.id))) continue;
+          if ((!session.food_mode || session.food_mode === "event") && !blocked.has(session.id)) sharedFood = true;
+          if (responses.get(key)?.last_submission_id) settled.add(session.id);
           if (session.requires_rsvp) rows.push({ guest, session, status: responses.get(key)?.rsvp_status || null });
           else hasNonRsvp = true;
         }
       }
       const inherited = sessions.filter(s => defaults.get(s.id));
       return {
-        rows, hasGuests: guests.length > 0, hasNonRsvp,
+        rows, settled, hasGuests: guests.length > 0, hasNonRsvp,
+        sharedFood: sharedFood || (!defaults.size && !store.overrides.some(o => guests.some(g => g.id === o.guest_id))),
         inherited: inherited.filter(s => s.requires_rsvp),
         inheritsNonRsvp: inherited.some(s => !s.requires_rsvp),
       };
@@ -161,7 +167,7 @@
             control(tr("last_name"), last), control(tr("child_guest"), child, "rsvp-edit-checkbox"));
           const answers = model.inherited.map(session => {
             const select = selectResponse(session.name, null);
-            select.required = locked;
+            select.required = locked || model.settled.has(session.id);
             draft.append(control(session.name, select));
             return { session, select };
           });
@@ -284,13 +290,14 @@
       const initial = R.zonedInput(h.late_submission_until, zone);
       until.value = initial;
       group.append(control(tr("allow_responses_until") + zone + ")", until));
+      window.RSVP_ADMIN_PREFERENCES.refreshDatePicker(until);
       return {
         group,
         dirty: () => !!until.value && until.value !== initial,
         review() {
           const value = R.zonedInstant(until.value, zone);
           if (!value || Date.parse(value) <= Date.now()) {
-            until.focus();
+            group.querySelector("[data-date-entry]").focus();
             throw Error(T("Choose a valid future expiry"));
           }
           return { help: tr("rsvp_late_confirm", { time: adminTime(value) }), args: { p_until: value } };
@@ -554,7 +561,8 @@
       const model = attendance(h, store);
       const zone = store.settings?.timezone || "Atlantic/Faroe";
       const locked = Boolean(h.latest_rsvp_submission_id) || h.rsvp_state === "locked";
-      const foodVisible = store.settings?.food_enabled && scope.food;
+      const partial = !locked && store.submissions.some(s => s.household_id === h.id);
+      const foodVisible = store.settings?.food_enabled && scope.food && model.sharedFood && h.food !== false;
       const foodEditable = foodVisible && can("food", "edit");
       const canAddGuests = can("households", "edit");
       const body = R.dom("div", { class: "invite-rsvp-body" });
@@ -562,7 +570,8 @@
       feedback.setAttribute("role", "status");
       feedback.hidden = true;
       const toolbar = R.dom("div", { class: "rsvp-popup-toolbar" });
-      toolbar.append(R.dom("span", { class: "invite-rsvp-state" }, tr(locked ? "rsvp_locked" : "invitation_custom_awaiting_reply")));
+      toolbar.append(R.dom("span", { class: "invite-rsvp-state" },
+        tr(locked ? "rsvp_locked" : partial ? "session_partial_reply" : "invitation_custom_awaiting_reply")));
       const tools = R.dom("div", { class: "invite-rsvp-actions" });
       function tool(key, label, config) {
         const button = action(label);
@@ -574,8 +583,7 @@
         if (model.rows.length || (foodEditable && model.hasGuests) || canAddGuests) {
           tool("edit", tr("rsvp_edit"), () => {
             const hasFoodClaims = store.claims.some(c => c.household_id === h.id);
-            const canDefaultFood = !locked && foodEditable && !h.food_confirmed && !hasFoodClaims &&
-              (store.settings.food_stage === "interest" || h.food);
+            const canDefaultFood = !locked && foodEditable && !h.food_confirmed && !hasFoodClaims;
             return {
               title: tr("rsvp_edit"), rpc: "admin_edit_household_rsvp",
               editor: editForm(h, model, { locked, foodEditable, canAddGuests, hasFoodClaims, canDefaultFood }),
@@ -599,10 +607,10 @@
         food.append(R.dom("strong", {}, tr("food_interest_reporting")), " · ", foodLabel(h.food_interest ?? null));
         body.append(food);
       }
-      const latest = store.submissions.find(x => x.id === h.latest_rsvp_submission_id);
-      if (latest?.comment) {
+      const reply = window.RSVP_ADMIN_OVERVIEW.replyComment(store, h);
+      if (reply) {
         const comment = R.dom("div", { class: "rsvp-comment-preview admin-rsvp-comment" });
-        comment.append(R.dom("strong", {}, T("Comment")), R.dom("p", {}, latest.comment));
+        comment.append(R.dom("strong", {}, T("Comment")), R.dom("p", {}, reply));
         body.append(comment);
       }
       const meta = R.dom("div", { class: "invite-rsvp-metadata" });
@@ -613,6 +621,13 @@
         meta.append(R.dom("span", {}, tr("event_deadline_deadline_late_response_permission_late_zone", {
           deadline: adminTime(deadline), late: adminTime(late), zone,
         })));
+      const assigned = new Set(model.rows.map(row => row.session));
+      for (const session of assigned) {
+        if (!session.rsvp_deadline_mode || session.rsvp_deadline_mode === "event") continue;
+        const by = session.rsvp_deadline_mode === "none" ? T("No deadline")
+          : T("RSVP by") + " " + adminTime(session.rsvp_deadline) + " · " + zone;
+        meta.append(R.dom("span", {}, session.name + " · " + by));
+      }
       if (meta.childElementCount) body.append(meta);
       const history = historyView(dialog, h.id, scope, expanded);
       body.append(history);

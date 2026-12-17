@@ -15,6 +15,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("admin-personal
         unrelated: "preserved",
         rsvp_interface_language: "en",
         rsvp_interface_appearance: "dark",
+        rsvp_interface_date_format: "locale",
         rsvp_interface_time_format: "24",
       },
     },
@@ -52,10 +53,10 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("admin-personal
   }
   const selectedPhotoColumns = (page) => page.locator("#photoColumnChoices input:checked")
     .evaluateAll(inputs => inputs.map(input => input.value));
-  async function device(account, storage, hasTouch = false) {
+  async function device(account, storage, hasTouch = false, locale) {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
-      hasTouch,
+      hasTouch, locale,
     });
     const page = await context.newPage();
     const errors = [];
@@ -93,6 +94,44 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     return { context, page, errors };
   }
   try {
+    // The same account can move between regions without saving a new date
+    // order or clock convention. Test the real fields as well as the sample.
+    for (const locale of ["en-US", "da-DK", "fo-FO", "sv-SE"]) {
+      const { context, page, errors } = await device("b", {}, false, locale);
+      await selectInterfaceEditorTab(page, "date");
+      const expected = await page.evaluate(() => {
+        const date = new Intl.DateTimeFormat(undefined, {
+          year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC",
+        });
+        const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: "UTC" });
+        return {
+          day: date.format(new Date("2026-11-24")), leap: date.format(new Date("2028-02-29")),
+          time: clock.format(new Date("2026-11-24T18:30:00Z")),
+        };
+      });
+      const example = page.locator("#interfaceLiveExample");
+      assert.equal(await example.textContent(), expected.day + " · " + expected.time, locale);
+      for (const [key, value] of [["date", expected.day], ["time", expected.time]]) {
+        const choice = page.locator('[data-preference-choices="' + key + '"] [aria-pressed=true]');
+        assert.ok((await choice.textContent()).includes(value), locale + " detected example");
+      }
+      await page.locator("#mainSectionToggle").click();
+      await page.locator('[data-tab="events"]').click();
+      const deadline = page.locator(".admin-fixed-clock:has(#settingDeadline)");
+      const day = deadline.locator("[data-date-entry]"), clock = deadline.locator("[data-clock-part=time]");
+      await day.fill(expected.leap);
+      await clock.fill(expected.time);
+      await clock.press("Tab");
+      assert.equal(await page.locator("#settingDeadline").inputValue(), "2028-02-29T18:30", locale);
+      await deadline.locator("[data-clock-part=calendar]").fill("2026-11-24");
+      assert.equal(await day.inputValue(), expected.day);
+      assert.equal(await clock.inputValue(), expected.time);
+      assert.equal(await page.locator("#settingDeadline").inputValue(), "2026-11-24T18:30", locale);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    assert.equal(writes.length, 0);
+    console.log("PASS system defaults: US, Danish, Faroese and Swedish date order, regional clock, typed values and calendar selection.");
     const a = await device("a", {
       "event-appearance": "light",
       "rsvp-time-format": "12",
@@ -102,7 +141,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
       save = page.locator("#savePersonalPreferences"),
       cancel = page.locator("#cancelPersonalPreferences"),
       form = page.locator("#personalPreferencesForm"),
-      sample = page.locator("#interfaceSampleDate"),
+      sample = page.locator("#interfaceDateExample [data-date-entry]"),
       example = page.locator("#interfaceLiveExample");
     assert.equal(await page.locator("#themePreference").inputValue(), "dark");
     assert.equal(await page.locator("#timeFormat").inputValue(), "24");
@@ -147,9 +186,9 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     await interfaceTab.and(page.locator('[aria-selected="true"]:focus')).waitFor();
     assert(await tabRevealed(interfaceTab), "Home reveals the first tab");
     await selectInterfaceEditorTab(page, "date");
-    assert.equal(await sample.getAttribute("type"), "date");
-    assert.equal(await sample.inputValue(), "2026-11-24");
-    await sample.fill("2026-12-08");
+    assert.equal(await sample.inputValue(), "24 November 2026");
+    await page.locator("#interfaceDateExample [data-clock-part=calendar]").fill("2026-12-08");
+    assert.equal(await sample.inputValue(), "8 December 2026");
     assert.match(await example.innerText(), /8 Dec 2026 · 18:30/);
     assert(await save.isDisabled());
     for (const id of ["interfaceLanguage", "themePreference", "timeFormat", "dateFormat", "buttonHover"])
@@ -171,6 +210,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     await selectInterfaceEditorTab(page, "date");
     await page.locator('[data-preference-choices="time"] [data-preference-choice="12"]').click();
     await page.locator('[data-preference-choices="date"] [data-preference-choice="dots"]').click();
+    assert.equal(await sample.inputValue(), "08.12.2026", "the editable date follows the selected format");
     await selectInterfaceEditorTab(page, "appearance");
     await page.locator('[data-preference-choices="language"] [data-preference-choice="de"]').click();
     await selectInterfaceEditorTab(page, "date");
@@ -416,16 +456,32 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     assert.equal(await second.page.locator("#dateFormat").inputValue(), "iso", "date format follows the signed-in account");
     await second.page.locator("#mainSectionToggle").click();
     await second.page.locator('[data-tab="events"]').click();
-    await second.page.locator('[data-record-pencil="event-settings"]').click();
-    const eventDate = second.page.locator("#settingDate");
-    const eventDateExample = second.page.locator("#settingDate + .admin-picker-preview");
-    await eventDate.fill("2027-02-20");
-    assert.equal(await eventDate.getAttribute("type"), "date");
-    assert.equal(await eventDateExample.innerText(), "2027-02-20");
-    const describedBy = (await eventDate.getAttribute("aria-describedby")).split(/\s+/);
-    assert(describedBy.includes(await eventDateExample.getAttribute("id")));
+    await second.page.locator("#eventSettingsForm").waitFor();
+    const eventDate = second.page.locator("#settingDate + .admin-date-field [data-date-entry]");
+    const calendar = second.page.locator("#settingDate + .admin-date-field [data-clock-part=calendar]");
+    await calendar.fill("2027-02-20");
+    assert.equal(await eventDate.inputValue(), "2027-02-20");
+    assert.ok(await eventDate.isVisible());
+    assert.equal(await second.page.locator(".admin-picker-preview").count(), 0);
+    await eventDate.fill("2027-02-29");
+    assert.equal(await eventDate.evaluate(node => node.checkValidity()), false);
+    await eventDate.fill("2028-02-29");
+    assert.equal(await calendar.inputValue(), "2028-02-29");
+    assert.equal(await second.page.locator("#settingDate").inputValue(), "2028-02-29");
     await eventDate.fill("");
-    assert.equal(await eventDateExample.isVisible(), false);
+    assert.equal(await calendar.inputValue(), "");
+    assert.equal(await second.page.locator("#settingDate").inputValue(), "");
+    const eventForm = second.page.locator("#eventSettingsForm");
+    await eventForm.locator("[data-discard]").click();
+    const deadline = second.page.locator("#settingDeadline + .admin-date-field [data-date-entry]");
+    await deadline.fill("2028-02-29");
+    assert.equal(await eventForm.evaluate(form => form.hasCleanSaveChanges()), true);
+    assert.ok(await eventForm.locator("button[type=submit]").isDisabled());
+    await eventForm.locator(".admin-fixed-clock:has(#settingDeadline) [data-clock-part=time]").fill("14:05");
+    assert.equal(await second.page.locator("#settingDeadline").inputValue(), "2028-02-29T14:05");
+    assert.ok(await eventForm.locator("button[type=submit]").isEnabled());
+    await eventForm.locator("[data-discard]").click();
+    assert.equal(await eventForm.evaluate(form => form.hasCleanSaveChanges()), false);
     profiles.b.user_metadata.rsvp_overview_layout = [
       { id: "language", shown: true }, { id: "guests", shown: false },
       { id: "food", shown: true }, { id: "households", shown: true },
@@ -473,7 +529,7 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
       "system",
     );
     assert.equal(await b.page.locator("#timeFormat").inputValue(), "locale");
-    assert.equal(await b.page.locator("#dateFormat").inputValue(), "locale");
+    assert.equal(await b.page.locator("#dateFormat").inputValue(), "system");
     assert.equal(await b.page.locator('#inviteGroupBy input[data-invite-grouping="relational"]').isChecked(), true, "another account keeps the default grouping");
     assert.equal(await b.page.locator("#interfaceLanguage").inputValue(), "en");
     profiles.b.user_metadata.rsvp_interface_language = "fo";
@@ -578,6 +634,13 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
       await page.locator("#cancelPersonalPreferences").innerText(),
       "Abbrechen",
     );
+    await selectInterfaceEditorTab(page, "date");
+    await page.locator('[data-preference-choices=date] [data-preference-choice=system]').click();
+    await page.locator('[data-preference-choices=time] [data-preference-choice=locale]').click();
+    await save.click();
+    await page.locator("#personalPreferencesStatus[data-state=saved]").waitFor({ state: "attached" });
+    assert.deepEqual(writes.at(-1), { rsvp_interface_date_format: "system", rsvp_interface_time_format: "locale" },
+      "Save records automatic choices, not the current device's date order or hour cycle");
     for (const device of [a, second, b]) {
       assert.deepEqual(device.errors, []);
       await device.context.close();

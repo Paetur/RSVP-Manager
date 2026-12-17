@@ -41,6 +41,7 @@
         heading.append(R.dom("h3", {}, T("Event planning")));
         panel.append(heading);
         host.append(panel);
+        if (!can("settings", "edit")) return;
         const current = getStore().settings.event_type;
         const presets = [
           ["wedding", T("Wedding")],
@@ -48,32 +49,8 @@
           ["conference", T("Conference")],
           ["custom", T("Custom")],
         ];
-        const presetName =
-          presets.find(([value]) => value === current)?.[1] || T("Custom");
         if (!Object.hasOwn(presetGroups, current))
           presets[3] = [current, T("Custom")];
-        const summary = R.dom("div", { class: "planning-summary" });
-        const overview = R.dom("dl", { class: "record-read-grid" });
-        overview.append(
-          R.dom("dt", {}, T("Event preset")),
-          R.dom("dd", {}, presetName),
-        );
-        summary.append(overview, R.dom("h4", {}, T("Shared labels")));
-        const shared = R.dom("dl", { class: "record-read-grid" });
-        for (const key of ["households", "guests"]) {
-          const title = T("interface.messages." + key);
-          shared.append(
-            R.dom("dt", {}, title),
-            R.dom("dd", {}, planningName(original.labels[key]) || title),
-          );
-        }
-        summary.append(shared, R.dom("h4", {}, T("Top-level groups")));
-        const groups = R.dom("ul");
-        for (const group of original.groups)
-          groups.append(R.dom("li", {}, planningName(group.names) || group.id));
-        summary.append(groups);
-        panel.append(summary);
-        if (!can("settings", "edit")) return;
         const draft = structuredClone(original),
           form = managementForm();
         form.dataset.formKey = "event-planning";
@@ -243,9 +220,10 @@
             }),
           ),
         );
-        form
-          .querySelector("[data-discard]")
-          ?.addEventListener("click", renderPlanningSettings);
+        form.querySelector("[data-discard]").addEventListener("click", () => {
+          renderPlanningSettings();
+          host.querySelector("[data-discard]")?.focus({ preventScroll: true });
+        });
       }
       return { render: renderPlanningSettings };
     },

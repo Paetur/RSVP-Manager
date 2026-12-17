@@ -29,10 +29,9 @@
         record.description_de,
         record.description_fo,
         record.description,
-        record.welcome_en,
         record.notes,
         ...content
-          .filter((row) => row.content_key.startsWith(prefix))
+          .filter((row) => row.content_key.startsWith(prefix) && row.content_key !== prefix + "welcome")
           .map((row) => row.content_value),
       ]
         .join(" ")

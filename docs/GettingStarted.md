@@ -30,11 +30,11 @@ When the event is ready, acknowledge the release checks, select **Publish event*
 
 ### Edit a record
 
-Use the pencil beside the record you want to change. **Save** keeps your changes and **Cancel** discards the draft. Save is usually disabled until something changes. A new, prefilled reminder is already a draft you can save.
+Use the pencil beside a record to edit it. If you already see **Save** and **Cancel**, you can edit the fields directly. **Save** is usually disabled until something changes. A new, prefilled reminder is already a draft you can save.
 
 Use the **Search** icon in Households, Invites, Food or Logs to open that list's search field. Closing it clears the search.
 
-Record editors keep independent drafts. Save closes the record editor after a successful update, and Cancel discards its draft. Failed saves keep the editor open for retry. Personal Interface preferences are available with View only access.
+Each editor keeps its own draft. **Save** applies your changes and **Cancel** discards them. If a save fails, your draft stays open for retry. Even with view-only access, you can set your own Interface preferences.
 
 ### Personal settings
 
@@ -42,39 +42,45 @@ The top actions refresh data, change appearance, open a signed-in guest preview 
 
 **Settings → Interface** opens directly to your preferences. The **General** tab includes **Appearance** and **Date and time**. Administrators with the relevant permissions also see **HTTP/SSL** and **Experimental**, including the Apple Shortcuts and Database Connection controls. Choose **Save** to apply personal preferences to your account or **Cancel** to discard the draft. Saved preferences follow you to other devices.
 
+With Settings edit access, you can change **Experimental** directly. **HTTP/SSL** opens the same way on installations that manage connections through RSVP. Each card has its own **Save** and **Cancel** buttons.
+
 ![Phone Interface settings with a scrollable tab row above theme, language and button appearance](images/phone-interface.png)
 
 - **Appearance** contains the theme, interface language and button hover settings.
-- **Date and time** offers the language default, a short month name, a numeric date with dots, or year-month-day. **System default** follows the device’s clock convention. Choose **12-hour (AM/PM)** or **24-hour** to use the same clock format when viewing and editing times across devices. Pick a sample date to preview the format as you edit.
+- **Date and time** offers **System default** separately for dates and times. The example on each button shows the regional format reported by your browser. Choose **Language default** for dates in the interface language, or select a specific date and clock format to use on every device. After you save, the same choices apply to the editable fields. The calendar popup follows your device settings.
 - **Invites appearance** opens directly in its editor. Choose **Phone**, **Tablet**, or **Desktop** to set rows and shown fields. The live **Preview** reflects your choices before you save. Invites uses the saved row layout for your current screen in **Combined**. Use **Group by**, **Sort by** and **View** to adjust the current list.
 - **Photo appearance** sets your starting Photo Review columns for each screen size. Use **View** in the Photos list to change columns for this session. [Photo Review](PhotoSharing.md#review-photos)
 
 In **Overview appearance**, use the checkboxes to show or hide cards. Drag a card by its grip to reorder it, tap the grip for move actions, or focus the grip and press Up or Down. Select **Save** to apply the draft. **Reset to defaults** restores the starting order and visibility after saving.
 
-![Settings → Interface with General, Invites appearance, Photo appearance, Overview appearance and Event messages](images/ipad-interface-settings.png)
+![Interface settings with detected date and time formats, HTTP/SSL controls and Experimental options](images/ipad-interface-settings.png)
 
 When another administrator changes event data, **Event data has changed** appears after open edits are resolved. Choose **Refresh** to load the latest data. If a household, venue or session changes while you are editing it, a stale save is rejected and your draft stays in the editor.
 
 ## Prepare the event
 
-1. Review event details under Home → Events.
-2. Add venues, then sessions with the right venue and local time.
+1. Under **Home → Events → Event settings**, enter the event date, time zone and default RSVP and food deadlines. Enable the features you need under **Features**.
+2. Add venues, then sessions with their local times. Each session can use the [default RSVP deadline or its own](HouseholdsAndInvites.md#session-deadlines).
 3. Add households and guests, preserving any parent–child grouping you need.
-4. Assign session invitations in Households → Household details, or through a session’s household manager.
-5. Add food categories and items, quantities, units and venue availability.
-6. Review guest-facing text and translations.
-7. Test a complete guest journey and keep a protected backup.
-8. Under Settings → Application, publish only after you have reviewed and approved the event.
+4. In **Households → Household details**, check the sessions each household is invited to. You can also use **Manage households** on a session.
+5. If you’re collecting food, [choose a menu for each session](FoodAndRecipes.md#session-menus-and-food-deadlines), add dishes and quantities, then check which households have **Food access**.
+6. Review the guest-facing text and translations.
+7. [Preview a household’s invitation](HouseholdsAndInvites.md#preview-the-guest-experience) to check its dates, replies and food choices. Keep a protected backup.
+8. Under **Settings → Application**, publish once you’ve reviewed and approved the event.
 
-![Event settings, event planning and feature cards on iPad](images/ipad-event-settings.png)
+![Event settings showing an RSVP deadline of 1 May, a food deadline of 7 May and the option to close food choices automatically](images/ipad-event-settings.png)
 
 Adding a household does not automatically invite it to every session. Making a food item available at a venue does not send an invitation.
 
-On a wide screen, Events cards can sit side by side. Opening an editor gives it the full row. Under **Home → Venues**, switch between **Venues** and **Sessions** to work on places and activity schedules. Switching these tabs or resizing the window keeps open drafts.
+Under **Home → Events**, administrators with edit access can change **Event settings**, **Event planning** and **Features** directly. **Save** and **Cancel** apply only to the card you’re working on. Anyone with read access alone sees the saved details.
+
+In the example above, RSVP closes on 1 May at 18:00 London time. The food deadline on 7 May is a reminder. Select **Close food choices at the deadline** to make it a cutoff. Sessions with their own deadlines keep those settings when you change the event defaults.
+
+Under **Home → Venues**, switch between **Venues** and **Sessions** to work on places and activity schedules. If you have edit access, expanding a venue or session opens its form. Choose **Save** to apply changes or **Cancel** to return to the saved details. Switching tabs or resizing the window keeps open drafts.
 
 ## Set groups and event wording
 
-In **Home → Events → Event planning**, review the current preset, shared labels and groups. Use the pencil in the card’s top-right corner to choose a Wedding, Reunion, Conference, or Custom preset. **Use preset suggestions** adds suggested groups and fills blank labels. Review and save the changes. You can also add, rename, translate, and reorder groups directly.
+In **Home → Events → Event planning**, review the current preset, shared labels and groups. Choose a Wedding, Reunion, Conference, or Custom preset. **Use preset suggestions** adds suggested groups and fills blank labels. Review and save the changes. You can also add, rename, translate, and reorder groups directly.
 
 Shared labels appear in the main navigation, section headings, and the Invites statistics. Group names appear in Households, Invites, and session assignment lists. Move households out of a group before removing it. Planning-template backups carry the saved settings into a fresh installation.
 
@@ -88,12 +94,14 @@ Ask a Full administrator to review your access. Some actions, such as sending in
 
 **Settings → Interface** holds your personal preferences. Under **Settings → Invitations → Landing page → Invitation appearance**, choose **Phone** for screens below 512 px or **Wide** for screens 512 px and wider. Each profile summarizes its photo, colours, titles, names and appearance. Use the pencil to edit the selected profile. Replace/remove a private JPEG, crop and position it, adjust darkening and box opacity, and choose colors separately for Light/Dark. Open the single Preview to inspect the selected mode, including its unsaved changes. Save applies that mode, Cancel discards its draft, and Reset appearance restores the default treatment while keeping the photo. Photo dimensions, stored size and crop are available under Details. Choose whether guests see a light/dark toggle and their default Light, Dark or System appearance. Hiding the toggle enforces that default. System follows the device. Guest choices are separate from administrator choices.
 
-Venue summaries include mini maps; edit the venue’s saved map URL in its editor. Guest sessions place the welcome beneath the session name, followed by address/time and map. Use authenticated Guest preview to check presentation while unpublished.
+Edit the map URL and practical notes in **Home → Venues**. Use the **Languages** globe for the invitation headline and session descriptions. Edit the [invitation and session introductions](Languages.md#enabled-languages-and-interface-wording) under **Settings → Language → Translations**.
 
-[All user guides](README.md)
+In **Main → Invites**, expand a household and choose **Preview**. The invitation uses the sessions assigned to that household and the local time at each venue. The event date remains available for planning and message templates.
 
 ## Temporary status messages
 
 With **Settings** edit access, open **Settings → Interface → Event messages**. The editor opens on the current screen profile. **Phone** covers screens below 512 CSS pixels and **Wide** covers screens 512 CSS pixels and wider. Set the message filter, **Hide messages after 5 seconds**, and **Show timestamps** for **Admin** and **Guest**. Choose **Save** or **Cancel** for the selected profile. Switching profiles keeps the other profile’s draft available. Timestamps follow the device’s current language and time format. Admin timestamps start enabled and Guest timestamps start disabled.
 
 ![Event messages on Phone with separate Admin and Guest controls](images/ipad-event-messages.png)
+
+[All user guides](README.md)

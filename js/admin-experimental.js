@@ -1,8 +1,9 @@
 // Application-wide experimental opt-in. Personal Auth preferences stay separate.
 (function () {
   "use strict";
-  function create({ R, T, getStore, getActor, can, managementRpc, reload, show, onChange, saved, cancelled }) {
+  function create({ R, T, getStore, getActor, can, managementRpc, reload, show, onChange }) {
     const form = R.byId("shortcutExperimentalForm");
+    const summary = R.byId("shortcutExperimentalSummary");
     const helper = R.byId("shortcutsTestHelper");
     const checkboxes = {
       apple_shortcuts_enabled: R.byId("shortcutExperimentalEnabled"),
@@ -34,7 +35,7 @@
         checkbox.disabled = disabled;
       }
       save.disabled = disabled || !dirty();
-      cancel.disabled = busy;
+      cancel.disabled = disabled;
       form.dataset.dirty = String(dirty());
       form.setAttribute("aria-busy", String(busy));
     }
@@ -59,6 +60,7 @@
     function clear() {
       generation++;
       owner = null; baseline = draft = null; busy = false;
+      form.hidden = summary.hidden = true;
       feedback(); controls(); renderHelper(null);
     }
     function render() {
@@ -75,17 +77,18 @@
         generation++; busy = false; feedback();
       }
       renderHelper(actor);
-      form.renderReadSummary = host => {
+      form.hidden = !permitted();
+      summary.hidden = !form.hidden || !actor || !can("settings");
+      if (!summary.hidden) {
         const list = R.dom("dl", { class: "record-read-grid compact-read-grid" });
-        const settings = current();
         list.append(
           R.dom("dt", {}, T("Apple Shortcuts")),
           R.dom("dd", {}, T(settings.apple_shortcuts_enabled ? "Enabled" : "Disabled")),
           R.dom("dt", {}, T("Enable Database Connection tab")),
           R.dom("dd", {}, T(settings.show_database_connection ? "Enabled" : "Disabled")),
         );
-        host.append(list);
-      };
+        summary.replaceChildren(list);
+      }
       controls();
     }
     for (const [key, checkbox] of Object.entries(checkboxes))
@@ -96,12 +99,13 @@
     cancel?.addEventListener("click", () => {
       if (busy) return;
       baseline = draft = current();
-      feedback(); controls(); window.RSVP_I18N?.markClean(form); cancelled?.(form);
+      feedback(); controls(); window.RSVP_I18N?.markClean(form);
     });
     form?.addEventListener("submit", async event => {
       event.preventDefault();
       if (busy || !permitted() || !dirty()) return;
       const ticket = generation, actor = getActor(), requested = draft, expected = baseline;
+      const focusAfterSave = document.activeElement === save;
       busy = true; feedback(T("Saving…"), "saving"); controls();
       try {
         const result = await managementRpc("admin_save_experimental_settings", {
@@ -120,14 +124,19 @@
         onChange?.(draft, previous);
         await reload();
         if (generation !== ticket || getActor() !== actor || !permitted()) return;
-        window.RSVP_I18N?.markClean(form); feedback(T("Saved"), "saved"); saved?.(form);
+        window.RSVP_I18N?.markClean(form); feedback(T("Saved"), "saved");
       } catch (_) {
         if (generation === ticket && getActor() === actor) {
           const message = T("Your experimental setting could not be saved. Refresh and try again.");
           feedback(message, "error"); show?.(message, "error");
         }
       } finally {
-        if (generation === ticket) { busy = false; controls(); }
+        if (generation === ticket) {
+          busy = false;
+          controls();
+          if (focusAfterSave && document.activeElement === document.body)
+            (save.disabled ? cancel : save).focus({ preventScroll: true });
+        }
       }
     });
     if (form) form.cleanSaveUpdate = controls;

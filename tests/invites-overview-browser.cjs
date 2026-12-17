@@ -1028,7 +1028,7 @@ async function checkOverviewFilters(page) {
   const top=page.locator('[data-invite-group="top:'+seed.sideB+'"]');
   assert.equal(await relation.locator('ul ul [data-invite-group="relation:group:related-a"]').count(),1,'scoped relationship is nested beneath its planning group');
   assert.deepEqual(await page.locator('#inviteOverviewCounts [data-invite-filter] > span').allTextContents(),
-    ['No drafts','Review','Ready','Sent','Not seen','Seen','Waiting Reply','Replied']);
+    ['No drafts','Review','Ready','Sent','Not seen','Seen','Waiting Reply','Partially confirmed','Replied']);
   assert.deepEqual(await page.locator('#inviteAttendanceCounts b').allTextContents(),['1','1','2'],'counts refer to guest/session answers');
   assert.match(await page.locator('#statsGrid [data-overview-card="households"] .overview-people-breakdown').innerText(), /\d+ Adults · \d+ Children/);
   const sessions = page.locator('#inviteSessionTree details');
@@ -1845,7 +1845,7 @@ async function checkManualInvitations(page) {
   const invitation=householdPopup(page,"invitation");
   const current=invitation.locator("[data-primary-delivery]");
   assert.equal(await current.locator(":scope > .delivery-message").isVisible(),true,"Review opens the household's current draft");
-  await current.locator("[data-mark-delivery-ready]").click();
+  await invitation.locator("[data-mark-delivery-ready]").click();
   await row(ids[0].id).locator(".invite-copy-invitation").waitFor();
   await closeHouseholdPopup(invitation);
   assert.equal(await mark.isDisabled(),true,"a mixed Ready/Draft selection still cannot be marked Sent");
@@ -1972,14 +1972,12 @@ async function checkManualInvitations(page) {
   await details.waitFor({ state: "hidden" });
   await page.setViewportSize(viewport);
   await page.waitForFunction(() => typeof window.__completeActivityApproval === "function");
-  await page.evaluate(() => window.__completeActivityApproval());
-  await activityCount("3 working").waitFor();
   await row(next.id).locator(":scope > summary .invite-compact-name").click();
   await search.focus();
   await page.evaluate(() => window.__resumeSent());
   await row(next.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
   await message("1 needs retry");
-  await activityCount("1 needs retry").waitFor();
+  await activityCount("1 working · 1 needs retry").waitFor();
   assert.equal(await search.inputValue(), "Manual 12");
   assert.equal(await search.evaluate(node => node === document.activeElement), true, "confirmation leaves keyboard focus in the search field");
   assert.equal(await row(next.id).evaluate(node => node.open), true, "confirmation preserves the open household");
@@ -2007,12 +2005,14 @@ async function checkManualInvitations(page) {
   await row(failed.id).locator('[data-invite-send-state="retry"]').waitFor();
   await row(failed.id).locator("[data-retry-mark-sent]").click();
   await row(failed.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
-  // The invitation retry is resolved, but the completed photo batch stays in Activity until cleared.
+  // Finish the photo only after the invitation retry so the countdown never races the retry checks.
+  await activityCount("1 working").waitFor();
+  await page.evaluate(() => window.__completeActivityApproval());
   await activityCount("All caught up").waitFor();
   await activity.click();
   assert.equal(await details.getByRole("button", { name: /^Invites/ }).isVisible(), false);
   await details.locator('[data-activity-job="approve"]').getByText("1/1 photos", { exact: true }).waitFor();
-  await details.getByRole("button", { name: "Clear completed", exact: true }).click();
+  await details.getByRole("button", { name: /^Clear completed \([1-5]\)$/ }).click();
   await activity.waitFor({ state: "hidden" });
   assert.equal(await attempts(), attemptsBeforeReconcile, "retry checks the record before submitting another confirmation");
   assert.deepEqual(await page.evaluate(before => window.__sentReads.slice(before).map(({table,key,value}) => [table,key,value]), readsBeforeReconcile),

@@ -487,7 +487,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
         await page.evaluate(() => fixtures.event_settings[0].is_published),
         false,
       );
-      assert.equal(await draftRecord.locator("[data-mark-delivery-ready]").count(), 0);
+      assert.equal(await popup.locator("[data-mark-delivery-ready]").count(), 0);
       await closeHouseholdPopup(popup);
       // Exercise the published route and clipboard with the fixture's saved draft.
       const link = await page.evaluate(() => {
@@ -498,7 +498,7 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
       await householdRow.locator(":scope > summary .invite-review-action").click();
       assert.equal(await draftRecord.getByRole("button", { name: "Copy message", exact: true }).count(), 0);
-      await draftRecord.getByRole("button", { name: "Make invitation(s)", exact: true }).click();
+      await popup.getByRole("button", { name: "Make invitation", exact: true }).click();
       const ready = householdRow.locator(':scope > summary [data-invite-copy="invitation"]');
       await ready.getByText("Invitation", { exact: true }).waitFor();
       const readySave = await page.evaluate(() => window.__calls.filter(c => c.name === "admin_save_delivery").at(-1).args);

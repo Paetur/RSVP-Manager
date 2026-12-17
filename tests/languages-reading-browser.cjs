@@ -61,7 +61,8 @@ async function readings(page, key, expected) {
       assert.equal(await card(page, 'welcome').locator('.local-editor-summary b').count(), 0, 'stored markup remains literal text');
       assert.equal(await card(page, 'welcome').locator('.translation-reading-field p').first().evaluate(n => getComputedStyle(n).whiteSpace), 'pre-wrap');
       await tab('venue').click();
-      await readings(page, 'venue:venue-a', ['Venue welcome EN\nSecond venue line', 'Venue welcome DE', 'Venue welcome FO', 'Synthetic entrance note']);
+      await readings(page, 'venue:venue-a', ['Synthetic entrance note']);
+      assert.doesNotMatch(await card(page, 'venue:venue-a').innerText(), /Venue welcome/);
       await tab('session').click();
       await readings(page, 'session:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ['Session description EN\nSecond session line', 'Session description DE', 'Session description FO']);
       await tab('guests').click();

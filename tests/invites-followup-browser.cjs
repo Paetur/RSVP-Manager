@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { chromium, webkit } = require("playwright");
 const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
 const { routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
-const { householdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
+const { householdPopup, openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
 const { server, mock, extra } = createFoodHarness("invites-followup", { root: process.env.RSVP_TEST_SITE_ROOT });
 
@@ -111,7 +111,8 @@ async function exercise(browser, width) {
   await late.click();
   const editor = rsvp.locator(".rsvp-dialog-form");
   const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
-  await editor.getByLabel(/^Allow responses until/).fill(future);
+  await editor.locator("[data-date-entry]").fill(future.slice(0, 10));
+  await editor.locator("[data-clock-part=time]").fill(future.slice(11));
   assert.equal(await rsvp.getAttribute("data-household-id"), await row("Aster").getAttribute("data-invite-household"));
   await button(editor, "Review changes").click();
   await button(editor, "Confirm").waitFor();
@@ -131,7 +132,13 @@ async function exercise(browser, width) {
   assert.deepEqual(await names(), ["Aster"], "changing a filter cannot expose an unselected household");
   await roster.locator('[data-food-access-filter="blocked"]').click();
   assert.deepEqual(await names(), ["Berg"]);
-  await roster.getByRole("checkbox", { name: "Allow food · Berg" }).check();
+  await roster.getByRole("checkbox", { name: "Food access · Berg · Dinner", exact: true }).check();
+  await roster.locator('[data-food-access-filter="all"]').click();
+  const meals = roster.locator("[data-food-session]");
+  assert.equal(await meals.count(), 2, "Only selected households have session controls");
+  await roster.locator("[data-food-all-session]").uncheck();
+  assert.equal(await meals.filter({ visible: true }).count(), 2);
+  assert.equal(await roster.locator("[data-food-session]:checked").count(), 0);
   assert.equal(await button(roster, "Save").isEnabled(), true);
   await button(roster, "Cancel").click();
   await button(page, "Discard changes").click();
@@ -139,6 +146,38 @@ async function exercise(browser, width) {
   assert.deepEqual(await original(), before, "cancel leaves the event and invitation records unchanged");
   const calls = await page.evaluate(start => window.__followUpCalls.slice(start), firstCall);
   assert.deepEqual(calls.filter(name => /save|send|record|create|authorize|set_food|update|delete/.test(name)), []);
+
+  // The same private invitation now includes another required session.
+  await page.locator("#inviteSelectionToggle").click();
+  await page.evaluate(() => {
+    const h = fixtures.households.find(h => h.household_name === "Clarke");
+    const brunch = crypto.randomUUID();
+    fixtures.event_sessions.push({ id: brunch, name: "Brunch", sort_order: 2, is_active: true, requires_rsvp: true });
+    fixtures.household_session_defaults.push({ household_id: h.id, session_id: brunch, is_invited: true });
+    h.rsvp_submitted_at = fixtures.rsvp_submissions[0].submitted_at;
+    fixtures.guest_session_responses[0].last_submission_id = h.latest_rsvp_submission_id;
+    h.rsvp_state = "open";
+    h.latest_rsvp_submission_id = null;
+  });
+  await refreshFixture(page);
+  const status = row("Clarke").locator(".invite-overview-reply .invite-status");
+  await status.filter({ hasText: "Partially confirmed" }).waitFor();
+  assert.equal(await page.locator('[data-invite-filter="partial"] b').textContent(), "1");
+  assert.equal(await page.locator('[data-invite-filter="replied"] b').textContent(), "0");
+  assert.equal(await page.locator('[data-invite-filter="awaiting"] b').textContent(), "2");
+  await page.locator("#inviteMoreFilters").click();
+  const replyFilter = page.locator('[data-invite-facet="reply"]');
+  await replyFilter.selectOption("partial");
+  assert.equal(await page.locator("#inviteRows .invite-household").count(), 1);
+  await replyFilter.selectOption("");
+  await page.locator("[data-invite-done]").click();
+  await openHouseholdPopup(page, row("Clarke"), "rsvp");
+  assert.equal(await rsvp.locator(".invite-rsvp-state").innerText(), "Partially confirmed");
+  assert.equal(await rsvp.locator(".admin-rsvp-comment p").innerText(), "Away that weekend");
+  assert.match(await rsvp.locator(".rsvp-current-responses").innerText(), /Brunch\s+Pending/i);
+  assert.ok(await rsvp.locator('[data-rsvp-action="late"]').isVisible());
+  await closeHouseholdPopup(rsvp);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 
   await page.evaluate(() => {
     window.__accessPermissions.preset = "custom";
@@ -161,9 +200,12 @@ async function exercise(browser, width) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
     for (const [engine, width] of [[chromium, 1366], [webkit, 390]]) {
+      if (process.env.RSVP_TEST_BROWSER && process.env.RSVP_TEST_BROWSER !== engine.name()) continue;
       const browser = await engine.launch();
-      try { await exercise(browser, width); } finally { await browser.close(); }
+      try {
+        await exercise(browser, width);
+        console.log("PASS", engine.name(), "Invites follow-up, Partially confirmed, reminders, late replies, Food access, comments and cancellation.");
+      } finally { await browser.close(); }
     }
-    console.log("PASS Invites follow-up on Chromium desktop and WebKit phone: reminders, late replies, Food access, comments and cancellation.");
   } finally { await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

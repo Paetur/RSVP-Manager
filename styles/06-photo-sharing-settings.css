@@ -127,6 +127,54 @@
 }
 .photo-guest-preview-stages dd { margin: 0; color: var(--muted); }
 .photo-guest-preview-stages dd[data-enabled="true"] { color: var(--action-text); font-weight: 650; }
+.photo-gallery-settings { gap: 14px; }
+#adminApp .photo-gallery-settings .settings-card-heading { margin-bottom: 0; min-height: 0; }
+.photo-gallery-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px 18px;
+}
+.photo-gallery-fields > label:not(.checkbox-label) { display: grid; margin: 0; gap: 7px; min-width: 0; }
+.photo-gallery-fields select { width: 100%; margin: 0; }
+.photo-gallery-fields :is(legend, label > span) { font-size: .94rem; font-weight: 650; }
+.photo-gallery-fields .photo-gallery-choices {
+  display: flex;
+  flex-wrap: wrap;
+}
+#adminApp .photo-gallery-settings .photo-storage-choice {
+  flex: 1 0 auto;
+  max-width: 100%;
+  padding: 8px;
+  gap: 6px;
+  min-height: 44px;
+  align-items: center;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#adminApp .photo-gallery-settings input[type="radio"] { margin: 0; }
+.photo-gallery-settings .checkbox-label { min-height: 44px; margin: 0; }
+.photo-gallery-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.photo-gallery-preview h3 { margin: 0; font-size: 1rem; }
+.photo-gallery-strip { display: grid; grid-template-columns: repeat(var(--gallery-preview-columns), minmax(0, 1fr)); gap: 6px; width: 100%; }
+.photo-gallery-strip:empty { display: none; }
+.photo-gallery-strip img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+}
+@media (max-width: 880px) {
+  .photo-gallery-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .photo-provider-cards,
 .photo-upload-settings {
   display: grid;
@@ -192,13 +240,13 @@
   cursor: pointer;
   font-weight: 650;
 }
-#adminApp :is(.photo-guest-access-form, .photo-plan-form, .photo-upload-settings) > .form-actions {
+#adminApp :is(.photo-guest-access-form, .photo-gallery-settings, .photo-plan-form, .photo-upload-settings) > .form-actions {
   justify-content: flex-end;
   margin-block-start: 0;
   padding-block-start: 10px;
   border-block-start: 1px solid var(--line);
 }
-:is(.photo-guest-access-form, .photo-plan-form, .photo-upload-settings) .form-feedback:empty {
+:is(.photo-guest-access-form, .photo-gallery-settings, .photo-plan-form, .photo-upload-settings) .form-feedback:empty {
   position: absolute;
 }
 .photo-bandwidth-results { margin-block-start: 12px; }

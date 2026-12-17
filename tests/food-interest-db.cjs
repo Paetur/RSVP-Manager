@@ -22,15 +22,24 @@ const {PGlite}=require('@electric-sql/pglite'),fs=require('node:fs'),assert=requ
  const preview=await v('SELECT public.admin_guest_preview(NULL,true) v');assert.equal(preview.food.stage,'interest');assert.equal(preview.food.items.length,0);assert.equal(JSON.stringify(preview.eventData).includes('Geheimes Gericht'),false);
  await logout();await assert.rejects(()=>db.query("SELECT public.set_household_food_interest('ABCDEFGH',true,null)"),/not published/);
  await db.exec('UPDATE public.event_settings SET is_published=true WHERE id=1');const codes=[];for(const h of households)codes.push(await v('SELECT invite_code v FROM public.households WHERE id=$1',[h]));
- for(const code of codes){const food=await v('SELECT public.get_household_food($1) v',[code]);assert.equal(food.stage,'interest');for(const k of ['items','groups','claims','categories'])assert.deepEqual(food[k],[]);}
+ for(const code of codes.slice(1)){const food=await v('SELECT public.get_household_food($1) v',[code]);assert.equal(food.stage,'interest');for(const k of ['items','groups','claims','categories'])assert.deepEqual(food[k],[]);}
  const event=await v('SELECT public.get_public_event_v2() v');assert.equal(JSON.stringify(event).includes('Geheimes Gericht'),false,'food translations stay hidden with the menu');
- await db.query('SELECT public.set_household_food_interest($1,true,null)',[codes[0]]);await db.query('SELECT public.set_household_food_interest($1,true,null)',[codes[0]]);assert.equal(await v('SELECT food_interest v FROM public.households WHERE id=$1',[households[0]]),true);assert.equal(await v('SELECT food v FROM public.households WHERE id=$1',[households[0]]),false,'interest never grants item access');assert.equal(await v('SELECT count(*)::integer v FROM public.food_claims'),0);
- await assert.rejects(()=>db.query('SELECT public.set_household_food_interest($1,false,null)',[codes[0]]),/already confirmed/);
- await assert.rejects(()=>db.query('SELECT public.set_household_food_interest($1,false,true)',[codes[0]]),/already confirmed/);
- assert.equal(await v('SELECT food_interest v FROM public.households WHERE id=$1',[households[0]]),true);
+ // The master switch also controls the interest question, including household preview.
+ await login();
+ assert.equal((await v('SELECT public.admin_guest_preview($1,false) v',[households[0]])).food,null);
+ await logout();
+ assert.equal(await v('SELECT public.get_household_food($1) v',[codes[0]]),null);
+ for (const answer of [true,false])
+   await assert.rejects(()=>db.query('SELECT public.set_household_food_interest($1,$2,null)',[codes[0],answer]),/unavailable/);
+ assert.equal(await v('SELECT food_interest v FROM public.households WHERE id=$1',[households[0]]),null);
+ for (let i=0;i<2;i++) await db.query('SELECT public.set_household_food_interest($1,true,null)',[codes[2]]);
+ await assert.rejects(()=>db.query('SELECT public.set_household_food_interest($1,false,true)',[codes[2]]),/already confirmed/);
+ assert.equal(await v('SELECT food_interest v FROM public.households WHERE id=$1',[households[2]]),true);
+ await db.query('UPDATE public.households SET food_interest=null WHERE id=$1',[households[2]]);
  await assert.rejects(()=>db.query('SELECT public.set_household_food_claim($1,$2,1,null)',[codes[1],items[0]]),/not open/);await assert.rejects(()=>db.query('SELECT public.set_household_food_group($1,$2,1)',[codes[1],group]),/not open/);await assert.rejects(()=>db.query('SELECT public.confirm_household_food($1)',[codes[1]]),/not open/);
  await login();await assert.rejects(()=>db.query("SELECT public.admin_set_food_stage('selection','selection')"),/changed/);await db.query("SELECT public.admin_set_food_stage('selection','interest')");await logout();
- assert.equal(await v('SELECT public.get_household_food($1) v',[codes[0]]),null);const denied=await v('SELECT public.set_household_food_interest($1,true,null) v',[codes[0]]);assert.deepEqual(denied.items,[],'interest write does not leak a menu to households without food access');
+ assert.equal(await v('SELECT public.get_household_food($1) v',[codes[0]]),null);
+ await assert.rejects(()=>db.query('SELECT public.set_household_food_interest($1,true,null)',[codes[0]]),/unavailable/);
  assert.equal((await v('SELECT public.get_household_food($1) v',[codes[1]])).items.length,2);
  await db.query("UPDATE public.households SET rsvp_state='locked' WHERE id=$1",[households[1]]);await db.query('SELECT public.set_household_food_interest($1,false,null)',[codes[1]]);assert.equal(await v('SELECT food_interest v FROM public.households WHERE id=$1',[households[1]]),false,'attendance confirmation does not lock the food answer');
  await db.query('SELECT public.set_household_food_interest($1,false,null)',[codes[1]]);

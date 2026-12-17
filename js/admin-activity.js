@@ -20,6 +20,7 @@
   const retryLabels = { upload: "Retry upload", approve: "Retry photo update", move: "Retry move", delete: "Retry deletion", "remove-copy": "Retry removal" };
   const completedStates = new Set(["verified", "approved", "moved", "deleted"]);
   const failedStates = new Set(["failed", "deletion-pending", "cleanup-pending"]);
+  const autoClearDelay = 5000;
 
   function create({ R, T, host, photoHost, navigate, glyph, onClearCompleted }) {
     const idle = { pending: 0, failed: 0 };
@@ -47,6 +48,7 @@
     photoPanel.append(photoToolbar, photoJobs);
     const jobViews = new Map();
     let photosActive = false, expandedJob = null, jobSequence = 0;
+    let clearTimer = null, clearDeadline = 0;
 
     function setOpen(open, restoreFocus = false) {
       const hadFocus = details.contains(document.activeElement);
@@ -80,7 +82,33 @@
       target?.focus({ preventScroll: true });
     }
 
+    function cancelAutoClear() {
+      clearTimeout(clearTimer);
+      clearTimer = null;
+      clearDeadline = 0;
+    }
+
+    function renderClearLabel() {
+      const label = T("Clear completed");
+      if (!clearDeadline) {
+        clearCompleted.textContent = label;
+        return;
+      }
+      // Keep one deadline across tab changes, queue updates and delayed browser timers.
+      const remaining = clearDeadline - performance.now();
+      const seconds = Math.max(1, Math.ceil(remaining / 1000));
+      clearCompleted.textContent = label + " (" + seconds + ")";
+      if (clearTimer !== null) return;
+      clearTimer = setTimeout(() => {
+        clearTimer = null;
+        if (performance.now() < clearDeadline) return renderClearLabel();
+        clearDeadline = 0;
+        onClearCompleted();
+      }, Math.ceil(remaining - (seconds - 1) * 1000));
+    }
+
     clearCompleted.addEventListener("click", () => {
+      cancelAutoClear();
       onClearCompleted?.();
       if (clearCompleted.hidden) focusAfterPhotoChange();
     });
@@ -294,9 +322,11 @@
       photoHeading.hidden = !photosActive;
       photoTitle.textContent = title.textContent;
       photoSummary.textContent = photoMessage;
-      clearCompleted.textContent = T("Clear completed");
-      clearCompleted.hidden = !onClearCompleted || !jobs.some(job => !job.running &&
-        job.items.every(item => completedStates.has(item.state)));
+      const completed = jobs.filter(job => !job.running && job.items.every(item => completedStates.has(item.state)));
+      clearCompleted.hidden = !onClearCompleted || !completed.length;
+      if (clearCompleted.hidden || photos.pending || photos.failed || completed.length !== jobs.length) cancelAutoClear();
+      else if (!clearDeadline) clearDeadline = performance.now() + autoClearDelay;
+      renderClearLabel();
       photoToolbar.hidden = photoHeading.hidden && clearCompleted.hidden;
       photoJobs.hidden = !hasJobs;
       details.classList.toggle("has-photo-jobs", headerHasPhotos && hasJobs);

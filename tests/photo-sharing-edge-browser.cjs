@@ -420,6 +420,7 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
       assert(result, JSON.stringify(body));
       await route.fulfill({ json: result, headers });
     });
+    await page.clock.install();
     await page.goto(site);
     await instrumentPhotoTransfers(page, { hold: true });
     await page.addStyleTag({ path: path.join(siteRoot, "css/app.css") });
@@ -519,7 +520,7 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
       await batch.locator(`progress.admin-activity-job-progress[value="${complete}"][max="${total}"]`).waitFor();
       await batch.getByText(`${complete}/${total} photos`, { exact: true }).waitFor();
     }
-    const clearCompleted = photoActivity.getByRole("button", { name: "Clear completed", exact: true });
+    const clearCompleted = photoActivity.getByRole("button", { name: /^Clear completed(?: \([1-5]\))?$/ });
     async function clearPhotoHistory() {
       await showPhotoActivity();
       await clearCompleted.click();
@@ -973,6 +974,8 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     assert.equal(await activityPanel.locator(".admin-activity-photo-panel").evaluate(
       (panel, original) => panel === original, activityNode), true, "the same activity moves between Photos and the header");
     await deletionJob.getByText("Deleting", { exact: true }).waitFor();
+    // Control the countdown across deletion, retry and the next upload, even on slow browsers.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     firstDelete.resolve();
     await rowFor("synthetic-arch").waitFor({ state: "detached" });
     await waitForPhotoProgress(deleteBatch, 1, 1);
@@ -1081,6 +1084,9 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     const deletionRetry = await openPhotoJob(/^Deleting photos.*needs retry/);
     await deletionRetry.getByText("Deletion pending", { exact: true }).waitFor();
     await deletionRetry.getByText("Photo deletion still needs to finish.", { exact: true }).waitFor();
+    await page.clock.runFor(6000);
+    assert.equal(await clearCompleted.textContent(), "Clear completed", "a failed deletion suppresses automatic clearing");
+    assert.equal(await deleteBatch.count(), 2, "both completed and retryable activity stay available");
     await clearPhotoHistory();
     assert.equal(await deleteBatch.count(), 1, "clearing completed keeps the failed deletion");
     assert.equal(await clearCompleted.isVisible(), false);
@@ -1095,6 +1101,8 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     await approvedPhoto.waitFor({ state: "detached" });
     await waitForPhotoProgress(deleteBatch, 1, 1);
     await deletionRetry.getByText("Deleted", { exact: true }).waitFor();
+    await clearCompleted.waitFor();
+    assert.equal(await clearCompleted.textContent(), "Clear completed (5)", "a successful retry starts a fresh countdown");
     await page.evaluate(() => window.setFixtureActivityInline(false));
     await closePhotoActivity();
     assert.deepEqual(deleteCalls(), ["synthetic-arch", "synthetic-flowers", "synthetic-flowers"]);
@@ -1116,6 +1124,8 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     await headerCount("5 working").waitFor();
     const uploadBatch = photoBatch("upload");
     await waitForPhotoProgress(uploadBatch, 0, 5);
+    await page.clock.runFor(6000);
+    assert.equal(await clearCompleted.textContent(), "Clear completed", "starting more work cancels the countdown");
     await clearPhotoHistory();
     assert.equal(await deleteBatch.count(), 0);
     await waitForPhotoProgress(uploadBatch, 0, 5);
@@ -1219,8 +1229,20 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     await rowFor(files[4].name).waitFor();
     await uploadRows.first().waitFor({ state: "detached" });
     await waitForPhotoProgress(uploadBatch, 5, 5);
-    await clearPhotoHistory();
-    await headerActivity.waitFor({ state: "hidden" });
+    await clearCompleted.waitFor();
+    assert.equal(await clearCompleted.textContent(), "Clear completed (5)");
+    await page.clock.runFor(1000);
+    assert.equal(await clearCompleted.textContent(), "Clear completed (4)");
+    await page.evaluate(() => window.setFixtureActivityInline(true));
+    await upload.focus();
+    await page.clock.runFor(3999);
+    assert.equal(await clearCompleted.textContent(), "Clear completed (1)", "switching to Photos preserves the deadline");
+    await page.clock.runFor(1);
+    assert.equal(await photoActivity.isVisible(), false, "completed activity disappears at five seconds");
+    assert.equal(await upload.evaluate(button => document.activeElement === button), true, "automatic clearing preserves focus");
+    await page.evaluate(() => window.setFixtureActivityInline(false));
+    assert.equal(await headerActivity.isVisible(), false, "cleared uploads do not return in the header");
+    await page.clock.resume();
     await upload.and(page.locator(":enabled")).waitFor();
     assert.equal(await retry.isVisible(), false);
     const originalNames = files.map(file => file.name).sort();
@@ -1287,7 +1309,9 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     reviewPhotos = reviewPhotos.map(photo => photo.id === "synthetic-garden"
       ? { ...photo, captureChecked: false, takenAt: undefined } : photo);
     await page.evaluate(() => window.RSVP_PHOTO_SHARING.refresh());
-    const formattedCapture = await page.evaluate(() => window.RSVP.formatDate("2024-02-29", "en"));
+    const formattedCapture = await page.evaluate(() => new Intl.DateTimeFormat(undefined, {
+      day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC",
+    }).format(new Date("2024-02-29")));
     await garden.locator('[data-label="Date taken"]').getByText(formattedCapture, { exact: true }).waitFor();
     assert.equal(await garden.locator("img").getAttribute("src"), new URL(gardenThumb, api).href,
       "photo date backfill keeps the existing thumbnail");
@@ -1571,7 +1595,12 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
     await disk.getByText("Available disk space", { exact: true }).waitFor();
     await disk.getByText(/34\s*GiB/).waitFor();
     const lastDiskCheck = disk.getByText("Last checked", { exact: true }).locator("..").locator("dd");
-    assert.match(await lastDiskCheck.textContent(), /2026/);
+    assert.equal(await lastDiskCheck.textContent(), await page.evaluate(() => {
+      const check = new Date("2026-12-12T14:15:00.000Z");
+      const date = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit" });
+      const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+      return date.format(check) + " · " + time.format(check);
+    }));
     const checkDisk = disk.getByRole("button", { name: "Check storage", exact: true });
     const checkCalls = () => calls.filter(call =>
       call.body.action === "provider-status" && call.body.provider === "disk" && call.body.check === true);
@@ -2064,7 +2093,9 @@ async function instrumentPhotoTransfers(page, { hold, diskUploadUrl }) {
       comment: "The first dance" };
     await editor.getByLabel("Household", { exact: true }).fill(metadata.householdName);
     await editor.getByLabel("Guest", { exact: true }).fill(metadata.guestName);
-    await editor.getByLabel("Date taken", { exact: true }).fill(metadata.takenAt);
+    const [day, time] = metadata.takenAt.split("T");
+    await editor.locator('input[type="date"][data-clock-part]').fill(day);
+    await editor.locator('input[data-clock-part="time"]').fill(time);
     await editor.getByLabel("Caption", { exact: true }).fill(metadata.comment);
     await saveDetails.click();
     await editor.waitFor({ state: "hidden" });

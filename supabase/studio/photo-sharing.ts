@@ -1,4 +1,4 @@
-// Generated Studio entrypoint for RSVP Manager 0.16.0.
+// Generated Studio entrypoint for RSVP Manager 0.17.0.
 // Paste the COMPLETE file into index.ts for photo-sharing.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
@@ -1132,6 +1132,16 @@ type PhotoBytes = Uint8Array<ArrayBuffer>;
 type PhotoOperation = { id: string; token: string; householdId?: string };
 type AlbumViewer = { householdId: string | null; guest: boolean };
 type AlbumPreferences = Record<keyof typeof defaultAlbumPreferences, boolean>;
+type GalleryPreferences = {
+  open: "home" | "all";
+  order: "custom" | "alpha" | "recent";
+  group: "both" | "album" | "day" | "none";
+  sort: "taken" | "upload" | "approve";
+  dir: "asc" | "desc";
+  size: "small" | "medium" | "large";
+  allow: boolean;
+};
+type AlbumView = { inherit: boolean; sort: GalleryPreferences["sort"] | "manual"; dir: GalleryPreferences["dir"]; dates: boolean };
 type UploadPreferences = {
   guestConcurrency: 1 | 2 | 3;
   maxBytes: number;
@@ -1153,7 +1163,8 @@ type PhotoSettings = {
   driveFolder?: { id: string; name: string } | null;
   uploadPreferences?: Partial<UploadPreferences>;
   albumPreferences?: AlbumPreferences;
-  albums?: { id: string; title: string; description: string; coverId: string | null }[];
+  galleryPreferences?: GalleryPreferences;
+  albums?: { id: string; title: string; description: string; coverId: string | null; view?: AlbumView; photoIds?: string[] }[];
   maxPerHousehold: number;
 };
 
@@ -1278,15 +1289,30 @@ function validAlbumPreferences(value: Record<string, unknown>) {
     Object.keys(value).length === keys.length && keys.every(key => typeof value[key] === "boolean");
 }
 
+function validGalleryPreferences(value: GalleryPreferences) {
+  return value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 7 &&
+    ["home", "all"].includes(value.open) && ["custom", "alpha", "recent"].includes(value.order) &&
+    ["both", "album", "day", "none"].includes(value.group) && ["taken", "upload", "approve"].includes(value.sort) &&
+    ["asc", "desc"].includes(value.dir) && ["small", "medium", "large"].includes(value.size) && typeof value.allow === "boolean";
+}
+
+function validAlbumView(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4) return false;
+  const view = value as AlbumView;
+  return typeof view.inherit === "boolean" && typeof view.dates === "boolean" && ["asc", "desc"].includes(view.dir) &&
+    ["taken", "upload", "approve", "manual"].includes(view.sort);
+}
+
 // Only the organizer routes below can change album membership and moderation.
 function albumChange(action: string, body: Record<string, unknown>): [string, object] | undefined {
-  const { id, title, description, coverId, photoIds, ids, albumIds, mode, direction, status } = body;
+  const { id, title, description, coverId, photoIds, view, ids, albumIds, mode, direction, status } = body;
   switch (action) {
     case "save-album":
       if (id !== undefined && !validId(id) || !validText(title, 80) || !title.trim() ||
-          !validText(description, 500) || !validIds(photoIds, 5000) ||
+          !validText(description, 500) || !validIds(photoIds, 5000) || (view !== undefined && !validAlbumView(view)) ||
           coverId !== null && (!validId(coverId) || !photoIds.includes(coverId))) throw invalid();
-      return ["save_album", { ...(id && { id }), title: title.trim(), description: description.trim(), coverId, photoIds }];
+      return ["save_album", { ...(id && { id }), title: title.trim(), description: description.trim(), coverId, photoIds,
+        ...(view !== undefined && { view }) }];
     case "delete-album":
       if (!validId(id)) throw invalid();
       return ["delete_album", { id }];
@@ -2538,19 +2564,29 @@ export function photoSharingHandler({ createClient, url: configuredUrl, serviceK
     ]);
     const album = visible === true ? await state("list", { approvedOnly: true }) : [];
     const prefs = settings.albumPreferences ?? defaultAlbumPreferences;
-    const approved = new Set(album.map(row => row.id));
-    const populated = new Set(album.flatMap(row => row.albumIds || []));
+    // Settings and photos are separate reads. Intersect each saved order and
+    // cover with the current visible membership before returning any IDs.
+    const members = new Map<string, Set<string>>();
+    for (const photo of album) {
+      for (const id of photo.albumIds || []) {
+        if (!members.has(id)) members.set(id, new Set());
+        members.get(id)!.add(photo.id);
+      }
+    }
     // Upload-only guests need the titles for suggestions, never covers, descriptions or photo IDs.
     const albums = prefs.albumsEnabled ? (settings.albums || [])
-      .filter(({ id }) => populated.has(id) || uploadAllowed && prefs.allowSuggestions)
-      .map(({ id, title, description, coverId }) => ({
-        id, title, ...(populated.has(id) && { description, coverId: coverId && approved.has(coverId) ? coverId : null }),
-      })) : [];
+      .filter(({ id }) => members.has(id) || uploadAllowed && prefs.allowSuggestions)
+      .map(({ id, title, description, coverId, view, photoIds }) => {
+        const visibleIds = members.get(id);
+        if (!visibleIds) return { id, title };
+        return { id, title, description, coverId: coverId && visibleIds.has(coverId) ? coverId : null,
+          view, photoIds: photoIds?.filter(photoId => visibleIds.has(photoId)) };
+      }) : [];
     return {
       settings: {
         mode: settings.mode, uploadsOpen: uploadAllowed === true, guestAlbumVisible: visible === true,
         maxPerHousehold: settings.maxPerHousehold, uploadPreferences: readUploadPreferences(settings),
-        albumPreferences: prefs, albums,
+        albumPreferences: prefs, albums, ...(visible === true && { galleryPreferences: settings.galleryPreferences }),
       },
       photos: await Promise.all(album.map(row => photoSummary(row, audience, albumViewer, prefs))),
       remaining: Math.max(0, settings.maxPerHousehold - own.length),
@@ -2618,7 +2654,8 @@ export function photoSharingHandler({ createClient, url: configuredUrl, serviceK
       if (!body.settings || typeof body.settings !== "object" || Array.isArray(body.settings) ||
           Object.keys(body.settings).some(field => !["mode", "storagePlan", "uploadsOpen", "uploadsBeforeRsvp",
             "uploadsAfterRsvp", "guestAlbumVisible",
-            "guestAlbumBeforeRsvp", "guestAlbumAfterRsvp", "maxPerHousehold", "uploadPreferences", "albumPreferences"].includes(field)) ||
+            "guestAlbumBeforeRsvp", "guestAlbumAfterRsvp", "maxPerHousehold", "uploadPreferences", "albumPreferences", "galleryPreferences"].includes(field)) ||
+          Object.hasOwn(body.settings, "galleryPreferences") && !validGalleryPreferences(body.settings.galleryPreferences) ||
           Object.hasOwn(body.settings, "albumPreferences") && !validAlbumPreferences(body.settings.albumPreferences) ||
           Object.hasOwn(body.settings, "uploadPreferences") && !validUploadPreferences(body.settings.uploadPreferences) ||
           Object.hasOwn(body.settings, "storagePlan") && (!validStoragePlan(body.settings.storagePlan) || Object.hasOwn(body.settings, "mode")))

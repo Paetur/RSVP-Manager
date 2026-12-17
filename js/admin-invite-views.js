@@ -6,7 +6,7 @@
   const quick = {
     combined: ["sent", "seen", "awaiting", "replied", "food-pending"],
     delivery: ["needs-draft", "review", "ready", "sent", "seen", "unseen"],
-    responses: ["awaiting", "replied", "incomplete", "food-pending", "food-confirmed"],
+    responses: ["awaiting", "partial", "replied", "incomplete", "food-pending", "food-confirmed"],
   };
   const compact = { combined: ["seen", "awaiting"], delivery: ["sent", "seen"], responses: ["awaiting", "replied"] };
   const categories = { delivery: "Invitation", visits: "Visits", reply: "RSVP", food: "Food" };
@@ -21,11 +21,11 @@
     return stamps.reduce((latest, value) => Date.parse(value) > (Date.parse(latest) || 0) ? value : latest, null);
   }
   function foodStatus(model, stage) {
-    const h = model.h;
-    if (stage === "interest") return typeof h.food_interest === "boolean" ? "food-confirmed" : "food-pending";
+    if (!model.food.eligible) return null;
+    if (stage === "interest") return typeof model.food.interest === "boolean" ? "food-confirmed" : "food-pending";
     if (stage !== "selection") return null;
-    if (h.food_confirmed === true) return "food-confirmed";
-    return h.food === true ? "food-pending" : null;
+    if (model.food.confirmed) return "food-confirmed";
+    return model.h.food === true ? "food-pending" : null;
   }
 
   function create({ R, T, render, resetFilters, counters }) {
@@ -157,10 +157,11 @@
         ["sent", "Sent", "delivery", r => r.sent],
         ["unseen", "interface.messages.invites_unseen", "visits", r => !r.seen && (r.ready || r.sent)],
         ["seen", "Seen", "visits", r => r.seen],
-        ["awaiting", "Waiting", "reply", r => r.sent && !r.replied && !r.answers],
+        ["awaiting", "Waiting", "reply", r => r.sent && !r.replied && !r.partial && !r.answers],
+        ["partial", "interface.messages.session_partial_reply", "reply", r => r.partial],
         ["replied", "Replied", "reply", r => r.replied],
-        ["incomplete", "Incomplete", "reply", r => !r.replied && !!r.answers],
-        ["not-sent", "Not sent", "reply", r => !r.sent && !r.replied && !r.answers],
+        ["incomplete", "Incomplete", "reply", r => !r.replied && !r.partial && !!r.answers],
+        ["not-sent", "Not sent", "reply", r => !r.sent && !r.replied && !r.partial && !r.answers],
       ];
       if (foodStage) for (const [key, label] of [["food-pending", "Food pending"], ["food-confirmed", "Food confirmed"]]) {
         items.push([key, label, "food", r => foodStatus(r, foodStage) === key]);

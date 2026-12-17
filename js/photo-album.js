@@ -34,6 +34,64 @@
     return date ? R.formatDate(date.day, language) : "—";
   }
 
+  const galleryDefaults = Object.freeze({
+    open: "home", order: "custom", group: "both", sort: "taken", dir: "asc", size: "medium", allow: false,
+  });
+  const galleryOptions = {
+    open: { home: "Albums", all: "All photos" },
+    order: { custom: "Organizer order", alpha: "Alphabetical", recent: "Recently updated" },
+    group: { both: "Album and date", album: "Album", day: "Date", none: "None" },
+    sort: { taken: "Date taken", upload: "Date uploaded", approve: "Date approved" },
+    dir: { asc: "Oldest first", desc: "Newest first" },
+    size: { small: "Small", medium: "Medium", large: "Large" },
+  };
+
+  function galleryDate(photo, sort) {
+    if (sort === "upload" || sort === "approve") return Date.parse(sort === "upload" ? photo.uploadedAt : photo.approvedAt);
+    return captureDate(photo.attribution?.takenAt ?? photo.takenAt)?.time ?? NaN;
+  }
+
+  function sortGalleryPhotos(photos, rule, photoIds = []) {
+    if (rule.sort === "manual") {
+      const rank = new Map(photoIds.map((id, index) => [id, index]));
+      return [...photos].sort((a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size));
+    }
+    // Preserve incoming order for ties and leave undated photos last in either direction.
+    const direction = rule.dir === "desc" ? -1 : 1;
+    const times = new Map(photos.map(photo => [photo, galleryDate(photo, rule.sort)]));
+    return [...photos].sort((a, b) => {
+      const x = times.get(a), y = times.get(b);
+      return Number.isFinite(x) && Number.isFinite(y) ? direction * compare(x, y)
+        : Number(Number.isFinite(y)) - Number(Number.isFinite(x));
+    });
+  }
+
+  function galleryAlbums(photos, albums, order, language) {
+    const byId = new Map(albums.map(item => [item.id, { item, photos: [], recent: 0 }]));
+    for (const photo of photos) for (const id of photo.albumIds || []) {
+      const group = byId.get(id);
+      if (!group) continue;
+      group.photos.push(photo);
+      group.recent = Math.max(group.recent, Date.parse(photo.approvedAt) || Date.parse(photo.uploadedAt) || 0);
+    }
+    const groups = [...byId.values()].filter(group => group.photos.length);
+    if (order === "alpha") {
+      const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
+      groups.sort((a, b) => collator.compare(a.item.title, b.item.title));
+    } else if (order === "recent") groups.sort((a, b) => b.recent - a.recent);
+    return groups;
+  }
+
+  function gallerySections(photos, albums, rule, language) {
+    const sorted = sortGalleryPhotos(photos, rule);
+    if (!albums.length || !["album", "both"].includes(rule.group)) return [{ item: null, photos: sorted }];
+    const remaining = new Set(sorted);
+    const groups = galleryAlbums(sorted, albums, rule.order, language);
+    for (const group of groups) group.photos = group.photos.filter(photo => remaining.delete(photo));
+    if (remaining.size) groups.push({ item: null, photos: [...remaining] });
+    return groups.filter(group => group.photos.length);
+  }
+
   function groupsByDate(photos, { R, T, language, timeZone }) {
     const dates = photos.map(photo => {
       const timestamp = uploadDate(photo);
@@ -198,7 +256,7 @@
   }
 
   function openPhoto({ R, T, photoId, getPhotos, trigger, key, allowDownload = false,
-    getDownloadSrc, getReviewDetails, getReviewActions, getDiscussion, preserveAdminImage = false }) {
+    getDownloadSrc, getReviewDetails, getReviewActions, getDiscussion, onSlideshow, preserveAdminImage = false }) {
     const popups = window.RSVP_POPUPS;
     const available = () => getPhotos().filter(photo => photo.src);
     if (!popups || popups.get(key) || !available().some(photo => photo.id === photoId)) return;
@@ -388,6 +446,11 @@
       move(step);
     }, true);
     if (getReviewActions && !getReviewDetails) actions.append(reviewActions);
+    if (onSlideshow) {
+      const play = R.dom("button", { type: "button", class: "btn secondary" }, T("Slideshow"));
+      play.addEventListener("click", () => onSlideshow(play, currentId));
+      actions.append(play);
+    }
     if (allowDownload || getDownloadSrc) actions.append(download);
     actions.append(close);
     frame.append(picture, previous, next);
@@ -405,5 +468,6 @@
   }
 
   window.RSVP_PHOTO_ALBUM = Object.freeze({ groups, groupsByDate, orderedPhotos, photoGroupLabel, createGroupMenu,
-    captureDate, captureDateLabel, openPhoto, adminMediaIdentity });
+    captureDate, captureDateLabel, openPhoto, adminMediaIdentity, glyph, galleryDefaults, galleryOptions, galleryDate,
+    sortGalleryPhotos, galleryAlbums, gallerySections });
 })();

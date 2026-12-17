@@ -93,6 +93,8 @@ jobs:
           node tests/item-lifecycle-db.cjs
           node tests/invitation-customization-db.cjs
           node tests/guest-feedback-gateway.cjs
+          node tests/guest-session-food-db.cjs && node tests/admin-session-food-db.cjs
+          node tests/household-food-access-db.cjs
           node tests/normalized-translations.cjs && node tests/languages-backup-db.cjs && node tests/food-choice-db.cjs && node tests/other-db.cjs
           node tests/household-management-db.cjs
           node tests/guest-contacts-db.cjs
@@ -184,6 +186,7 @@ jobs:
           node tests/admin-database-browser.cjs
           node tests/privacy-cleanup-browser.cjs
           node tests/experimental-interface-browser.cjs
+          node tests/transport-interface-browser.cjs
           node tests/invites-order-browser.cjs
       - name: Test local task edits, food expansion and icon pop-ups
         run: |
@@ -197,8 +200,11 @@ jobs:
           node tests/invites-actions-layout-browser.cjs
           node tests/invites-views-browser.cjs
           node tests/invites-followup-browser.cjs
+          node tests/invite-popup-actions-browser.cjs
           node tests/admin-planning-browser.cjs
           node tests/admin-ui-cleanup-browser.cjs
+          node tests/admin-session-deadlines-browser.cjs
+          node tests/admin-session-food-browser.cjs
       - name: Test compact food, language categories and task sheet
         run: node tests/food-language-tasks-browser.cjs
       - name: Test household food access and session invitation tabs
@@ -225,7 +231,7 @@ jobs:
       - name: Test Food editing, category dropdowns and translation draft retention
         run: node tests/invitation-customization-browser.cjs && node tests/invites-overview-browser.cjs && node tests/food-groups-browser.cjs && node tests/food-list-state-browser.cjs && node tests/notification-preferences-browser.cjs && node tests/food-editing-browser.cjs && node tests/item-controls-browser.cjs && node tests/group-controls-browser.cjs
       - name: Test guest companions, food groups, categories and time preferences
-        run: node tests/guest-feedback-browser.cjs && node tests/guest-rsvp-food-browser.cjs
+        run: node tests/guest-feedback-browser.cjs && node tests/guest-rsvp-food-browser.cjs && node tests/guest-session-deadlines-browser.cjs && node tests/guest-session-food-browser.cjs
       - name: Test the published guest journey with a disposable database
         run: node --experimental-strip-types tests/published-guest-journey-browser.cjs
       - name: Test the organizer's guest response display setting

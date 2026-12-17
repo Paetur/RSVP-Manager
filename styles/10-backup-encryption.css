@@ -101,22 +101,6 @@
 :is(#adminApp, .hosted-backends) .database-backend-toolbar > select {
   flex: 1 1 14rem;
   min-width: 0;
-  -webkit-appearance: none;
-  appearance: none;
-  padding-inline-end: 32px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 16px) center, calc(100% - 12px) center;
-  background-size: 4px 4px;
-  background-repeat: no-repeat;
-}
-@media (forced-colors: active) {
-  :is(#adminApp, .hosted-backends) .database-backend-toolbar > select {
-    appearance: auto;
-    padding-inline-end: 12px;
-    background-image: none;
-  }
 }
 .database-backend-profiles :is(input, select) {
   font-size: 0.875rem;

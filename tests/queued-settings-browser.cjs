@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { createPublicFoodHarness, routeSyntheticSdk } = require('./helpers/public-browser-site.cjs');
 const { refreshFixture, selectInterfaceSettingsTab } = require('./helpers/admin-toolbar.cjs');
+const { expandInvitedHousehold, closeHouseholdPopup, openHouseholdPopup } = require('./helpers/household-popups.cjs');
 const { server, mock, extra, cleanup } = createPublicFoodHarness('queued-settings');
 (async () => {
  await new Promise(r => server.listen(0,'127.0.0.1',r));
@@ -13,8 +14,12 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness('queued-setting
   await page.addInitScript(()=>{if(window.top!==window)return;localStorage.setItem('rsvp-interface-language','en');});
   const seed=`
 Object.assign(fixtures.event_settings[0],{guest_title_visibility:{},show_repeated_surname:true,guest_interface_modes:{},guest_design:null,guest_background:null,guest_theme_toggle:true,guest_theme_default:'dark',notification_preferences:null,food_enabled:true,food_stage:'interest'});
-window.__named=[{id:'99999999-1111-4111-8111-111111111111',name:'Shared invitation',channels:['manual','email','whatsapp'],versions:{en:{subject:'{event_name}',body:'Hello {household_name}: {invitation_link}',message_image:null,context_venue_id:null,context_session_id:null}}}];
+const contact=fixtures.guests.find(g=>g.household_id===h2&&!g.is_child);
+Object.assign(fixtures.households.find(h=>h.id===h2),{language:'en',primary_guest_id:contact.id});
+Object.assign(contact,{email:'example@example.invalid',preferred_contact_method:'email'});
+window.__named=[{revision:'original',language_tags:['en'],id:'99999999-1111-4111-8111-111111111111',name:'Shared invitation',channels:['manual','email','whatsapp'],versions:{en:{subject:'{event_name}',body:'Hello {household_name}: {invitation_link}',message_image:null,context_venue_id:null,context_session_id:null}}}];
 const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
+ if(name==='admin_backup_restore_options')return {data:{destination_empty:window.__emptyRestoreDestination,destination_unpublished:true,same_installation:args.p_source_installation_id==='11c9efb8-18d7-4c22-819b-d8144cb5090f'}};
  if(name==='admin_save_guest_interface'){const e=fixtures.event_settings[0];e.guest_interface_modes[args.p_mode]={...e.guest_interface_modes[args.p_mode],...args.p_values};window.__modeSave=args;return {data:null};}
  if(name==='admin_save_invitation_template'){const id=args.p_id||crypto.randomUUID();window.__named=window.__named.filter(t=>t.id!==id);window.__named.push({id,...args.p_values});return {data:id};}
  if(name==='admin_delete_invitation_template'){window.__named=window.__named.filter(t=>t.id!==args.p_id);return {data:null};}
@@ -25,7 +30,7 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.waitForFunction(()=>document.querySelector('#inviteOverviewCounts .invite-stat-row'));
   assert.deepEqual(errors,[]);
   assert.equal(await page.locator('[data-panel=invites]').isVisible(),true,'Invites remains the default work tab');
-  assert.deepEqual(await page.locator('.admin-main-tabs [data-tab]').evaluateAll(ns=>ns.slice(0,3).map(n=>n.dataset.tab)),['overview','events','invites']);
+  assert.deepEqual(await page.locator('.admin-main-tabs [data-tab]').evaluateAll(ns=>ns.slice(0,3).map(n=>n.dataset.tab)),['invites','events','venues']);
   await page.locator('[data-tab=events]').click();
   assert.equal(await page.locator('[data-panel=events] #eventSettingsForm').count(),1);
   assert.equal(await page.locator('[data-panel=events] #planningConfigHost').count(),1);
@@ -48,9 +53,9 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.locator('[data-settings-tab=interface]').click();
   assert.equal(await page.getByRole('heading',{name:'Landing page',exact:true}).count(),1);
   assert.equal(await page.locator('.guest-interface-modes').count(),0);
-  assert.equal(await page.locator('details.guest-appearance-preview').evaluate(n=>n.open),false);
+  assert.equal(await page.locator('[data-settings-panel=interface] details.guest-appearance-preview').evaluate(n=>n.open),false);
   for (const mode of ['phone','wide']) {
-    await page.locator('[data-appearance-mode='+mode+']').click();
+    await page.locator('button[data-appearance-mode='+mode+']').click();
     const card=page.locator('[data-settings-card="guest-customization:'+mode+'"]');
     await card.locator('.local-editor-pencil').click();
     await card.getByLabel('Guest name placement',{exact:true}).selectOption(mode==='phone'?'inline':'above');
@@ -63,6 +68,8 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   const eventMessages=page.locator('#settingsEventMessages #notificationSettingsHost');
   assert.equal(await eventMessages.locator('details.notification-settings-disclosure').count(),0);
   assert.equal(await eventMessages.locator(':scope > .settings-card-heading').isVisible(),true);
+  assert.equal(await eventMessages.locator('button[data-notification-mode=wide]').getAttribute('aria-selected'),'true');
+  await eventMessages.locator('button[data-notification-mode=phone]').click();
   assert.equal(await eventMessages.locator('[data-settings-card="notification-preferences:phone"] form').isVisible(),true);
   assert.equal(await eventMessages.locator('.local-editor-pencil').count(),0);
   await page.locator('[data-settings-tab=templates]').click();
@@ -70,7 +77,7 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.locator('.invitation-template .local-editor-pencil').first().click();
   const independent=page.locator('[data-form-key="invitation-template:99999999-1111-4111-8111-111111111111"]');
   await independent.locator('textarea').first().fill('Retained independent draft: {invitation_link}');
-  await page.locator('summary[data-add-template]').click();
+  await page.locator('details.template-create > summary').click();
   const newForm=page.locator('[data-form-key="invitation-template:new"]');
   assert.equal(await newForm.locator('[data-template-choice=languages] summary').innerText(),'None selected');
   await newForm.locator('[data-template-choice=options] summary').click();
@@ -88,11 +95,19 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   assert.equal(await independent.locator('button[type=submit]').isEnabled(),true);
   await independent.locator('[data-discard]').click();
   await page.locator('[data-settings-tab=backups]').click();
+  await page.locator('#databaseTabRestore').click();
   const destinations=page.locator('#backupRestoreDestination');
+  assert.equal(await destinations.isVisible(),false);
   for (const choice of ['clean','replace','restart','wipe']) {
-    await destinations.locator('input[value='+choice+']').check();
-    assert.equal(await destinations.locator('input:checked').count(),1);
-    assert.equal(await destinations.locator('input:checked').inputValue(),choice);
+    await page.evaluate(empty=>window.__emptyRestoreDestination=empty,choice==='clean');
+    const backup={format:'rsvp-application-backup',version:3,checksum:'synthetic',payload:{
+      installation_id:choice==='replace'?'11c9efb8-18d7-4c22-819b-d8144cb5090f':'22c9efb8-18d7-4c22-819b-d8144cb5090f',
+      selection:{mode:choice==='restart'?'template':'backup',sections:['households'],include_logs:false},
+      tables:{'public.event_settings':[{event_name:'Sample recovery'}]}}};
+    await page.locator('#backupFile').setInputFiles({name:choice+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
+    await page.locator('#backupRestoreDestination[data-restore-operation='+choice+']').waitFor();
+    assert.equal(await destinations.count(),1);
+    assert.equal(await page.locator('#restoreBackupAction').isEnabled(),true);
   }
   assert.equal(await page.locator('#backupRestoreMode').count(),0);
   await page.locator('[data-settings-tab=templates]').click();
@@ -115,34 +130,54 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.setViewportSize({width:1200,height:1000});
   await page.locator('#mainSectionToggle').click();
   await page.locator('[data-tab=invites]').click();
-  const row=page.locator('[data-invite-household]').first();
-  assert.deepEqual(await row.locator(':scope > summary .invite-row-actions > *').evaluateAll(ns=>ns.map(n=>n.className.includes('invite-create')?'+':n.className.includes('invite-preview')?'eye':'edit')),['+','eye','edit']);
-  await row.locator('.invite-create').click();
-  await page.getByRole('dialog',{name:'Choose template',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Shared invitation',exact:true}).click();
-  await row.locator('.invite-household-content .delivery-message').first().waitFor();
-  assert.match(await row.locator('.delivery-message').first().textContent(),/Hello/);
-  assert.equal(await page.getByRole('dialog',{name:'Invitation delivery',exact:true}).count(),0);
-  const messagesHousehold=await page.evaluate(()=>{
+  const messagesHousehold=await page.evaluate(()=>h2);
+  const row=page.locator('[data-invite-household="'+messagesHousehold+'"]');
+  const expanded=await expandInvitedHousehold(row);
+  assert.deepEqual(await expanded.locator('[data-expanded-popup-action]').evaluateAll(ns=>ns.map(n=>n.dataset.expandedPopupAction)),['household','invitation','rsvp','preview']);
+  const dialog=await openHouseholdPopup(page,row,'invitation');
+  await dialog.locator('[data-invite-action=draft]').click();
+  const picker=page.getByRole('dialog',{name:'Invitation templates',exact:true});
+  await picker.waitFor();
+  assert.equal(await picker.locator('.invite-template-option').count(),2);
+  await picker.getByRole('button',{name:'Shared invitation',exact:true}).click();
+  await page.waitForFunction(()=>fixtures.invitation_send_queue.length===1);
+  await dialog.locator('[data-invite-action-state]').filter({hasText:/^Draft$/}).waitFor();
+  await picker.waitFor({state:'hidden'});
+  assert.match(await page.evaluate(()=>fixtures.invitation_send_queue[0].message_body),/Hello/);
+  await closeHouseholdPopup(dialog);
+  await page.evaluate(()=>{
     fixtures.invitation_send_queue=fixtures.invitation_send_queue.filter(item=>item.household_id!==h2);
-    fixtures.household_contacts.push({id:crypto.randomUUID(),household_id:h2,is_household_primary:true,contact_type:'phone',contact_value:'+15555550101',preferred_method:null});
-    window.__named.push({id:crypto.randomUUID(),name:'Messages invitation',channels:['messages'],language_tags:['en'],versions:{en:{body:'Messages template: {invitation_link}'}}});
-    return h2;
+    Object.assign(contact,{mobile:'+15555550101',preferred_contact_method:null,email:null});
+    window.__named.push({id:crypto.randomUUID(),revision:'messages',name:'Messages invitation',channels:['messages'],language_tags:['en'],versions:{en:{body:'Messages template: {invitation_link}'}}});
   });
   await refreshFixture(page);
-  await page.locator('[data-invite-household="'+messagesHousehold+'"] .invite-create').click();
-  await page.getByRole('button',{name:'Messages invitation',exact:true}).click();
-  await page.waitForFunction(id=>fixtures.invitation_send_queue.some(item=>item.household_id===id&&item.channel==='sms'&&item.message_body.startsWith('Messages template:')),messagesHousehold);
-  const fields=page.locator('.invite-shown-fields');await fields.locator('summary').click();
-  await fields.locator('button[data-value=recipient]').click();
-  assert.equal(await page.locator('.invite-overview-recipient').count(),0);
+  await page.waitForFunction(()=>!document.getElementById('refreshButton').disabled);
+  const messages=await openHouseholdPopup(page,row,'invitation');
+  await messages.locator('[data-invite-action=draft]').click();
+  await page.waitForFunction(()=>fixtures.invitation_send_queue.length===1);
+  await messages.locator('[data-invite-action-state]').filter({hasText:/^Draft$/}).waitFor();
+  assert.equal(await picker.count(),0);
+  assert.equal(await page.evaluate(()=>fixtures.invitation_send_queue.some(item=>item.household_id===h2&&item.channel==='sms'&&item.message_body.startsWith('Messages template:'))),true);
+  await closeHouseholdPopup(messages);
+  await page.locator('#settingsToggle').click();
+  await selectInterfaceSettingsTab(page,'invites');
+  await page.locator('#inviteScreenTabs [data-invite-screen=desktop]').click();
+  await page.locator('#inviteRowsPreference input[value="1"]').check();
+  await page.locator('#inviteDefaultFields input[data-invite-default-field=recipient]').uncheck();
+  await page.locator('#saveInvitesAppearance').click();
+  await page.locator('#invitesAppearanceStatus[data-state=saved]').waitFor({state:'attached'});
+  await page.locator('#mainSectionToggle').click();
+  assert.equal(await page.locator('#inviteRows .invite-overview-recipient').count(),0);
   await page.evaluate(()=>{fixtures.event_settings[0].is_published=true;const h=fixtures.households.find(h=>h.id===h2);fixtures.invitation_send_queue=[{id:'synthetic-draft',household_id:h.id,channel:'manual',status:'draft',revision:1,created_at:'2026-11-15T12:00:00Z',updated_at:'2026-11-15T12:00:00Z',invitation_code_snapshot:h.invite_code,recipient_snapshot:{contact_name:'Example'},message_body:'Hello synthetic guest'}]});
   await refreshFixture(page);
-  await page.waitForFunction(()=>!document.querySelector('.invite-preview'));
-  assert.equal(await page.locator('.invite-edit-household').count(),0);
-  await page.locator('.invite-share').click();
-  await page.locator('#inviteRows [data-delivery-id=synthetic-draft]').waitFor();
-  assert.equal(await page.getByRole('dialog',{name:'Invitation delivery',exact:true}).count(),0);
+  await page.waitForFunction(()=>!document.getElementById('refreshButton').disabled);
+  const publishedRow=page.locator('[data-invite-household="'+messagesHousehold+'"]');
+  const actions=await expandInvitedHousehold(publishedRow);
+  assert.equal(await actions.locator('.invite-edit-household').isVisible(),true);
+  assert.equal(await actions.locator('.invite-preview').isVisible(),true);
+  const invitation=await openHouseholdPopup(page,publishedRow,'invitation');
+  await invitation.locator('[data-delivery-id=synthetic-draft]').waitFor({state:'attached'});
+  await closeHouseholdPopup(invitation);
   await page.locator('[data-tab=food]').click();
   const food=page.locator('.food-compact-item').first();
   await food.getByRole('button',{name:'Edit food item',exact:true}).click();
@@ -165,6 +200,6 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   if(process.env.RSVP_LAYOUT_PREVIEW)await household.screenshot({path:process.env.RSVP_LAYOUT_PREVIEW+'/household-reading.png'});
   await household.locator(':scope>summary').click();assert.equal(await household.locator(':scope>summary').innerText(),caption);
   assert.deepEqual(errors,[]);
-  console.log('PASS real UI: Events/Application navigation and editor ownership, default Invites, Phone/Wide name settings, named multi-service Add, + chooser/order/published hide/share, shown columns, singleton Food popup.');
+  console.log('PASS real UI: Events/Application navigation and editor ownership, default Invites, Phone/Wide name settings, named multi-service Add, restore routes, expanded actions, template picker and single-match drafts, shown columns, singleton Food popup.');
  } finally {await browser.close();await new Promise(r=>server.close(r));cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});

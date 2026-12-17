@@ -1,43 +1,55 @@
 # Replying to an invitation
 
-Open the private invitation link your organizer sent you. You do not need an administrator account. Without a valid invitation, the page asks for a code and does not reveal event details. Keep the link private: it gives access to your household’s invitation.
+Open the invitation link your organizer sent you. You do not need an administrator account. If you see the code entry page, enter the invitation code to see the event details. Keep the link and code private. Anyone with either can open your household’s invitation.
 
 ## Attendance
 
-1. Review your household’s sessions. The link opens in your household’s language. If you choose another language, this browser remembers it for this invitation.
-2. Answer separately for each invited person and session using the inline choices. Adults appear before children.
+The invitation opens in your household’s language. If you choose another language, this browser remembers it for this invitation.
 
-   ![A guest attending the ceremony and declining the reception, with Review responses pinned at the bottom](images/ipad-guest-invitation.png)
-3. Use the down arrow after RSVP to check for missing attendance answers and move to the next section. When **Food coordination** asks for a Yes or No, its down arrow checks that answer before continuing.
+1. Check each session’s local time and **RSVP by** deadline, if shown. If your sessions fall on one day or consecutive days, you’ll see the date or range under the headline. For dates farther apart, check each session.
+2. Choose **Attending** or **Not attending** for each invited person. Adults appear before children. If you can reply in stages, leave a session blank to answer it later. **Reply later** clears the choices for that session.
+
+   ![Ceremony and Sunday brunch with different RSVP deadlines, Reply later buttons and Review responses at the bottom](images/ipad-guest-invitation.png)
+3. Use the down arrow after RSVP to check for missing attendance answers and move to the next section. If **Food coordination** is part of the RSVP, its down arrow checks your food answer too.
 4. Open **RSVP comment** below the questions if you want to share dietary requirements or another message.
-5. When RSVP and the food question both need an answer, choose **Review responses** at the bottom of the screen. The button stays visible as you scroll. Check both answers, then choose **Submit responses** to save and lock them together. Use **Edit answers** to return to your choices. On phones, these two actions also stay at the bottom of the screen.
+5. If your invitation combines RSVP and food, choose **Review responses** at the bottom of the screen. The button stays visible as you scroll. Check both answers, then choose **Submit responses** to save and lock them together. Use **Edit answers** to return to your choices. On phones, these two actions also stay at the bottom of the screen.
 
    ![Review of two session answers and the food answer, with Submit responses and Edit answers](images/ipad-rsvp-review.png)
 
-When only RSVP needs an answer, choose **Review RSVP** at the bottom of the screen, then **Confirm RSVP**. Your household comment is visible to your household and authorized administrators.
+If food is separate or only RSVP needs an answer, choose **Review RSVP** at the bottom of the screen, then **Confirm RSVP**. Your household comment is visible to your household and authorized administrators.
 
 Before your first submission, **Add person** lets you add someone to your household while the response window is open. You can indicate whether they are a child. They follow the household’s session invitations, so review their replies too. Contact the organizer if the response window has closed.
 
-Submitting locks your household’s RSVP. If you need help replying, contact the organizer, who can submit for your household. Contact them to change attendance or add someone after submission. Use your original invitation link to see the current replies.
+### Replying in stages
 
-Each session shows its welcome message, address and local time. The map thumbnail and **Map & directions** caption open the venue’s directions. Maps need an internet connection.
+If your invitation says you can reply to one or more sessions now, answer for everyone invited to each session you choose. Check the review before submitting. Only the sessions listed there will be confirmed. Return through the same link to answer the others before their deadlines.
 
-After you confirm, the welcome and event date stay visible in **Personal invitation**. Check **Venue** for the address, map and time of each session someone in your household is attending or that requires no reply.
+If the organizer invites you to another session after you reply, open the same private link again. Your earlier replies and food selections are saved. Answer the new questions and confirm them. A session without an RSVP question needs no action.
+
+Confirmed answers stay locked. Missing a deadline leaves that session unanswered. You can still reply to sessions that remain open. Contact the organizer for a late reply, a change to a confirmed answer or help adding someone after your first submission.
+
+### Finding the schedule after you reply
+
+Once you’ve finished replying, **Venue** under **Personal invitation** lists each session’s date and local time. It includes sessions someone in your household is attending and sessions that need no reply. If everyone declined every session, open **RSVP** to see the dates with your saved answers.
+
+Open **Venue** for addresses and maps. If the organizer keeps responses expanded, you’ll find the dates, times and addresses in the session details. Tap the map thumbnail or **Map & directions** to open directions. Maps need an internet connection.
 
 ## Food
 
-If offered, choose **I can bring food** or **I can’t bring food**. When RSVP is due too, include both answers in **Submit responses**. When only the food question needs an answer, select **Confirm food answer**. You can change your choice before saving. The saved answer records your household’s interest.
+Each menu can have its own deadline. **Requested by** is a reminder. **Closes on** gives the cutoff for submitting your choices. After closing you can still see saved choices and answer other open menus.
 
-If every invited person declines every session they were invited to, the food question and choices are skipped. Review shows when an unanswered food question will be saved as **No** on confirmation. Saved food answers and existing commitments are kept.
+Choose **I can bring food** or **I can’t bring food**. If your invitation combines food and RSVP, save both with **Submit responses**. Otherwise, select **Confirm food answer** for each menu. A **Shared event menu** needs one answer for all the sessions listed under it. Saying yes records your household’s interest. You’ll reserve dishes separately.
+
+If everyone declines a session, its food choices disappear unless you’ve already reserved dishes. A shared menu stays available while someone may still attend another session that uses it. If everyone declines all sessions, you can submit your RSVP without answering a food question. Review shows when an unanswered food question will be saved as **No** on confirmation. Your saved food answers and existing commitments remain in place.
 
 Contact the organizer to change a saved food answer. They can also help adjust any dishes you’ve already confirmed.
 
-When the organizer opens food choices, use your original invitation link. If your household has food access, has confirmed attendance and answered Yes, look for **Choose food to bring**. Open **RSVP** above the menu to check who is attending each session. The menu groups available items by category.
+When the organizer opens food choices, use your original invitation link. Look for **Choose food to bring** or open the session menu you answered yes to. Open **RSVP** to check who is attending each session. The menu groups available items by category.
 
-- Check the item’s guest note, total need and remaining availability. Set the quantity, then click its box to reserve that quantity; click again to remove it while editing is allowed. Changing the quantity of a selected item updates its reservation immediately.
+- Check the item’s guest note, total need and remaining availability. Set the quantity, then click its box to reserve that quantity. Click again to remove it while editing is allowed. Changing the quantity of a selected item updates its reservation immediately.
 - A **Food Group** reserves one unit of **every listed member** together. If any member is unavailable, the group cannot be selected.
 - Guest notes appear beside the quantity information. Open details for recipes. An unavailable item may no longer appear.
-- Choose **Review food selections**, check names and quantities, then select **Confirm food choices**. **Back to edit** keeps your reservations so you can adjust them.
+- Choose **Review food selections**, check names and quantities, then select **Confirm food choices**. **Back to edit** keeps your reservations so you can adjust them. Repeat for each menu you’re contributing to.
 - If confirmation fails, check the message beside **Confirm food choices** and try again.
 
 Return to your invitation link and open **Food** if it’s folded. **You’re bringing** shows the confirmed items and quantities, along with any available **Recipe** links with **Print** and **Close** controls.
@@ -56,9 +68,9 @@ If your link fails, check that it is complete. The event may be unpublished or y
 
 ## Photo Sharing
 
-**Photo Sharing** opens on **Albums** when the hosts have shared named albums. Otherwise, it opens on **All photos**. If only uploads are available, you’ll see the upload form straight away.
+**Photo Sharing** opens on **Albums** or **All photos**, depending on your hosts’ settings. If only uploads are available, you’ll see the upload form straight away.
 
-![Personal invitation with Venue, RSVP and Food folded above Photo Sharing with Albums selected](images/phone-guest-responses-photos.png)
+![Two session dates under Venue, confirmed RSVP and Food answers, and the album covers in Photo Sharing](images/phone-guest-responses-photos.png)
 
 Choose **Upload photos** to check how many photos your household can still share.
 
@@ -80,7 +92,19 @@ For up to an hour after starting an upload, you can edit your own pending photo,
 
 ![Two photos received for review, with the household counter, photographer controls, preparation details and Add a caption](images/phone-guest-photo-uploads.png)
 
-Return through the same invitation to browse a named album or choose **All photos**. You’ll see the albums in the hosts’ order, with the newest upload dates first in each album. A photo in several albums appears once here, under the first matching album. Unassigned photos appear last under **No album**. If there are no named albums, you’ll see photos by upload date.
+### Browse photos
+
+Return through the same invitation to browse a named album or choose **All photos**. Each photo appears once in **All photos**, even if your hosts placed it in several albums.
+
+If your hosts let you change the view, open **View options** on a phone. On wider screens, the controls appear above the photos.
+
+- In **Albums**, use **Sort by** to see the hosts’ order, an alphabetical list or recently updated albums first.
+- In an album or **All photos**, sort by the date taken, uploaded or approved. Choose **Oldest first** or **Newest first** to reverse the order. **Size** changes the thumbnails.
+- In **All photos**, use **Group by** to group photos by album, date or both. Choose **None** for one uninterrupted grid.
+
+Your browser remembers your choices for each view when storage is available. Choose **Restore default view** to return to your hosts’ settings.
+
+Choose **Slideshow** to play the photos in the current order. You can also start from an open photo. Swipe or use the arrow keys to move between photos. Use **Pause** to stay on a photo, choose how many seconds to show each photo, or turn repeat and captions on or off. **Full screen** uses the available window on devices without native full screen support.
 
 **New since your last visit** highlights newly approved photos when you return in the same browser and the hosts have enabled highlights.
 
@@ -92,7 +116,7 @@ Your organizer can allow uploads before your household submits its RSVP, afterwa
 
 When uploads close, the upload form and receipts disappear. You can still browse approved photos if the album is open. If both features are off, the invitation omits **Photo Sharing** entirely.
 
-![The guest gallery showing Albums and All photos when uploads are off](images/phone-guest-uploads-closed.png)
+![All photos with uploads closed and View options open, grouped by album and date and sorted by date taken](images/phone-guest-uploads-closed.png)
 
 ## Invitation appearance for organizers
 

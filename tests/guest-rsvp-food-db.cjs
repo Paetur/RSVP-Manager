@@ -1,4 +1,5 @@
 // New guest comments, quantities and category trees on disposable databases only.
+const { withRecordRevision } = require("./helpers/alpha-database.cjs");
 const { PGlite } = require("@electric-sql/pglite"),
   fs = require("node:fs"),
   assert = require("node:assert/strict");
@@ -313,6 +314,59 @@ async function setup() {
       "SELECT public.admin_save_food_category($1,'Cakes',$2,'Cakes',NULL)",
       [leaf, child],
     );
+    // A partial RSVP locks only its selected sessions and survives backup.
+    const brunchSettings = { session_key: "brunch", name: "Brunch", requires_rsvp: true };
+    const brunch = await v("SELECT public.admin_save_session(null,$1) v", [brunchSettings]);
+    const saveBrunch = async patch => v("SELECT public.admin_save_session($1,$2) v", [
+      brunch, await withRecordRevision(db, "sessions", brunch, { ...brunchSettings, ...patch }),
+    ]);
+    await logout();
+    const family = await v("INSERT INTO public.households(household_name,planning_group_id,language,food) VALUES('Several sessions','general','en',true) RETURNING id v");
+    const people = (await db.query("INSERT INTO public.guests(household_id,first_name) VALUES($1,'Alex'),($1,'Chris') RETURNING id", [family])).rows;
+    const invite = await v("SELECT invite_code v FROM public.households WHERE id=$1", [family]);
+    await db.query("INSERT INTO public.household_session_defaults VALUES($1,$2,true),($1,$3,true)", [family,sid,brunch]);
+    const later = people.map(({ id }) => ({ guest_id: id, session_id: brunch, status: "attending" }));
+    const earlier = people.map(({ id }) => ({ guest_id: id, session_id: sid, status: "declined" }));
+    const submit = rows => v("SELECT public.submit_household_rsvp($1,gen_random_uuid(),$2) v", [invite, rows]);
+    const invitation = () => v("SELECT public.get_invitation_v2($1) v", [invite]);
+    assert.equal((await invitation()).household.independent_rsvp, false);
+    await assert.rejects(() => submit(later), /Incomplete or unauthorized/);
+    await login();
+    await assert.rejects(() => saveBrunch({ rsvp_deadline_mode: "custom" }), /deadline_check/);
+    await assert.rejects(() => saveBrunch({ rsvp_deadline_mode: "none", rsvp_deadline: "infinity" }), /deadline_check/);
+    await saveBrunch({ rsvp_deadline_mode: "custom", rsvp_deadline: "2099-10-30T23:00:00+02:00" });
+    await saveBrunch({ name: "Late brunch" }); // Clients without the new fields preserve the deadline.
+    await db.exec("UPDATE public.event_settings SET rsvp_deadline=now()-interval '1 day' WHERE id=1");
+    const preview = await v("SELECT public.admin_guest_preview(NULL,true)->'invitation' v");
+    assert.equal(preview.invitations.find(row => row.session_id === brunch).can_submit_rsvp, true);
+    assert.equal(preview.invitations.find(row => row.session_id === sid).can_submit_rsvp, false);
+    await logout();
+    await db.exec("SET ROLE service_role");
+    const opened = await invitation();
+    assert.ok(opened.household.independent_rsvp && opened.household.can_submit_rsvp);
+    const custom = opened.invitations.find(row => row.session_id === brunch);
+    assert.equal(custom.rsvp_deadline_mode, "custom");
+    assert.equal(new Date(custom.rsvp_deadline).toISOString(), "2099-10-30T21:00:00.000Z");
+    await assert.rejects(() => submit(earlier), /deadline passed/);
+    await assert.rejects(() => submit([...earlier, ...later]), /deadline passed/);
+    await assert.rejects(() => submit(later.slice(0,1)), /Incomplete or unauthorized/);
+    await assert.rejects(() => submit([later[0],later[0]]), /Duplicate response/);
+    await assert.rejects(() => submit([later[0],{ ...later[1], guest_id: guest }]), /Incomplete or unauthorized/);
+    const partialId = "f1111111-2222-4333-8444-555555555555";
+    const submitWithFood = () => v("SELECT public.submit_household_response($1,$2,$3,'Brunch only',true) v", [invite,partialId,later]);
+    const partial = await submitWithFood();
+    assert.ok(partial.rsvp.is_partial && partial.food.interest);
+    assert.ok((await submitWithFood()).rsvp.already_processed);
+    await assert.rejects(() => submit(later), /RSVP is locked/);
+    const waiting = await invitation();
+    assert.equal(waiting.household.rsvp_state, "open");
+    assert.ok(waiting.household.has_partial_rsvp && !waiting.household.can_submit_rsvp && !waiting.household.can_add_guests);
+    assert.ok(waiting.invitations.every(link => link.session_id === brunch ? link.rsvp_locked && link.response === "attending" : !link.rsvp_locked && !link.response));
+    await login();
+    const specific = await v("SELECT public.admin_guest_preview($1,false)->'invitation' v", [family]);
+    assert.deepEqual(specific.household, waiting.household);
+    assert.equal(specific.household.rsvp_comment, "Brunch only");
+    assert.ok(specific.invitations.every(link => link.rsvp_locked === (link.session_id === brunch)));
     const backup = await v("SELECT public.admin_export_backup() v");
     assert.equal(backup.payload.schema_version, "20261114034908");
     assert.equal(
@@ -355,6 +409,25 @@ async function setup() {
       "RESTORE " + backup.payload.tables["public.event_settings"][0].event_name,
     ]);
     await dst.exec("RESET ROLE");
+    const restored = (await dst.query("SELECT app_private.guest_invitation(h) v FROM public.households h WHERE h.id=$1", [family])).rows[0].v;
+    assert.ok(restored.household.has_partial_rsvp);
+    assert.ok(restored.invitations.some(link => link.rsvp_locked && link.rsvp_deadline === custom.rsvp_deadline));
+    await login();
+    await db.query("SELECT public.admin_authorize_late_rsvp($1,now()+interval '1 day',NULL)", [family]);
+    await logout();
+    const extended = await invitation();
+    assert.ok(extended.invitations.every(link => link.can_submit_rsvp === (link.session_id === sid)));
+    await assert.rejects(() => submit(later), /RSVP is locked/);
+    const completed = await submit(earlier);
+    assert.ok(!completed.is_partial && completed.submission_number === 2);
+    assert.equal((await invitation()).household.rsvp_state, "locked");
+    assert.ok((await submitWithFood()).rsvp.already_processed);
+    assert.equal(await v("SELECT count(*)::int v FROM public.guest_session_responses WHERE last_submission_id=$1", [partial.rsvp.submission_id]), 2);
+    await assert.rejects(() => submit(earlier), /RSVP is locked/);
+    await login();
+    await saveBrunch({ rsvp_deadline_mode: "none", rsvp_deadline: null });
+    await db.exec("UPDATE public.event_settings SET rsvp_deadline=NULL WHERE id=1");
+    await logout();
     assert.equal(
       (
         await dst.query(
@@ -439,6 +512,12 @@ async function setup() {
     await assert.rejects(() => submitJoint(false, answers), /Incomplete or unauthorized/);
     assert.deepEqual(await jointRows(), { state: "open", food: null, submissions: 0, audit: 1 });
     await db.exec("SET ROLE service_role");
+    await assert.rejects(() => submitJoint(), /Food answer unavailable/);
+    await db.exec("RESET ROLE");
+    assert.deepEqual(await jointRows(), { state: "open", food: null, submissions: 0, audit: 1 });
+    await db.query("UPDATE public.households SET food=true WHERE id=$1", [jointHousehold]);
+    await db.exec("SET ROLE service_role");
+    await assert.rejects(() => submitJoint(true), /Food answer unavailable/);
     const joint = await submitJoint();
     assert.equal(joint.rsvp.already_processed, false);
     assert.equal(joint.food.interest, false);
@@ -472,9 +551,9 @@ async function setup() {
     const savedAttendance = await attendanceRows();
 
     await db.exec("SET ROLE service_role");
-    assert.equal((await guestFood(jointCode)).interest, false);
-    await assert.rejects(() => amendFood(jointCode, true, false), /already confirmed/i);
-    assert.equal((await amendFood(jointCode, false, false)).interest, false);
+    assert.equal(await guestFood(jointCode), null, 'All guests declined');
+    await assert.rejects(() => amendFood(jointCode, true, false), /unavailable/i);
+    await assert.rejects(() => amendFood(jointCode, false, false), /unavailable/i);
     await db.exec("RESET ROLE");
     await login();
     await assert.rejects(() => correctFood(jointHousehold, jointLatest, true, false, "x".repeat(2001)), /2000/i);
@@ -494,8 +573,8 @@ async function setup() {
     ) v FROM public.management_audit WHERE entity_type='food_interest' AND action='update' AND household_id=$1`,
     [jointHousehold]), { actor: admin, old: false, new: true, reason: "Guest changed their answer" });
     await db.exec("SET ROLE service_role");
-    assert.equal((await guestFood(jointCode)).interest, true);
-    await assert.rejects(() => amendFood(jointCode, false, true), /already confirmed/i);
+    assert.equal(await guestFood(jointCode), null, 'A historical Yes cannot reopen a declined menu');
+    await assert.rejects(() => amendFood(jointCode, false, true), /unavailable/i);
     await assert.rejects(() => submitJoint(), /different answers/);
     await db.exec("RESET ROLE");
     await login();
@@ -639,6 +718,31 @@ async function setup() {
       };
     };
     const confirmedReply = (id, status) => ({ guest_id: id, session_id: sid, status });
+    const mixed = await organizerFixture("Guest plus organizer", ["First"]);
+    await db.query("INSERT INTO public.household_session_defaults VALUES($1,$2,true)", [mixed.id,brunch]);
+    const brunchAnswer = { ...confirmedReply(mixed.guests[0], "attending"), session_id: brunch };
+    const mixedFirst = await v("SELECT public.submit_household_rsvp($1,gen_random_uuid(),$2) v", [mixed.code,[brunchAnswer]]);
+    assert.ok(mixedFirst.is_partial, "No deadline ignores a closed event deadline");
+    const partyAnswer = confirmedReply(mixed.guests[0], "declined");
+    await login();
+    const extraChild = { id: "7b2aa21e-ce5d-4a61-becf-f36ccecb9a75", first_name: "Sam", is_child: true };
+    await assert.rejects(() => mixed.edit({ guests: [extraChild] }), /Answer each required RSVP/);
+    const extraBrunch = { ...brunchAnswer, guest_id: extraChild.id };
+    const extraParty = { ...partyAnswer, guest_id: extraChild.id };
+    await mixed.edit({ guests: [extraChild], responses: [{ ...extraBrunch, expected_status: null }] });
+    const updated = await v("SELECT public.admin_guest_preview($1,false)->'invitation' v", [mixed.id]);
+    const childLinks = updated.invitations.filter(link => link.guest_id === extraChild.id);
+    assert.equal(childLinks.length, 2);
+    assert.ok(childLinks.some(link => link.rsvp_locked && link.response === "attending"));
+    assert.ok(childLinks.some(link => !link.rsvp_locked && link.response === null));
+    await mixed.edit({
+      submit: true, responses: [partyAnswer, extraParty].map(row => ({ ...row, expected_status: null })),
+      expected_responses: [brunchAnswer, partyAnswer, extraBrunch, extraParty],
+    });
+    await logout();
+    assert.equal((await mixed.state()).state, "locked");
+    assert.equal(await v("SELECT last_submission_id v FROM public.guest_session_responses WHERE guest_id=$1 AND session_id=$2",
+      [mixed.guests[0],brunch]),mixedFirst.submission_id);
     const organizer = await organizerFixture("Organizer reply", ["First", "Second"]);
     const [firstReply, secondReply] = organizer.guests.map(id => confirmedReply(id, "declined"));
     await login();
@@ -850,8 +954,29 @@ async function setup() {
     await login();
     await assert.rejects(() => history(jointHousehold), /permission|access/i);
     await logout();
+    // Venue editors can compare a custom deadline with the inherited event
+    // deadline. Invites viewers can see the result but cannot change it.
+    const restrict = async (section, level) => {
+      for (const key of Object.keys(permissions.sections)) permissions.sections[key] = "none";
+      permissions.sections[section] = level;
+      await db.query("UPDATE public.admins SET access_permissions=$1 WHERE user_id=$2", [permissions, admin]);
+      await login();
+      return v("SELECT public.admin_load_data(true) v");
+    };
+    const venueOnly = await restrict("venues", "edit");
+    assert.ok(venueOnly.settings.rsvp_deadline);
+    assert.deepEqual(venueOnly.households, []);
+    await saveBrunch({ rsvp_deadline_mode: "custom", rsvp_deadline: "2099-04-10T17:15:00Z" });
+    await logout();
+    const inviteOnly = await restrict("invites", "view");
+    const scoped = inviteOnly.sessions.find(row => row.id === brunch);
+    assert.equal(scoped.rsvp_deadline_mode, "custom");
+    assert.equal(new Date(scoped.rsvp_deadline).toISOString(), "2099-04-10T17:15:00.000Z");
+    assert.equal(scoped.record_revision, undefined);
+    await assert.rejects(() => db.query("SELECT public.admin_save_session($1,$2)", [brunch,brunchSettings]), /permission|access/i);
+    await logout();
     console.log(
-      "PASS RSVP and food SQL: immutable comments, first-response retries and late allowance, organizer submission and corrections, household history and pagination, audit permissions, food commitments and backup/template/full restore.",
+      "PASS RSVP and food SQL: independent session deadlines, partial submissions, immutable comments, first-response retries and late allowance, organizer submission and corrections, household history and pagination, audit permissions, food commitments and backup/template/full restore.",
     );
   } finally {
     await db.close();

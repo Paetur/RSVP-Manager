@@ -137,6 +137,10 @@
       const sessions = ordered(store.sessions, "name");
       for (const [index, s] of sessions.entries()) {
         const v = store.locations.find((v) => v.id === s.location_id);
+        const deadline = s.rsvp_deadline_mode === "none" ? null
+          : s.rsvp_deadline_mode === "custom" ? s.rsvp_deadline : store.settings?.rsvp_deadline;
+        const foodDeadline = s.food_deadline_mode === "none" ? null
+          : s.food_deadline_mode === "custom" ? s.food_deadline : store.settings?.food_deadline;
         const metadata = [
           v?.name,
           s.starts_at
@@ -150,6 +154,17 @@
           s.requires_rsvp
             ? T("interface.messages.rsvp_required")
             : T("interface.messages.information_only"),
+          s.requires_rsvp && deadline
+            ? T("RSVP by") + " " + window.RSVP_ADMIN_PREFERENCES.formatDate(
+                deadline, getLanguage(), v?.timezone || store.settings?.timezone,
+              )
+            : s.requires_rsvp && s.rsvp_deadline_mode === "none" ? T("No deadline") : "",
+          store.settings?.food_enabled && s.food_mode === "separate"
+            ? T("Separate menu") + " · " + (foodDeadline
+              ? T("Food deadline") + " " + window.RSVP_ADMIN_PREFERENCES.formatDate(
+                  foodDeadline, getLanguage(), v?.timezone || store.settings?.timezone,
+                ) : T("No deadline"))
+            : store.settings?.food_enabled && s.food_mode === "none" ? T("No food") : "",
         ]
           .filter(Boolean)
           .join(" · ");

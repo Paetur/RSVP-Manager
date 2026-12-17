@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 const { createFoodHarness } = require("./helpers/food-browser-harness.cjs");
-const { selectWorkTab } = require("./helpers/language-ui.cjs");
+const { openRecordEditor, selectWorkTab } = require("./helpers/language-ui.cjs");
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
 const { householdPopup, openHouseholdPopup, closeHouseholdPopup } = require("./helpers/household-popups.cjs");
-const { server, mock, extra } = createFoodHarness("household-sessions");
+const { server, mock, extra } = createFoodHarness("household-sessions", {
+  root: process.env.RSVP_TEST_SITE_ROOT,
+});
 const seed = `
 window.__sessionHousehold=fixtures.households.find(h=>!h.archived_at&&fixtures.guests.some(g=>g.household_id===h.id&&!g.archived_at)).id;
 const sessionHousehold=fixtures.households.find(h=>h.id===window.__sessionHousehold);
@@ -14,6 +16,11 @@ sessionHousehold.food=true;
 fixtures.event_settings[0].food_enabled=true;
 fixtures.rsvp_submissions=fixtures.rsvp_submissions.filter(s=>s.household_id!==window.__sessionHousehold);
 const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
+ if(name==='admin_session_invitation_locks')return {data:window.__invitationLocks || []};
+ if(name==='admin_edit_session_households'){
+  window.__bulkInvitationSave=args;
+  return {data:null};
+ }
  if(name==='admin_save_guest_details'&&window.__failGuestEdit){window.__failGuestEdit=false;return {error:{message:'Synthetic guest save failure'}};}
  if((name==='admin_save_household'||name==='admin_save_household_with_food')&&args.p_values.session_assignments){
   if(window.__failSessionHousehold){window.__failSessionHousehold=false;return {error:{message:'Synthetic combined save failure'}};}
@@ -21,6 +28,16 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
   for(const a of args.p_values.session_assignments){if(a.guest_id){fixtures.guest_session_overrides=fixtures.guest_session_overrides.filter(x=>x.guest_id!==a.guest_id||x.session_id!==a.session_id);if(a.is_invited!==null)fixtures.guest_session_overrides.push(a);}else{fixtures.household_session_defaults=fixtures.household_session_defaults.filter(x=>x.household_id!==args.p_id||x.session_id!==a.session_id);fixtures.household_session_defaults.push({household_id:args.p_id,session_id:a.session_id,is_invited:a.is_invited});}}
  }
  const result=await sessionHouseholdRpc(name,args);
+ if(name==='admin_load_data'&&window.__invitationLocks)result.data.sessionInvitationLocks=window.__invitationLocks;
+ if(name==='admin_load_data'&&window.__foodAnswers)result.data.sessionFood=structuredClone(window.__foodAnswers);
+ if(name==='admin_save_household_with_food'&&!result.error&&window.__foodAnswers){
+  window.__savedAccess=args;
+  for(const {session_id,enabled} of args.p_values.session_food_access||[]){
+   const row=window.__foodAnswers.find(a=>a.session_id===session_id&&a.household_id===args.p_id);
+   if(row)row.enabled=enabled;
+   else window.__foodAnswers.push({session_id,household_id:args.p_id,enabled,claims:{},interest:null,confirmed_at:null});
+  }
+ }
  if(name==='admin_household_rsvp_history'){
   if(window.__failHistory){window.__failHistory=false;return {error:{message:'Synthetic history failure'}};}
   const correction={event_key:'rsvp-response:2',occurred_at:'2026-12-04T10:24:00Z',action:'admin_correction',actor:'Example organizer',details:{guest:'Example Guest',session:'Dinner',before:'attending',after:'declined',reason:'Confirmed by phone.'}};
@@ -36,6 +53,225 @@ const sessionHouseholdRpc=client.rpc;client.rpc=async(name,args)=>{
  }
  return result;
 };`;
+
+async function checkSessionFood(page) {
+  const { id, dinner, brunch, prior } = await page.evaluate(() => {
+    const id = crypto.randomUUID();
+    fixtures.households.push({ id, household_name: "Menu family", rsvp_state: "open",
+      food: true, planning_group_id: "group_a", language: "en" });
+    fixtures.guests.push({ id: crypto.randomUUID(), household_id: id, first_name: "Menu" });
+    const dinner = fixtures.event_sessions[0].id;
+    const add = (name, food_mode, is_active = true) => {
+      const session_id = crypto.randomUUID();
+      fixtures.event_sessions.push({ id: session_id, name, food_mode, is_active, requires_rsvp: true });
+      fixtures.household_session_defaults.push({ household_id: id, session_id, is_invited: true });
+      return session_id;
+    };
+    const brunch = add("Brunch", "separate");
+    add("Ceremony", "none");
+    add("Picnic", "event", false);
+    const prior = { session_id: brunch, household_id: id, enabled: false, claims: {}, interest: null, confirmed_at: null };
+    window.__foodAnswers = [prior];
+    return { id, dinner, brunch, prior };
+  });
+  const household = page.locator('[data-tree-key="household:' + id + '"]');
+  const edit = household.locator(":scope > summary").getByRole("button", { name: /^Edit household:/ });
+  const form = page.locator("#household-form-" + id);
+  const save = page.locator('button[type=submit][form="household-form-' + id + '"]');
+  const menu = name => form.getByLabel("Food access · " + name, { exact: true });
+  const invite = form.getByLabel("Dinner", { exact: true });
+  async function open() {
+    await refreshFixture(page);
+    await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
+    await selectWorkTab(page, "households");
+    await page.locator("#householdRows details").evaluateAll(nodes => nodes.forEach(n => (n.open = true)));
+    if (!await form.isVisible()) await edit.click();
+    await form.waitFor();
+  }
+  await open();
+  assert.equal(await form.getByLabel("Allow food", { exact: true }).count(), 0);
+  assert.ok(await menu("Dinner").isDisabled(), "No guest has an invitation yet");
+  assert.ok(await menu("Ceremony").isDisabled(), "This session has no food");
+  assert.ok(await menu("Picnic").isDisabled(), "Inactive sessions never offer food");
+  assert.equal(await menu("Brunch").isChecked(), false);
+  const exception = form.getByLabel("Menu — Dinner", { exact: true });
+  await exception.selectOption("true");
+  assert.ok(await menu("Dinner").isEnabled(), "An individual invitation enables this session");
+  await menu("Dinner").uncheck();
+  await menu("Brunch").check();
+  await household.locator(".household-form-footer [data-discard]").click();
+  await edit.click();
+  assert.equal(await menu("Brunch").isChecked(), false, "Cancel removes the food draft");
+  assert.ok(await menu("Dinner").isDisabled());
+  await invite.check();
+  assert.ok(await menu("Dinner").isChecked(), "Granting an invitation uses the saved food default");
+  await exception.selectOption("false");
+  assert.ok(await menu("Dinner").isDisabled(), "Every guest is excluded from this session");
+  await exception.selectOption("inherit");
+  await menu("Dinner").uncheck();
+  await menu("Brunch").check();
+  await invite.uncheck();
+  await invite.check();
+  assert.equal(await menu("Dinner").isChecked(), false, "Changing an invitation preserves the food draft");
+  assert.ok(await menu("Brunch").isChecked());
+  await page.evaluate(() => { window.__failSessionHousehold = true; });
+  await save.click();
+  await household.locator("[data-state=error]").waitFor();
+  assert.ok(await menu("Brunch").isChecked());
+  await save.click();
+  await page.waitForFunction(() => !!window.__savedAccess);
+  const args = await page.evaluate(() => window.__savedAccess);
+  assert.equal(args.p_food, null, "The household retains access to a menu");
+  assert.equal(args.p_expected_food, true);
+  assert.deepEqual(args.p_values.session_assignments, [{ session_id: dinner, guest_id: null, is_invited: true }]);
+  assert.deepEqual(new Set(args.p_values.session_food_access), new Set([
+    { session_id: dinner, enabled: false, expected: null },
+    { session_id: brunch, enabled: true, expected: prior },
+  ]));
+  async function saveAccess() {
+    await page.evaluate(() => { window.__savedAccess = null; });
+    await save.click();
+    await page.waitForFunction(() => !!window.__savedAccess);
+    return page.evaluate(() => window.__savedAccess);
+  }
+  await open();
+  await menu("Brunch").uncheck();
+  const off = await saveAccess();
+  assert.equal(off.p_food, false, "Clearing the last session disables access");
+  assert.equal(off.p_values.session_food_access, undefined);
+  await open();
+  assert.ok(await menu("Dinner").isEnabled());
+  assert.equal(await menu("Brunch").isChecked(), false);
+  await menu("Dinner").check();
+  const one = await saveAccess();
+  assert.equal(one.p_food, true, "Selecting one session enables the household");
+  assert.equal(one.p_expected_food, false);
+  assert.deepEqual(new Set(one.p_values.session_food_access.map(c => [c.session_id, c.enabled])),
+    new Set([[dinner, true], [brunch, false]]), "Previously enabled menus stay off");
+  await open();
+  assert.equal(await menu("Brunch").isChecked(), false);
+  assert.ok(await menu("Dinner").isChecked());
+  await menu("Dinner").uncheck();
+  await menu("Brunch").check();
+  await saveAccess();
+  await page.evaluate(id => {
+    fixtures.households.find(h => h.id === id).rsvp_state = "locked";
+    window.__foodAnswers[0].claims = { [fixtures.food_items[0].id]: { quantity: 1 } };
+    window.__savedAccess = null;
+  }, id);
+  await open();
+  assert.ok(await invite.isDisabled());
+  assert.ok(await menu("Brunch").isDisabled());
+  await menu("Dinner").check();
+  await save.click();
+  await page.waitForFunction(() => !!window.__savedAccess);
+  const accessOnly = await page.evaluate(() => window.__savedAccess.p_values);
+  assert.equal(accessOnly.session_assignments, undefined, "Food access remains editable after an RSVP");
+  assert.equal(accessOnly.session_food_access.length, 1);
+  assert.equal(accessOnly.session_food_access[0].expected.enabled, false);
+  await page.evaluate(() => { window.__accessPermissions.sections.food = "view"; });
+  await open();
+  assert.ok(await menu("Dinner").isDisabled(), "Editing session food requires Food edit access");
+  await page.evaluate(() => { window.__accessPermissions.sections.food = "none"; });
+  await open();
+  assert.equal(await form.locator(".household-session-food").count(), 0);
+}
+
+async function checkInvitationExtension(page) {
+  const { id, tour, reception, previous } = await page.evaluate(() => {
+    const id = crypto.randomUUID();
+    const previous = window.__sessionHousehold;
+    const dinner = fixtures.event_sessions[0].id;
+    const add = (name, requires_rsvp = true) => {
+      const id = crypto.randomUUID();
+      fixtures.event_sessions.push({ id, name, session_key: name.toLowerCase(), requires_rsvp, is_active: true, food_mode: "none" });
+      return id;
+    };
+    const tour = add("Tour"), reception = add("Reception", false), music = add("Music");
+    const submission = { id: crypto.randomUUID(), household_id: id, submitted_at: new Date().toISOString() };
+    fixtures.households.push({ id, household_name: "Reply household", rsvp_state: "locked", food: true,
+      rsvp_submitted_at: submission.submitted_at, latest_rsvp_submission_id: submission.id, planning_group_id: "group_a", language: "en" });
+    fixtures.rsvp_submissions.push(submission);
+    fixtures.household_session_defaults.push(
+      { session_id: dinner, household_id: id, is_invited: true },
+      { session_id: reception, household_id: previous, is_invited: true },
+    );
+    for (const first_name of ["Avery", "Sam"]) {
+      const guest_id = crypto.randomUUID();
+      fixtures.guests.push({ id: guest_id, household_id: id, first_name });
+      fixtures.guest_session_responses.push({ guest_id, session_id: dinner, rsvp_status: "attending", last_submission_id: submission.id });
+      fixtures.guest_session_overrides.push({ guest_id, session_id: music, is_invited: false });
+      if (first_name === "Sam") {
+        fixtures.guest_session_overrides.push({ guest_id, session_id: tour, is_invited: false });
+        const brunch = fixtures.event_sessions.find(s => s.name === "Brunch");
+        fixtures.guest_session_overrides.push({ guest_id, session_id: brunch.id, is_invited: true });
+      }
+    }
+    window.__invitationLocks = [previous, id];
+    window.__sessionHouseholdSave = null;
+    window.__accessPermissions.sections.food = "edit";
+    return { id, tour, reception, previous };
+  });
+  const household = page.locator('[data-tree-key="household:' + id + '"]');
+  const form = page.locator("#household-form-" + id);
+  const check = name => form.getByLabel(name, { exact: true });
+  const save = page.locator('button[type=submit][form="household-form-' + id + '"]');
+  await refreshFixture(page);
+  await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
+  await selectWorkTab(page, "households");
+  await page.locator("#householdRows details").evaluateAll(nodes => nodes.forEach(n => (n.open = true)));
+  await household.locator(":scope > summary").getByRole("button", { name: /^Edit household:/ }).click();
+  await form.getByText(/You can add a new session/).waitFor();
+  assert.ok(await check("Dinner").isChecked());
+  for (const name of ["Dinner", "Picnic", "Brunch", "Music"])
+    assert.ok(await check(name).isDisabled(), name + " is already invited, inactive or excluded");
+  assert.equal(await form.locator(".household-session-exceptions select:enabled").count(), 0);
+  assert.equal(await check("Sam — Tour").inputValue(), "false");
+  assert.ok(await check("Reception").isEnabled(), "A new session may need no reply");
+  await check("Tour").check();
+  await page.evaluate(() => { window.__failSessionHousehold = true; });
+  await save.click();
+  await household.locator("[data-state=error]").waitFor();
+  assert.ok(await check("Tour").isChecked());
+  await save.click();
+  await page.waitForFunction(() => !!window.__sessionHouseholdSave);
+  const values = await page.evaluate(() => window.__sessionHouseholdSave.p_values);
+  assert.deepEqual(values.session_assignments, [{ session_id: tour, guest_id: null, is_invited: true }]);
+  assert.equal(values.session_food_access, undefined);
+  assert.ok(values.session_assignments_expected.overrides.some(o => o.session_id === tour && !o.is_invited));
+  await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
+  await page.evaluate(id => {
+    Object.assign(fixtures.households.find(h => h.id === id), { rsvp_state: "open", latest_rsvp_submission_id: null });
+  }, id);
+  await refreshFixture(page);
+  await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
+  assert.equal(await household.getByText("Add guest", { exact: true }).count(), 0, "Extending only reopens attendance");
+  assert.equal(await household.locator(".guest-move-panel select").count(), 0);
+  assert.ok(await check("Tour").isChecked());
+  assert.ok(await check("Tour").isDisabled(), "The saved extension cannot be removed");
+  assert.ok(await check("Reception").isEnabled(), "A partial household can receive another invitation");
+  await selectWorkTab(page, "venues");
+  await page.getByRole("tab", { name: "Sessions", exact: true }).click();
+  const session = page.locator("#sessionsList > details").filter({ hasText: "Reception" });
+  await session.locator(":scope > summary").click();
+  await openRecordEditor(session);
+  await session.getByRole("button", { name: "Manage households", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Manage households · Reception", exact: true });
+  const existing = dialog.locator('input[value="' + previous + '"]');
+  const extension = dialog.getByRole("checkbox", { name: /Reply household.*Extend invitation/ });
+  assert.ok(await existing.isDisabled());
+  assert.ok(await existing.isChecked());
+  const all = dialog.getByRole("checkbox", { name: "Select all", exact: true });
+  await all.check();
+  assert.ok(await extension.isChecked());
+  await all.uncheck();
+  assert.ok(await existing.isChecked(), "Bulk selection leaves protected invitations untouched");
+  await extension.check();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.__bulkInvitationSave),
+    { p_session_id: reception, p_add: [id], p_remove: [] });
+}
 
 async function checkOrganizerSubmission(page, calls) {
   const editRpc = "admin_edit_household_rsvp";
@@ -130,7 +366,7 @@ async function checkOrganizerSubmission(page, calls) {
 
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const browser = await chromium.launch();
+  const browser = await (process.env.RSVP_TEST_BROWSER === "webkit" ? webkit : chromium).launch();
   try {
     for (const width of [390, 1160]) {
       const page = await browser.newPage({
@@ -228,7 +464,8 @@ async function checkOrganizerSubmission(page, calls) {
       await late.click();
       const lateDialog = rsvp.locator(".rsvp-dialog-form");
       const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
-      await lateDialog.getByLabel(/^Allow responses until/).fill(future);
+      await lateDialog.locator("[data-date-entry]").fill(future.slice(0, 10));
+      await lateDialog.locator("[data-clock-part=time]").fill(future.slice(11));
       await lateDialog.getByRole("button", { name: "Review changes", exact: true }).click();
       assert.equal((await calls("admin_authorize_late_rsvp")).length, 0);
       await lateDialog.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -402,6 +639,8 @@ async function checkOrganizerSubmission(page, calls) {
       const expandedActions = invite.locator(".invite-expanded-popup-actions");
       await expandedActions.locator("[data-invitation-popup-trigger]:focus").waitFor();
       assert.equal(await invite.evaluate(row => row.open), true);
+      await checkSessionFood(page);
+      await checkInvitationExtension(page);
       assert.equal(productionRequests,0,"installed-site fixtures make no production API requests");
       assert.deepEqual(errors, []);
       assert.equal(
@@ -413,7 +652,7 @@ async function checkOrganizerSubmission(page, calls) {
       await page.close();
     }
     console.log(
-      "PASS Household sessions, RSVP popup history and editing, late allowance, on-behalf submission and separate Invitation popup at 390/1160px.",
+      "PASS Household and venue invitation extensions, session food access, RSVP history and editing, late allowance, on-behalf submission and separate Invitation popup at 390/1160px.",
     );
   } finally {
     await browser.close();

@@ -2,7 +2,6 @@
 (function () {
   "use strict";
   function create({ R, T, getStore, adminTime, planningName }) {
-    const $ = R.byId;
     let contactOpen = false;
     const language = () => window.RSVP_I18N?.language || "en";
     const value = input => input === null || input === undefined || input === "" ? "—" : String(input);
@@ -32,10 +31,10 @@
       rows(host, [
         ["Event", settings.event_name],
         ["When", [date(settings.event_date), clock(settings.event_time)].filter(Boolean).join(" · ")],
-        ["RSVP by", stamp(settings.rsvp_deadline)],
+        ["Default RSVP deadline", stamp(settings.rsvp_deadline)],
         ["Timezone", settings.timezone],
         ["Organizer", settings.organizer_name],
-        ["Food deadline", stamp(settings.food_deadline)],
+        ["Food deadline", stamp(settings.food_deadline) + (settings.food_deadline ? " · " + T(settings.food_auto_close ? "Automatic closing" : "Reminder only") : "")],
       ]);
       const contacts = [
         ["Email", settings.organizer_email],
@@ -70,18 +69,20 @@
         ["Other tasks", T(settings.other_enabled === false ? "Disabled" : "Enabled")],
       ]);
     }
-    function apply() {
-      const callbacks = [
-        [$("eventSettingsForm"), event],
-        [$("planningConfigHost")?.querySelector("form"), planning],
-        [$("eventFeaturesHost")?.querySelector("form"), features],
-      ];
-      for (const [form, render] of callbacks) if (form) form.renderReadSummary = render;
-      // Read-only planning has no form or local editor, but uses the same facts.
-      const planningHost = $("planningConfigHost");
-      if (planningHost && !planningHost.querySelector("form")) {
-        const summary = planningHost.querySelector(".planning-summary");
-        if (summary) { summary.replaceChildren(); planning(summary); }
+    function apply(editable) {
+      for (const [key, render] of [
+        ["event-settings", event],
+        ["event-planning", planning],
+        ["event-features", features],
+      ]) {
+        const card = document.querySelector('[data-settings-card="' + key + '"]');
+        if (!card) continue;
+        card.querySelector(":scope > .compact-saved-view")?.remove();
+        if (editable) continue;
+        const summary = R.dom("div", { class: "form-reading" });
+        summary.dataset.readingFor = key;
+        render(summary);
+        card.append(summary);
       }
     }
     return { apply };

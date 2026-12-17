@@ -81,7 +81,7 @@ client.rpc=async(name,args)=>{
     await ready.locator(".delivery-message").first().waitFor();
     assert.equal(await current.getByRole("heading", { name: "Current invitation", exact: true }).count(), 0);
     assert.ok(await ready.getByText("Edit delivery", { exact: true }).isVisible());
-    assert.ok(await ready.getByRole("button", { name: "Change to Draft", exact: true }).isVisible());
+    assert.ok(await popup.getByRole("button", { name: "Change to Draft", exact: true }).isVisible());
     assert.equal(await ready.locator("a[href^='https://wa.me/'], .invitation-send-form").count(), 0);
     for (const name of ["Copy message", "Share invitation", "Record as sent"])
       assert.equal(await ready.getByRole("button", { name, exact: true }).count(), 0, name + " belongs outside Current invitation");
@@ -106,7 +106,7 @@ client.rpc=async(name,args)=>{
     assert.equal(await popup.getAttribute("data-household-id"), ids[1]);
     assert.deepEqual(await recordIds(popup), ["view-draft"], "records stay scoped to their own household");
     const draft = popup.locator('[data-delivery-id="view-draft"]');
-    const markReady = draft.locator("[data-mark-delivery-ready]");
+    const markReady = popup.locator("[data-mark-delivery-ready]");
     async function openDraft() {
       if (!await popup.isVisible()) await openHouseholdPopup(page, second, "invitation");
       const drafts = popup.locator('[data-invite-delivery-submenu="drafts"]');
@@ -114,10 +114,10 @@ client.rpc=async(name,args)=>{
       await draft.locator(".delivery-message").first().waitFor();
     }
     await openDraft();
-    assert.equal(await markReady.innerText(), "Make invitation(s)");
+    assert.equal(await markReady.innerText(), "Make invitation");
     assert.equal(await draft.getByRole("button", { name: "Copy message", exact: true }).count(), 0);
     assert.equal(await markReady.evaluate(button =>
-      button.parentElement.previousElementSibling.querySelector("summary").textContent === "Edit delivery"), true);
+      button.closest("[data-invite-actions]").nextElementSibling.classList.contains("invite-household-submenus")), true);
     const inviteCode = await page.evaluate(() => deliveryHouseholds[1].invite_code);
     assert.ok((await draft.locator(".delivery-message").first().innerText()).endsWith("?=" + inviteCode));
     assert.match(await draft.locator(":scope > .micro").first().innerText(), new RegExp("^RSVP .*\\?=" + inviteCode + "$"));
@@ -160,7 +160,7 @@ client.rpc=async(name,args)=>{
     assert.ok(attempt.p_values.message_body.endsWith("?=" + inviteCode));
     assert.equal(attempt.p_values.message_subject, attempt.p_values.message_body.replace("Synthetic invitation ", "RSVP "));
     const readySnapshot = await page.evaluate(() => structuredClone(reviewDraft));
-    const demote = draft.getByRole("button", { name: "Change to Draft", exact: true });
+    const demote = popup.getByRole("button", { name: "Change to Draft", exact: true });
     await demote.click();
     const review = second.locator(":scope > summary .invite-review-action");
     await review.waitFor();

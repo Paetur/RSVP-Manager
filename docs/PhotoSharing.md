@@ -30,9 +30,23 @@ In **Home → Photos → Albums**, choose **New album**. Enter a unique title an
 
 From **Review**, select several photos and choose **Albums…** to add, remove or replace assignments. You can also assign an individual photo in its preview. One photo can belong to several albums. Removing an album keeps all the photos, captions and comments. Moving a photo between albums leaves storage copies untouched.
 
-Guests open **Photo Sharing** on **Albums** when at least one named album has an approved photo. Otherwise the gallery opens on **All photos**. If only uploads are available, guests see the upload form directly. Your invitation settings control gallery and upload access independently.
+### Guest gallery
 
-**All photos** follows your album order, grouped by upload date in the event’s time zone. A photo in several albums appears once in this view, under the first matching album. It still appears in every album you assigned it to. Photos without an album come last.
+In **Settings → Photos → Guest gallery**, set the opening view, album order, grouping for **All photos**, thumbnail size and photo order. Check the sample strip and choose **Save**. By default the gallery opens on **Albums** and uses your album order. Without a populated album, guests see **All photos**. If only uploads are available, they see the upload form.
+
+The default groups photos by album and date taken, oldest first. You can also sort by upload or approval date and reverse the direction. Missing dates come last within each group. Upload and approval dates use the event time zone. When grouping by album, a photo that belongs to several albums appears once under the first matching album. Unassigned photos come last under **No album**.
+
+To give guests their own viewing controls, enable **Allow guests to change their view** and save. This is off by default. Guests can then adjust the order, grouping and thumbnail size on their device. **Restore default view** clears the choices for the current view.
+
+![Guest gallery with Albums as the opening view, grouping by album and date, and a preview of large thumbnails](images/ipad-photo-guest-gallery.png)
+
+### Order one album
+
+In **Home → Photos → Albums**, edit an album and clear **Use default sorting**. Choose a date and direction or choose **Handpicked** and use the arrows to arrange the photos. Choose a cover separately. **Show date taken** controls the date shown inside this album. Save to update the album. To follow the gallery settings again, turn **Use default sorting** back on.
+
+**Slideshow** follows the current gallery order. From the album covers it plays each approved photo once, following each album’s order and including unassigned photos at the end. Guests can pause, adjust the speed, repeat, hide captions or expand the slideshow. [Guest controls](Guests.md#browse-photos)
+
+### Uploads and discussion
 
 **Upload photos** opens the form in the same panel. Organizers choose the albums for each photo, even when a guest starts an upload from inside an album. Guests can browse the gallery during uploads and return to the tab to see progress and receipts.
 
@@ -153,7 +167,9 @@ In List view, grouping by household puts the household name in the heading and s
 
 Choose the checked square (**Select**) immediately to the left of **Search** to approve, hide, unhide, move or delete several photos together. The button stays highlighted during selection. Choose it again (**Done**) to leave selection mode.
 
-Photo Review reads **Date taken** from the capture metadata when available. **Resolution** shows the saved image’s pixel dimensions with its file size underneath. These values reflect any resizing before upload. When you show Resolution, RSVP fills in available dimensions for older photos in the background and reuses their thumbnails. A dash marks details that are unavailable.
+Photo Review reads **Date taken** from the capture metadata when available. To correct it, choose the pencil and type the date or use the calendar icon. The field uses the format saved in **Settings → Interface → General → Date and time**. Changing the date keeps the time, including seconds.
+
+**Resolution** shows the saved image’s pixel dimensions with its file size underneath. These values reflect any resizing before upload. When you show Resolution, RSVP fills in available dimensions for older photos in the background and reuses their thumbnails. A dash marks details that are unavailable.
 
 Open an approved photo in the guest album to see the capture date when available. Captions, the photographer’s first name, discussion and downloads follow the options under **Settings → Photos**.
 
@@ -163,7 +179,9 @@ In Grid or List view, choose the **Edit photo details** pencil beside the review
 
 **Approve**, **Hide from album**, and **Unhide** run in the background for individual photos and selections. RSVP processes up to three approvals at once, including their storage transfers. Keep reviewing other photos or switch admin sections while RSVP works. Each photo shows its status and offers a retry if the update fails. Approval completes after the configured copies or move succeed. Keep the admin page open while queued updates run.
 
-Photo activity appears above the results in **Home → Photos → Review**. When you switch tabs, open **Activity → Photos** in the admin header to see the same jobs. Each upload, approval, move or deletion batch shows a progress bar and a completed count, such as **1/32 photos**. An approval counts as complete after its configured storage transfers finish. Expand a job to see individual stages and retries. **Cleanup pending** means a move verified the destination and still needs to remove a source copy. **Clear completed** removes finished batches from the activity list and keeps ongoing jobs and retries available.
+Photo activity appears above the results in **Home → Photos → Review**. When you switch tabs, open **Activity → Photos** in the admin header to see the same jobs. Each upload, approval, move or deletion batch shows a progress bar and a completed count, such as **1/32 photos**. An approval counts as complete after its configured storage transfers finish. Expand a job to see individual stages and retries. **Cleanup pending** means a move verified the destination and still needs to remove a source copy.
+
+When all photo jobs finish successfully, **Clear completed (5)** counts down for five seconds, then clears the activity list. Select it to clear the list sooner. Starting another job or encountering an error stops the countdown. You can still clear finished batches while other jobs run or wait for a retry. Clearing activity leaves your photos in place.
 
 ![Photo Review with stacked guest and file details, album names above captions, and a pencil next to each review action](images/ipad-photo-review.png)
 

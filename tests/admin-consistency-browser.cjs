@@ -14,6 +14,7 @@ const server=http.createServer((request,response)=>{
 });
 const extra=`fixtures.event_languages=[{language_code:'fo',display_name:'Føroyskt',sort_order:1,enabled:true},{language_code:'en',display_name:'English',sort_order:2,enabled:true},{language_code:'de',display_name:'Deutsch',sort_order:3,enabled:true},{language_code:'sv',display_name:'Svenska',sort_order:4,enabled:false}];
 fixtures.event_content=['fo','en','de'].map(language_code=>({content_key:'welcome',language_code,content_value:{fo:'Vælkomin til veitsluna.',en:'Welcome to our celebration.',de:'Willkommen zu unserem Fest.'}[language_code]}));
+fixtures.event_content.push({content_key:'venue:venue:welcome',language_code:'de',content_value:'Im Saal'});
 fixtures.event_locations=[{id:'venue',name:'Main hall',timezone:'UTC',sort_order:0,map_url:'https://maps.example.invalid/main-hall'},{id:'garden',name:'Garden',timezone:'UTC',sort_order:1}];fixtures.event_sessions[0].location_id='venue';
 fixtures.food_items[0].description_en='Bring chilled';fixtures.food_items[0].admin_comment='Private supplier note';
 fixtures.other_categories=[{id:'other',name:'Preparations',sort_order:0,updated_at:'2026-11-07T12:00:00Z'},{id:'empty',name:'Equipment',sort_order:1,updated_at:'2026-11-07T12:00:00Z'}];fixtures.other_items=[{id:'task',category_id:'other',item:'Arrange chairs',notes:'Keep the entrance clear',assigned_to:'Example helper',status:'open',sort_order:1,updated_at:'2026-11-07T12:00:00Z'}];
@@ -30,6 +31,8 @@ if(name==='admin_save_translation'){window.__wordingSaves=(window.__wordingSaves
 const changeFixture = `
 const changes = window.__eventChanges = { marker: "event-1", reads: 0, writes: [], legacy: false };
 fixtures.households[1].record_revision = "household-1";
+fixtures.households[1].food = false;
+fixtures.household_session_defaults.push({household_id: h2, session_id: s1, is_invited: true});
 fixtures.event_locations[0].record_revision = "venue-1";
 fixtures.event_sessions[0].record_revision = "session-1";
 const records = {
@@ -189,7 +192,7 @@ async function checkAdminChanges(page) {
   const householdEdit = { editor: householdEditor, input: householdNote, save: householdSave, revision: "household-1" };
   await page.evaluate(() => { fixtures.households[1].record_revision = "household-2"; });
   await expectConflict({ ...householdEdit, name: "admin_save_household", value: "Unsaved household note" });
-  const allowFood = householdEditor.getByLabel("Allow food", { exact: true });
+  const allowFood = householdEditor.getByLabel("Food access · Dinner", { exact: true });
   await allowFood.setChecked(!await allowFood.isChecked());
   const workingFood = await allowFood.isChecked();
   await expectConflict({ ...householdEdit, name: "admin_save_household_with_food", value: "Unsaved note and food choice" });
@@ -310,7 +313,8 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.equal(await page.locator('#sessionsList .venue-map-link').count(),0);
 
  const venueRow=page.locator('#venueList > details').first();await venueRow.locator(':scope > summary').click();await venueRow.locator('[data-record-pencil]').click();
- await venueRow.getByRole('button',{name:'Translate in Languages',exact:true}).click();
+ assert.equal(await venueRow.getByRole('button',{name:'Translate in Languages',exact:true}).count(),0);
+ await selectContentTranslation(page,'venue');
  assert.equal(await page.locator('#foodTranslationGrid [data-translation-record="venue:venue"]').count(),1);
  assert.equal(await page.locator('#foodTranslationGrid [data-translation-record="venue:venue"]').getByLabel('Name · English',{exact:true}).inputValue(),'Main hall');
  await selectWorkTab(page,'venues');
@@ -319,7 +323,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  if(preview&&type.name()==='webkit')await page.locator('[data-panel="venues"]').screenshot({path:preview+'/venues.png'});
 
  await selectContentTranslation(page,'welcome');
- assert.deepEqual(await page.locator('#contentTranslationTabs button').allTextContents(),['Welcome Message','Venues','Sessions','Guests','Food']);
+ assert.deepEqual(await page.locator('#contentTranslationTabs button').allTextContents(),['Invitation headline','Venues','Sessions','Guests','Food']);
  await checkSectionTabs(page, 'Translation categories', '#foodTranslationGrid');
  assert.deepEqual(await tabIndicator(page.locator('#contentTranslationTabs')), homeIndicator, 'Languages categories use the Home tab indicator');
  assert.equal(await page.locator('#foodTranslationGrid textarea').count(),3);
@@ -456,6 +460,20 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.deepEqual(categoryIndicator,await tabIndicator(categoryTabs),'food items and wording use the same compact category tabs');
  const counts=await categoryTabs.locator('.wording-category-count').allTextContents();assert.equal(counts.slice(1).reduce((sum,count)=>sum+Number(count),0),Number(counts[0]),'each phrase has exactly one category');
  assert.equal(await page.locator('.wording-row').count(),25);assert.equal(await page.locator('.wording-edit-form:visible').count(),0);
+ await categoryTabs.locator('[data-translation-tab="invites"]').click();
+ const introduction=page.locator('[data-wording-key="interface.messages.invitation_custom_we_look_forward_to_celebrating_our_day_with_you"]');
+ assert.match(await introduction.innerText(),/Invitation introduction/);
+ await categoryTabs.locator('[data-translation-tab="venues"]').click();
+ await page.locator('#interfaceLanguageTabs [data-translation-tab="de"]').click();
+ const sessionIntro=page.locator('[data-wording-key="venue:venue:welcome"]');
+ assert.match(await sessionIntro.innerText(),/Session introduction · Main hall/);
+ assert.match(await sessionIntro.innerText(),/Im Saal/);
+ await sessionIntro.locator('.wording-summary button').click();
+ await sessionIntro.locator('textarea').fill('Treffen am Eingang');
+ await sessionIntro.getByRole('button',{name:'Cancel',exact:true}).click();
+ assert.equal(await sessionIntro.locator('textarea').inputValue(),'Im Saal');
+ await page.locator('#interfaceLanguageTabs [data-translation-tab="en"]').click();
+ await categoryTabs.locator('[data-translation-tab="all"]').click();
  await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByText(/Page 2 of/).waitFor();
  await categoryTabs.locator('[data-translation-tab="households"]').click();await page.getByText(/Page 1 of/).waitFor();
  if(!await page.locator('#translationSearch').isVisible())await page.locator('#translationSearchToggle').click();
@@ -480,6 +498,13 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await wording.locator('button[type="submit"]').click();await page.waitForFunction(()=>window.RSVP_I18N.t('Households',{},'de')==='Haushalte, "Familien"\nWeitere');
  await page.locator('#translationSearch').fill('');await page.waitForFunction(()=>document.querySelectorAll('.wording-row').length===10);
  await page.waitForFunction(()=>document.querySelector('.wording-row')?.dataset.wordingSource!=='Households');
+ await categoryTabs.locator('[data-translation-tab="venues"]').click();
+ await sessionIntro.locator('.wording-summary button').click();
+ await sessionIntro.locator('textarea').fill('Treffen am Eingang');
+ await sessionIntro.locator('button[type=submit]').click();
+ await sessionIntro.locator('.wording-summary').getByText('Treffen am Eingang',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>window.__fixtures.event_content.find(c=>c.content_key==='venue:venue:welcome'&&c.language_code==='de').content_value),'Treffen am Eingang');
+ await categoryTabs.locator('[data-translation-tab="all"]').click();
  if(preview&&type.name()==='webkit')await page.locator('#translationEditor').screenshot({path:preview+'/settings-wording-categories.png'});
  await languageTab.click();
  await page.getByRole('heading',{name:'Choose enabled languages',exact:true}).waitFor();
@@ -522,7 +547,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await page.locator('#mainSectionToggle').click();
  await page.locator('[data-tab=events]').click();
 
- await openBox(page,'event-planning');const planning=page.locator('#planningConfigHost');
+ const planning=page.locator('#planningConfigHost');
  const savePlanning=planning.getByRole('button',{name:'Save'});
  assert.equal(await savePlanning.isDisabled(),true);
  await planning.getByLabel('Event preset').selectOption('conference');

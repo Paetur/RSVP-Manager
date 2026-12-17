@@ -14,7 +14,7 @@ const photoTables = ["rsvp_photo_settings", "rsvp_photos", "rsvp_photo_albums",
         "SELECT n.nspname schema,c.relname name,c.relrowsecurity rls FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','app_private') AND c.relkind='r' ORDER BY 1,2",
       )
     ).rows;
-    assert.equal(tables.filter((t) => t.schema === "public").length, 45);
+    assert.equal(tables.filter((t) => t.schema === "public").length, 46);
     assert.equal(tables.filter((t) => t.schema === "app_private").length, 22);
     assert.ok(tables.filter((t) => t.schema === "public").every((t) => t.rls));
     for (const name of ["backup_origin", "restore_safety_receipts", "invitation_snapshots", "shortcut_runtime", "invitation_shortcut_capabilities", "invitation_shortcut_leases", "shortcut_rate_limits", "shortcut_gateway_rate_limits", "guest_visit_scope", "guest_visit_receipts", "admin_change_clock", "admin_change_pending"]) assert.ok(tables.some(t => t.schema === "app_private" && t.name === name && t.rls));
@@ -53,7 +53,7 @@ const photoTables = ["rsvp_photo_settings", "rsvp_photos", "rsvp_photo_albums",
         fs.readFileSync(fs.existsSync("version.json") ? "version.json" : "release/manifest.json"),
       ).backupSchema,
     );
-    assert.equal(Object.keys(payload.tables).length, 44);
+    assert.equal(Object.keys(payload.tables).length, 45);
     for (const name of ["invitation_shortcut_batches", "invitation_shortcut_items", "invitation_shortcut_attempts"]) assert.deepEqual(payload.tables["public." + name], []);
     for (const name of ["shortcut_runtime", "invitation_shortcut_capabilities", "invitation_shortcut_leases", "shortcut_rate_limits", "shortcut_gateway_rate_limits", "guest_visit_scope", "guest_visit_receipts", "restore_safety_receipts", "admin_change_clock", "admin_change_pending"]) assert.equal(payload.tables["app_private." + name], undefined);
     for (const name of photoTables)
@@ -62,7 +62,7 @@ const photoTables = ["rsvp_photo_settings", "rsvp_photos", "rsvp_photo_albums",
     const created = [
       ...sql.matchAll(/^CREATE TABLE ((?:public|app_private)\.[a-z_]+) \(/gm),
     ].map((m) => m[1]);
-    assert.equal(created.length, 67);
+    assert.equal(created.length, 68);
     await db.exec(
       created
         .map((name) => "ALTER TABLE " + name + " ENABLE ROW LEVEL SECURITY;")

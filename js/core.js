@@ -439,6 +439,19 @@
       return {};
     }
   }
+  // Resolve regional conventions on the current device. An event's time zone
+  // still controls its wall time, independently of the administrator's region.
+  const systemFormatters = new Map();
+  function systemDateTimeFormatter(style, timeZone = "UTC") {
+    const key = timeZone + "/" + style;
+    if (!systemFormatters.has(key)) {
+      const options = style === "date"
+        ? { calendar: "gregory", year: "numeric", month: "2-digit", day: "2-digit" }
+        : { timeStyle: style };
+      systemFormatters.set(key, new Intl.DateTimeFormat(undefined, { ...options, timeZone }));
+    }
+    return systemFormatters.get(key);
+  }
   function formatDate(date, lang = "en", tz, options = {}) {
     if (!date) return "";
     // YYYY-MM-DD must not shift a calendar day when the browser's timezone differs.
@@ -452,11 +465,14 @@
       ...timeOptions(options.timeFormat),
     };
     const dateFormat = options.dateFormat || "locale";
-    if (dateFormat === "locale" && !options.separator)
+    const systemTime = !calendarDate && options.timeFormat === "system";
+    if (dateFormat === "locale" && !options.separator && !systemTime)
       return new Intl.DateTimeFormat(locale, { dateStyle, timeZone, ...time }).format(instant);
 
     let formatted;
-    if (dateFormat === "dots" || dateFormat === "iso") {
+    if (dateFormat === "system") {
+      formatted = systemDateTimeFormatter("date", timeZone).format(instant);
+    } else if (dateFormat === "dots" || dateFormat === "iso") {
       const formatter = new Intl.DateTimeFormat("en-CA", {
         year: "numeric", month: "2-digit", day: "2-digit", timeZone,
       });
@@ -472,12 +488,15 @@
       formatted = new Intl.DateTimeFormat(locale, { ...parts, timeZone }).format(instant);
     }
     if (calendarDate) return formatted;
-    return formatted + (options.separator || " · ") +
-      new Intl.DateTimeFormat(locale, { ...time, timeZone }).format(instant);
+    const clock = systemTime
+      ? systemDateTimeFormatter(time.timeStyle, timeZone)
+      : new Intl.DateTimeFormat(locale, { ...time, timeZone });
+    return formatted + (options.separator || " · ") + clock.format(instant);
   }
   function formatClock(time, lang = "en", preference) {
     if (!/^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(time)) return time || "";
     const instant = new Date("2000-01-01T" + time + "Z");
+    if (preference === "system") return systemDateTimeFormatter("short").format(instant);
     return new Intl.DateTimeFormat(dateLocale(lang), {
       hour: "2-digit", minute: "2-digit", timeZone: "UTC", ...timeOptions(preference),
     }).format(instant);
@@ -878,6 +897,7 @@
     showStatus,
     formatDate,
     formatClock,
+    systemDateTimeFormatter,
     timeOptions,
     zonedInput,
     zonedInstant,

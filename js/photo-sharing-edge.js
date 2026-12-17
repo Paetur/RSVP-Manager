@@ -164,13 +164,30 @@
       requireCommentApproval: prefs.requireCommentApproval !== false, showPhotographer: prefs.showPhotographer === true,
       allowDownloads: prefs.allowDownloads === true, highlightNew: prefs.highlightNew === true,
     };
+    const { galleryDefaults, galleryOptions } = window.RSVP_PHOTO_ALBUM || {};
+    let galleryPreferences;
+    if (galleryOptions && settings.galleryPreferences) {
+      galleryPreferences = { ...galleryDefaults, allow: settings.galleryPreferences.allow === true };
+      for (const [key, options] of Object.entries(galleryOptions)) {
+        const value = settings.galleryPreferences[key];
+        if (typeof value === "string" && Object.hasOwn(options, value)) galleryPreferences[key] = value;
+      }
+    }
     const albums = (Array.isArray(settings.albums) ? settings.albums : [])
       .filter(album => typeof album?.id === "string" && typeof album.title === "string")
-      .map(({ id, title, description, coverId }) => ({
+      .map(({ id, title, description, coverId, view, photoIds }) => ({
         id, title, description: typeof description === "string" ? description : "",
         coverId: typeof coverId === "string" ? coverId : null,
+        ...(galleryPreferences && {
+          photoIds: readManualOrder(photoIds) || [],
+          view: {
+            inherit: view?.inherit !== false, dates: view?.dates !== false,
+            sort: view?.sort === "manual" || Object.hasOwn(galleryOptions.sort, view?.sort) ? view.sort : "taken",
+            dir: view?.dir === "desc" ? "desc" : "asc",
+          },
+        }),
       }));
-    return { albumPreferences, albums };
+    return { albumPreferences, albums, galleryPreferences };
   }
 
   function readPhoto(photo) {
@@ -259,6 +276,7 @@
       state = null;
     } else {
       state = {
+        receivedAt: Date.now(),
         settings: readSettings(result.settings, result.remaining),
         hasDrive: result.hasDrive === true,
         directDisk: typeof result.directDisk?.label === "string" && result.directDisk.label
@@ -932,6 +950,10 @@
     activatePreview,
     safeAssetUrl,
     refresh,
+    refreshGalleryLinks() {
+      // Signed guest URLs expire after five minutes. Avoid refetching a fresh collection on every open.
+      if (guest && state && Date.now() - state.receivedAt >= 240000) return refresh();
+    },
     rsvpSubmitted,
     getSettings,
     getProviderStatus(provider, { check = false, shouldContinue } = {}) {

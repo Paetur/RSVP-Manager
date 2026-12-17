@@ -296,7 +296,7 @@ html[data-theme] :is(body.guest-customized, .customization-sample) .rsvp-inline 
 [data-guest-name-layout="above"] .rsvp-person-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 [data-guest-name-layout="above"] .rsvp-person-name { text-align: center; }
 [data-guest-name-layout="above"] .rsvp-session > .rsvp-guest { text-align: center; }
-[data-guest-name-layout="inline"] .rsvp-person-row { grid-template-columns: minmax(70px, .9fr) minmax(0, 2.1fr); }
+[data-guest-name-layout="inline"] .rsvp-person-row { grid-template-columns: minmax(0, 1fr) min(68%, 17rem); }
 [data-guest-name-layout="inline"] .rsvp-person-name { text-align: left; }
 .guest-mode-settings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
 .guest-mode-settings-card { min-width: 0; }

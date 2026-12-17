@@ -5,7 +5,6 @@
       R,
       T,
       getStore,
-      isEditing,
       can,
       saveForm,
       managementRpc,
@@ -18,15 +17,16 @@
         const e = store.settings || {};
         const heading = R.dom("div", { class: "settings-card-heading" });
         heading.append(R.dom("h3", {}, T("Features")));
+        host.append(heading);
+        if (!can("settings", "edit")) return;
         host.append(
-          heading,
           R.dom(
             "p",
             { class: "muted" },
             T("Disabled features are hidden. Existing data is kept."),
           ),
         );
-        const form = R.dom("form", { class: "form-grid" });
+        const form = R.dom("form", { class: "form-grid edit-only" });
         form.dataset.formKey = "event-features";
         function tick(text, checked) {
           const label = R.dom("label", { class: "checkbox-label" }),
@@ -72,10 +72,8 @@
           ),
         );
         const update = () => {
-          food.disabled = other.disabled =
-            !isEditing() || !can("settings", "edit");
-          stages.disabled =
-            !food.checked || !isEditing() || !can("settings", "edit");
+          food.disabled = other.disabled = !can("settings", "edit");
+          stages.disabled = !food.checked || food.disabled;
         };
         food.addEventListener("change", update);
         update();

@@ -4,7 +4,7 @@ const { chromium } = require("playwright"),
   fs = require("node:fs"),
   path = require("node:path");
 const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public-browser-site.cjs");
-const { openBox } = require("./helpers/local-edit-ui.cjs");
+const { setFixtureSettingsAccess } = require("./helpers/local-edit-ui.cjs");
 const { server, mock, extra, stageExtra, out, cleanup } =
   createPublicFoodHarness("settings-cards");
 (async () => {
@@ -48,13 +48,17 @@ const { server, mock, extra, stageExtra, out, cleanup } =
             "#eventSettingsForm",
             "#planningConfigHost form",
             "#eventFeaturesHost form",
-          ])
+          ]) {
+            assert.ok(await page.locator(selector).isVisible(), selector + " opens directly");
             assert.equal(
               await page
                 .locator(selector + " button[type=submit]")
                 .textContent(),
               saveText,
             );
+          }
+          assert.equal(await page.locator("[data-panel=events] .settings-card-pencil:visible").count(), 0);
+          await setFixtureSettingsAccess(page, "view");
           const cards = page.locator(
             "[data-panel=events] .settings-card",
           );
@@ -112,7 +116,8 @@ const { server, mock, extra, stageExtra, out, cleanup } =
           assert.equal(await planningSummary.locator("dt").count(), 3);
           const groupNames = { en: "Family · Friends", de: "Familie · Freunde", fo: "Familja · Vinir" }[language];
           assert.equal(await planningSummary.getByText(groupNames, { exact: true }).isVisible(), true);
-          const planning = await openBox(page, "event-planning");
+          await setFixtureSettingsAccess(page, "edit");
+          const planning = page.locator("#planningConfigHost form");
           assert(await planning.isVisible());
           const sizes = await planning.evaluate((n) => ({
             form: n.getBoundingClientRect().width,
@@ -144,7 +149,8 @@ const { server, mock, extra, stageExtra, out, cleanup } =
               path: path.join(out, "event-planning-edit-" + width + ".png"),
             });
           await planning.locator("[data-discard]").click();
-          assert.equal(await planning.isVisible(), false);
+          assert.ok(await planning.isVisible());
+          assert.ok(await planning.locator("button[type=submit]").isDisabled());
           await page.locator("#settingsToggle").click();
           await page.locator("[data-settings-tab=languages]").click();
           await checkPencils();

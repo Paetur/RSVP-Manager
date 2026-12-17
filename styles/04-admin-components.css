@@ -189,7 +189,8 @@ summary.rsvp-history-entry-summary::before {
 .rsvp-history-actions:empty { display: none; }
 .rsvp-history-status { margin: 0; }
 .rsvp-history-status:empty { display: none; }
-.rsvp-history-actions:has(> .rsvp-history-status:empty + [hidden]) { display: none; }
+/* Keep the flex container in layout so WebKit reveals Retry inside an open disclosure. */
+.rsvp-history-actions:has(> .rsvp-history-status:empty + [hidden]) { padding-bottom: 0; }
 @media (max-width: 520px) {
   .rsvp-popup-header, .rsvp-popup-content { padding-inline: 10px; }
 }
@@ -698,20 +699,6 @@ summary.rsvp-history-entry-summary::before {
   min-height: 40px;
   font-size: 0.8rem;
 }
-#adminApp .other-line select {
-  appearance: none;
-  -webkit-appearance: none;
-  line-height: normal;
-  padding: 8px 24px 8px 8px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position:
-    calc(100% - 14px) 17px,
-    calc(100% - 10px) 17px;
-  background-size: 4px 4px;
-  background-repeat: no-repeat;
-}
 
 .food-item-recipe {
   margin: 0.5rem 0;
@@ -962,10 +949,6 @@ summary.rsvp-history-entry-summary::before {
 #languagePreferences {
   max-width: 38rem;
 }
-#languagePreferences select {
-  width: 100%;
-  min-height: 34px;
-}
 
 .language-row {
   grid-template-columns: 38px minmax(80px, 1fr) auto 78px auto;
@@ -1045,7 +1028,7 @@ summary.rsvp-history-entry-summary::before {
 .session-edit-form label {
   min-width: 0;
 }
-#adminApp .session-edit-form :is(input:not([type="hidden"], [type="checkbox"]), select) {
+#adminApp .session-edit-form :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), select) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -1062,13 +1045,74 @@ summary.rsvp-history-entry-summary::before {
   border-radius: 10px;
   background: var(--light);
 }
-.session-time-range {
+.session-time-range,
+.session-deadline:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 10px 12px;
 }
+.session-deadline-custom {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.session-deadline > p {
+  align-self: end;
+  margin: 0;
+  padding-block: 10px;
+}
 .session-schedule > p {
+  overflow-wrap: anywhere;
+}
+.session-food-options,
+.session-food-timing:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.session-food-options label {
+  display: flex;
+  gap: 9px;
+  padding: 12px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.session-food-options label:has(input:checked) {
+  border-color: var(--action-text);
+  background: color-mix(in srgb, var(--action-text) 9%, transparent);
+}
+.session-food-options .micro {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+}
+.session-food-timing:not([hidden]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.session-food-timing fieldset:not([hidden]) {
+  display: grid;
+  gap: 10px;
+}
+#adminApp .session-food-plan [hidden] {
+  display: none;
+}
+.session-food-timing .micro {
+  align-self: center;
+}
+.session-food-summary:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.session-food-summary p {
+  flex: 1 1 200px;
   overflow-wrap: anywhere;
 }
 .session-options {
@@ -1101,7 +1145,10 @@ summary.rsvp-history-entry-summary::before {
 }
 @media (max-width: 660px) {
   .session-edit-form,
-  .session-time-range {
+  .session-food-options,
+  .session-food-timing:not([hidden]),
+  .session-time-range,
+  .session-deadline:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1311,6 +1358,7 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
 .wording-row {
   border-bottom: 1px solid var(--line);
   padding: 10px 0;
+  overflow-wrap: anywhere;
 }
 .wording-summary {
   display: grid;
@@ -1457,7 +1505,6 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   }
   .wording-summary {
     gap: 8px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
   }
   .food-header-actions {
     width: 100%;
@@ -1505,6 +1552,8 @@ html[data-theme] #adminApp .settings-page .settings-tabs button.active {
   #adminApp .language-row-actions {
     gap: 6px;
   }
+}
+@media (max-width: 700px), (pointer: coarse) {
   .wording-summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
   }
@@ -2587,18 +2636,6 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
 #adminApp .household-contact-link {
   margin: 0;
 }
-#adminApp .management-form > .household-food-toggle {
-  display: flex;
-  align-items: center;
-  justify-self: start;
-  align-self: end;
-  min-height: 44px;
-  margin: 0;
-  gap: 8px;
-}
-#adminApp .household-food-toggle input {
-  margin: 0;
-}
 #adminApp .household-form-footer {
   margin: 10px 13px 12px;
 }
@@ -2846,8 +2883,10 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
 
 /* Session choices use the same checkbox fieldset as food-item venue choices. */
 .household-session-selection { border-top: 1px solid var(--line); padding-top: 16px; }
-.household-session-choices .checkbox-label { align-items: flex-start; }
-.household-session-choices .checkbox-label > span > small { display: block; font-weight: 400; }
+.household-session-selection .checkbox-label { align-items: flex-start; }
+.household-session-selection .checkbox-label > span > small { display: block; font-weight: 400; }
+.household-session-food { margin-top: 12px; }
+.household-session-food p { flex-basis: 100%; margin: 0; }
 .household-session-exceptions { margin-top: 12px; }
 .household-session-exceptions > summary { cursor: pointer; font-size: .82rem; }
 .household-session-exceptions[open] { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }

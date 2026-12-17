@@ -85,7 +85,7 @@ const { createDatabase, signIn, withRecordRevision } = require("./helpers/alpha-
       ["SELECT public.admin_export_backup('template',ARRAY['venues','households'],false) value", []],
     ]) {
       const backup = await value(sql, args);
-      assert.equal(Object.keys(backup.payload.tables).length, 44);
+      assert.equal(Object.keys(backup.payload.tables).length, 45);
       for (const table of ["app_private.admin_change_clock", "app_private.admin_change_pending"])
         assert.equal(backup.payload.tables[table], undefined);
       assert.equal(backup.payload.tables["public.households"][0].record_revision, undefined);

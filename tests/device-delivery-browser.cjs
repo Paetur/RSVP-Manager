@@ -135,7 +135,7 @@ async function run(type){
   await primary.locator(":scope > summary").click();
   assert.equal(await current.locator("a[href]").count(),0,"the current preview has no device compose links");
   assert.equal(await current.locator(".invitation-send-form").count(),0,"the current preview has no sent confirmation form");
-  assert.equal(await primary.getByRole("button",{name:"Change to Draft",exact:true}).isVisible(),true);
+  assert.equal(await popup.getByRole("button",{name:"Change to Draft",exact:true}).isVisible(),true);
   assert.equal(await history.locator("button, a, form").count(),0,"historical deliveries have no edit or handoff controls");
   await closeHouseholdPopup(popup);
   await selectWorkTab(page,'households');

@@ -1,4 +1,4 @@
-// Event-wide food eligibility uses the audited household permission and write.
+// Food access for the full roster or only households selected in Invites.
 (function () {
   "use strict";
 
@@ -16,19 +16,35 @@
       return Boolean(getActor() && getStore().settings && can("food") && can("households"));
     }
 
-    function householdRows() {
-      const { households, guests, claims } = getStore();
-      const active = new Set(guests.filter(guest => !guest.archived_at).map(guest => guest.household_id));
-      const claimed = new Set(claims.map(claim => claim.household_id));
-      return households.filter(household =>
+    function householdRows(sessions) {
+      const store = getStore();
+      const active = new Map();
+      for (const guest of store.guests) {
+        if (guest.archived_at) continue;
+        if (!active.has(guest.household_id)) active.set(guest.household_id, []);
+        active.get(guest.household_id).push(guest.id);
+      }
+      const defaults = new Map(store.defaults.map(d => [d.household_id + ":" + d.session_id, d.is_invited]));
+      const overrides = new Map(store.overrides.map(o => [o.guest_id + ":" + o.session_id, o.is_invited]));
+      return store.households.filter(household =>
         !household.archived_at && active.has(household.id) && typeof household.food === "boolean"
-      ).map(household => ({
-        id: household.id,
-        name: R.householdName(household) || T("interface.messages.unnamed_household"),
-        allowed: household.food,
-        interest: household.food_interest,
-        locked: household.food && (household.food_confirmed === true || claimed.has(household.id)),
-      }));
+      ).map(household => {
+        const access = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.foodAccess(household, store);
+        const choices = sessions.map(session => {
+          const invited = defaults.get(household.id + ":" + session.id) ?? false;
+          const included = active.get(household.id).some(id =>
+            overrides.get(id + ":" + session.id) ?? invited);
+          const choice = access.choice(session, included);
+          return { ...choice, checked: household.food && choice.available && choice.initial };
+        });
+        return {
+          household, choices, id: household.id,
+          name: R.householdName(household) || T("interface.messages.unnamed_household"),
+          allowed: choices.length ? choices.some(choice => choice.checked) : household.food,
+          interest: household.food_interest,
+          locked: access.locked,
+        };
+      });
     }
 
     function rosterGroups(entries) {
@@ -70,11 +86,11 @@
       }
 
       const owner = getActor();
+      const sessionMode = getStore().sessions.length > 0;
       const dialog = window.RSVP_POPUPS.create(key, { class: "food-access-dialog" }, trigger);
       dialog.dataset.foodAccess = "view";
       dialog.dataset.requiresHouseholdsView = "true";
       dialog.setAttribute("aria-label", T(label));
-      dialog.setAttribute("aria-describedby", "foodAccessScope");
       const title = R.dom("h2", {}, T(label));
       const scope = R.dom("p", { id: "foodAccessScope", class: "muted" }, T("food.messages.food_access_scope"));
       if (selectedIds) title.append(" · " + T("interface.messages.invites_count_selected", { count: selectedIds.size }));
@@ -85,14 +101,6 @@
       const filters = R.dom("div", { class: "food-access-filters" });
       filters.setAttribute("role", "group");
       filters.setAttribute("aria-label", T(label));
-      const headings = R.dom("tr");
-      for (const label of ["Household", "Food interest", "food.messages.allow_food"]) {
-        const cell = R.dom("th", {}, T(label));
-        cell.scope = "col";
-        headings.append(cell);
-      }
-      const header = R.dom("thead");
-      header.append(headings);
       const roster = R.dom("div", { class: "food-access-roster" });
       const lockHelp = R.dom("p", { id: "foodAccessLockHelp", class: "micro muted" }, T(commitmentLock));
       const status = R.dom("p", { class: "status hidden" });
@@ -101,14 +109,28 @@
       const actions = R.dom("div", { class: "form-actions" });
       const save = R.dom("button", { type: "submit", class: "btn" }, T("Save"));
       const cancel = R.dom("button", { type: "button", class: "btn secondary" });
-      actions.append(save, cancel);
+      const unsaved = R.dom("span", { class: "food-access-unsaved micro" });
+      unsaved.setAttribute("aria-live", "polite");
+      actions.append(unsaved, save, cancel);
       form.append(search, filters, roster, lockHelp, status, actions);
       dialog.append(title, scope, form);
 
       const drafts = new Map();
       const buttons = new Map();
       const current = () => getActor() === owner && canView();
-      const canEdit = () => current() && can("households", "edit");
+      const canEdit = () => current() && can("households", "edit") &&
+        sessionMode === (getStore().sessions.length > 0) && (!sessionMode || can("invites") && can("food", "edit"));
+
+      // Keep the original permissions and menu answers across search, refresh and failed saves.
+      function changes() {
+        return Array.from(drafts, ([household_id, draft]) => {
+          const selection = sessionMode
+            ? window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.foodSelection(draft.household, draft.choices)
+            : { enabled: draft.enabled, sessions: [] };
+          return { household_id, expected: draft.household.food, ...selection };
+        });
+      }
+
       let filter = selectedIds ? "all" : "allowed", saving = false, discarding = false;
       for (const [value, name] of [
         ["allowed", "food.messages.food_access_allowed"],
@@ -128,9 +150,11 @@
       function updateForm() {
         const editable = canEdit();
         form.dataset.dirty = String(drafts.size > 0);
+        unsaved.hidden = !drafts.size;
+        unsaved.textContent = drafts.size ? T("interface.messages.unsaved") + " · " + drafts.size : "";
         form.setAttribute("aria-busy", String(saving));
         save.classList.toggle("hidden", !editable);
-        save.disabled = saving || discarding || drafts.size === 0;
+        save.disabled = saving || discarding || !drafts.size || !editable;
         search.disabled = saving;
         cancel.disabled = saving || discarding;
         cancel.textContent = T(editable || drafts.size ? "Cancel" : "Close");
@@ -141,7 +165,12 @@
           dialog.close();
           return;
         }
-        const entries = householdRows().filter(row => !selectedIds || selectedIds.has(row.id));
+        const sessions = can("invites") ? ordered(getStore().sessions, "name") : [];
+        scope.hidden = !sessions.length;
+        if (scope.hidden) dialog.removeAttribute("aria-describedby");
+        else dialog.setAttribute("aria-describedby", scope.id);
+        const entries = householdRows(sessions).filter(row => !selectedIds || selectedIds.has(row.id));
+        dialog.classList.toggle("has-session-access", !!sessions.length);
         const allowed = entries.filter(row => row.allowed).length;
         const counts = { allowed, all: entries.length, blocked: entries.length - allowed };
         for (const [value, { button, name }] of buttons) {
@@ -154,9 +183,98 @@
         const visible = entries.filter(row => (filter === "all" || row.allowed === (filter === "allowed"))
           && row.name.toLocaleLowerCase().includes(term));
         const editable = canEdit();
-        const focused = roster.contains(document.activeElement)
-          ? document.activeElement.closest("tr")?.dataset.foodAccessHousehold : null;
+        const headings = R.dom("tr");
+        const columns = ["Household", "Food interest", sessions.length ? "Sessions" : label];
+        for (const label of columns) {
+          const cell = R.dom("th", {}, T(label));
+          cell.scope = "col";
+          headings.append(cell);
+        }
+        const header = R.dom("thead");
+        header.append(headings);
+
+        const focused = roster.contains(document.activeElement) ? document.activeElement : null;
+        const focusedId = focused?.closest("tr")?.dataset.foodAccessHousehold;
+        const controls = new Map(sessions.map(s => [s.id, []]));
+        const bulkUpdates = [];
         let refocus;
+        function sync() {
+          for (const update of bulkUpdates) update();
+          updateForm();
+        }
+
+        function drawSession(entry, choice) {
+          const { session, locked, available } = choice;
+          const option = R.dom("label", { class: "food-access-session" });
+          const input = R.dom("input", { type: "checkbox" });
+          input.dataset.foodSession = session.id;
+          input.setAttribute("aria-label", [T(label), entry.name, session.name].join(" · "));
+          if (locked) input.setAttribute("aria-describedby", lockHelp.id);
+          const text = R.dom("span", {}, session.name + (session.is_active ? "" : T("interface.messages.inactive_2")));
+          text.append(R.dom("small", { class: "micro" }, T(choice.detail)));
+          option.append(input, text);
+          option.classList.toggle("is-unavailable", !available);
+          const findChoice = draft => draft.choices.find(item => item.session.id === session.id);
+          const draft = drafts.get(entry.id);
+          const saved = draft ? findChoice(draft) : choice;
+          input.checked = available && Boolean(saved?.checked);
+          input.disabled = !available || !saved || locked || !editable || saving;
+          function set(checked) {
+            if (input.disabled || saving || !canEdit()) return;
+            const edit = drafts.get(entry.id) || {
+              household: entry.household, choices: entry.choices.map(item => ({ ...item })),
+            };
+            const item = findChoice(edit);
+            item.checked = input.checked = checked;
+            if (edit.choices.some(c => c.checked !== (edit.household.food && c.available && c.initial)))
+              drafts.set(entry.id, edit);
+            else drafts.delete(entry.id);
+          }
+          input.addEventListener("change", () => {
+            set(input.checked);
+            sync();
+          });
+          controls.get(session.id).push({ input, set });
+          if (focusedId === entry.id && focused.dataset.foodSession === session.id) refocus = input;
+          return option;
+        }
+
+        function drawBulk() {
+          const menus = sessions.filter(s => s.is_active && s.food_mode !== "none");
+          if (!visible.length || !menus.length || !editable) return;
+          const strip = R.dom("div", { class: "food-access-bulk" });
+          strip.setAttribute("role", "group");
+          strip.setAttribute("aria-label", T("Select all"));
+          const title = R.dom("strong", {}, T("Select all"));
+          title.append(R.dom("small", { class: "micro" }, T("Shown") + " · " + visible.length));
+          strip.append(title);
+          for (const session of menus) {
+            const label = R.dom("label", { class: "food-access-session" });
+            const input = R.dom("input", { type: "checkbox" });
+            input.dataset.foodAllSession = session.id;
+            input.setAttribute("aria-label", T("Select all") + " · " + session.name);
+            const count = R.dom("span", { class: "micro", id: "foodBulkCount-" + session.id });
+            input.setAttribute("aria-describedby", count.id);
+            label.append(input, R.dom("span", {}, session.name), count);
+            strip.append(label);
+            const targets = () => controls.get(session.id).filter(row => !row.input.disabled);
+            bulkUpdates.push(() => {
+              const available = targets();
+              const selected = available.filter(row => row.input.checked).length;
+              input.disabled = !available.length;
+              input.checked = available.length > 0 && selected === available.length;
+              input.indeterminate = selected > 0 && selected < available.length;
+              count.textContent = selected + "/" + available.length;
+            });
+            input.addEventListener("change", () => {
+              for (const row of targets()) row.set(input.checked);
+              sync();
+            });
+            if (focused?.dataset.foodAllSession === session.id) refocus = input;
+          }
+          roster.prepend(strip);
+        }
+
         function drawRow(entry) {
           const row = R.dom("tr");
           row.dataset.foodAccessHousehold = entry.id;
@@ -164,22 +282,31 @@
           name.scope = "row";
           const interest = T(entry.interest === true ? "Yes" : entry.interest === false ? "No" : "Unanswered");
           const access = R.dom("td");
-          const change = R.dom("label", { class: "food-access-toggle" });
-          const checkbox = R.dom("input", { type: "checkbox", disabled: !editable || saving || entry.locked });
-          checkbox.checked = drafts.get(entry.id)?.next ?? entry.allowed;
-          checkbox.setAttribute("aria-label", T("food.messages.allow_food") + " · " + entry.name);
-          if (entry.locked) checkbox.setAttribute("aria-describedby", lockHelp.id);
-          checkbox.addEventListener("change", () => {
-            if (!canEdit() || saving || entry.locked) return;
-            const expected = drafts.get(entry.id)?.expected ?? entry.allowed;
-            if (checkbox.checked === expected) drafts.delete(entry.id);
-            else drafts.set(entry.id, { expected, next: checkbox.checked, name: entry.name });
-            updateForm();
-          });
-          change.append(checkbox);
-          access.append(change);
+          if (entry.choices.length) {
+            const options = R.dom("div", { class: "food-access-sessions" });
+            options.append(...entry.choices.map(choice => drawSession(entry, choice)));
+            access.append(options);
+          } else if (sessionMode) {
+            // Invitation details are unavailable. Never offer an event-wide override.
+            access.textContent = T(entry.allowed ? "food.messages.food_access_allowed" : "food.messages.food_access_blocked");
+          } else {
+            const change = R.dom("label", { class: "food-access-toggle" });
+            const checkbox = R.dom("input", { type: "checkbox", disabled: !editable || saving || entry.locked });
+            checkbox.checked = drafts.get(entry.id)?.enabled ?? entry.allowed;
+            checkbox.setAttribute("aria-label", T(label) + " · " + entry.name);
+            if (entry.locked) checkbox.setAttribute("aria-describedby", lockHelp.id);
+            checkbox.addEventListener("change", () => {
+              if (!canEdit() || saving || entry.locked) return;
+              const original = drafts.get(entry.id) || entry;
+              if (checkbox.checked === original.household.food) drafts.delete(entry.id);
+              else drafts.set(entry.id, { ...original, enabled: checkbox.checked });
+              sync();
+            });
+            change.append(checkbox);
+            access.append(change);
+            if (entry.id === focusedId) refocus = checkbox;
+          }
           row.append(name, R.dom("td", {}, interest), access);
-          if (entry.id === focused && !checkbox.disabled) refocus = checkbox;
           return row;
         }
         roster.replaceChildren();
@@ -193,7 +320,7 @@
               const heading = R.dom("tr", { class: "food-access-relational-heading" });
               const name = R.dom("th", {}, subgroup.name);
               name.scope = "rowgroup";
-              name.colSpan = 3;
+              name.colSpan = columns.length;
               heading.append(name);
               body.append(heading);
             }
@@ -205,8 +332,9 @@
         }
         if (!visible.length)
           roster.append(R.dom("p", { class: "muted food-access-empty" }, T("food.messages.food_access_empty")));
+        drawBulk();
         lockHelp.classList.toggle("hidden", !visible.some(entry => entry.locked));
-        updateForm();
+        sync();
         refocus?.focus({ preventScroll: true });
       }
 
@@ -238,28 +366,41 @@
       }, true);
       form.addEventListener("submit", async event => {
         event.preventDefault();
-        if (saving || discarding || !canEdit() || !drafts.size) return;
+        const pending = changes();
+        if (saving || discarding || !canEdit() || !pending.length) return;
         saving = true;
         R.showStatus(status, "");
         render();
         let saved = 0, failure = "";
-        for (const [id, { expected, next, name }] of drafts) {
-          if (!current() || !dialog.open) return;
+        const reason = T("food.messages.food_access_update_reason");
+        function accept(row) {
+          applySavedFoodAccess(row.household_id, row.enabled, row.sessions);
+          drafts.delete(row.household_id);
+          saved++;
+        }
+        if (sessionMode) {
           try {
-            if (!canEdit()) throw new Error(T(permissionError));
-            await managementRpc("admin_set_food_access", {
-              p_household_id: id,
-              p_expected: expected,
-              p_enabled: next,
-              p_reason: T("food.messages.food_access_update_reason"),
-            });
+            await managementRpc("admin_save_food_access", { p_changes: pending, p_reason: reason });
             if (!current() || !dialog.open) return;
-            applySavedFoodAccess(id, next);
-            drafts.delete(id);
-            saved++;
+            pending.forEach(accept);
           } catch (error) {
-            failure = name + " · " + R.safeError(error);
-            break;
+            failure = R.safeError(error);
+          }
+        } else {
+          // Events without sessions retain the event menu and its existing write permission.
+          for (const row of pending) {
+            if (!current() || !dialog.open) return;
+            try {
+              if (!canEdit()) throw new Error(T(permissionError));
+              await managementRpc("admin_set_food_access", {
+                p_household_id: row.household_id, p_expected: row.expected, p_enabled: row.enabled, p_reason: reason,
+              });
+              if (!current() || !dialog.open) return;
+              accept(row);
+            } catch (error) {
+              failure = drafts.get(row.household_id).name + " · " + R.safeError(error);
+              break;
+            }
           }
         }
         const refreshed = !saved || await reload({ showFeedback: false });

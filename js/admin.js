@@ -606,25 +606,21 @@
     renderFood();
     renderAdmins();
     renderSettings();
-    renderPlanningSettings();
     renderInvitationTemplates();
     renderSessions();
-    renderContent();
     window.RSVP_ADMIN_TOOLS?.render();
     transportSecurity?.refresh();
     experimentalView.render();
     databaseView.render();
-    compactRead.apply();
     updateSectionDescription();
     for (const form of $("adminApp").querySelectorAll(
-      "#eventSettingsForm,.management-form,.guest-edit-form",
+      ".management-form,.guest-edit-form",
     ))
       cleanSave(form, !form.cleanSaveUpdate);
     for (const form of document.querySelectorAll(
       "#venueList form.management-form,#sessionsList form.management-form",
     ))
-      readingView(form, form.dataset.formKey);
-    readingView($("eventSettingsForm"), "event-settings");
+      readingView(form, form.dataset.formKey, null, () => can("venues", "edit"));
     readingView($("languagePreferences"), "language-preferences");
     A.render();
     A.apply();
@@ -682,6 +678,9 @@
         "M8 3h11a2 2 0 0 1 2 2v11",
         "M16 8H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2Z",
       ],
+      mail: ["M3 5h18v14H3z", "m3 6 9 7 9-7"],
+      sent: ["m2 12 5 5 10-10", "m12 16 2 2 8-9"],
+      reminder: ["M4 17h16l-2-3V9a6 6 0 0 0-12 0v5Z", "M10 20a2 2 0 0 0 4 0"],
       add: ["M12 5v14", "M5 12h14"],
       unlink: [
         "m10 8 2-2a4 4 0 0 1 6 6l-2 2",
@@ -1111,7 +1110,7 @@
     cleanSave(form);
     return form;
   }
-  function buildGuestList(guests) {
+  function buildGuestList(guests, householdsWithoutReplies) {
     const list = R.dom("div", { class: "household-guest-list" });
     list.append(
       R.dom(
@@ -1203,7 +1202,7 @@
         ),
       );
       entry.append(header, editor);
-      const management = guestManagement(g);
+      const management = guestManagement(g, householdsWithoutReplies);
       header.append(management.actions);
       entry.append(management.form);
       list.append(entry);
@@ -1443,15 +1442,7 @@
       null,
       "textarea",
     );
-    const allowFood = h.id
-      ? field(f, T("food.messages.allow_food"), !!h.food, null, "checkbox")
-      : null;
-    if (allowFood) {
-      const label = allowFood.closest("label");
-      label.classList.add("household-food-toggle");
-      label.prepend(allowFood);
-      f.insertBefore(label, address.closest("label"));
-    }
+    phone.closest("label").classList.add("span-2");
     f.append(
       R.dom(
         "p",
@@ -1465,7 +1456,9 @@
             ),
       ),
     );
-    const sessions = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.append(f, h, { R, T, getStore: () => store, ordered, can });
+    const sessions = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.append(f, h, {
+      R, T, getStore: () => store, ordered, can,
+    });
     if (contactChoice) f.append(contactChoice.row);
     return saveForm(
       f,
@@ -1488,17 +1481,19 @@
           },
         };
         if (sessions.changed()) Object.assign(args.p_values, sessions.read());
-        const foodChanged = allowFood && allowFood.checked !== !!h.food;
+        const foodAccess = sessions.foodChanges?.();
+        if (foodAccess?.sessions.length) args.p_values.session_food_access = foodAccess.sessions;
+        const foodChanged = foodAccess && foodAccess.enabled !== !!h.food;
         const primaryChanged =
           contactChoice &&
           contactChoice.value.value !==
             contactChoice.value.dataset.cleanOriginal;
         if (primaryChanged)
           Object.assign(args.p_values, JSON.parse(contactChoice.value.value));
-        if (foodChanged || primaryChanged) {
+        if (foodChanged || foodAccess?.sessions.length || primaryChanged) {
           return saveVersionedRecord("admin_save_household_with_food", {
             ...args,
-            p_food: foodChanged ? allowFood.checked : null,
+            p_food: foodChanged ? foodAccess.enabled : null,
             p_expected_food: !!h.food,
           }, revision);
         }
@@ -1507,10 +1502,10 @@
       afterSave,
     );
   }
-  function guestManagement(g) {
+  function guestManagement(g, householdsWithoutReplies) {
     const box = R.dom("div", { class: "guest-management edit-only" });
     const panel = R.dom("div", { class: "guest-move-panel edit-only hidden" });
-    if (!g.archived_at) {
+    if (!g.archived_at && householdsWithoutReplies.has(g.household_id)) {
       const f = managementForm();
       const move = iconAction(
         "move",
@@ -1533,12 +1528,7 @@
         [
           ["", T("interface.messages.choose_household")],
           ...ordered(store.households, "household_name")
-            .filter(
-              (h) =>
-                h.id !== g.household_id &&
-                !h.archived_at &&
-                h.rsvp_state === "open",
-            )
+            .filter(h => h.id !== g.household_id && householdsWithoutReplies.has(h.id))
             .map((h) => [h.id, R.householdName(h)]),
         ],
         "text",
@@ -2306,6 +2296,8 @@
     before: "interface.messages.before",
     after: "interface.messages.after",
     session: "interface.messages.session",
+    extension: "interface.messages.extend_invitation",
+    is_invited: "interface.messages.invited",
     reason: "interface.messages.log_reason",
     note: "interface.messages.admin_note",
     submission_id: "interface.messages.log_submission_id",
@@ -2323,6 +2315,10 @@
     const { category, action, subject, household_name: household } = entry;
     const actionLabel = logActions[action] || action.replaceAll("_", " ");
     const isHouseholdRsvp = category === "rsvp" && subject === "Household RSVP";
+    if (action === "invitations_changed" && details.after?.extension) {
+      const session = store.sessions.find(s => s.id === details.after.session_id);
+      return { title: T(actionLabel), context: [household, session?.name].filter(Boolean).join(" · "), category };
+    }
     if (category === "rsvp" && action === "response_submitted") {
       return {
         title: subject || T("interface.messages.unnamed_guest"),
@@ -2610,7 +2606,7 @@
     });
   }
   function editableInvitedHousehold(householdId) {
-    if (store.settings?.is_published || !can("invites") || !can("households", "edit")) return null;
+    if (!can("invites") || !can("households", "edit")) return null;
     return store.households.find(item => item.id === householdId && !item.archived_at);
   }
   function editHouseholdFromInvites(householdId, trigger) {
@@ -2655,6 +2651,8 @@
     getSelectAllControl: () => bulkInvitesView.selectAllControl(),
     clearSelection: () => bulkInvitesView.clearSelection({ focus: false }),
     getSentState: id => bulkInvitesView.sentState(id),
+    householdActions: id => bulkInvitesView.householdActions(id),
+    actionGlyph,
     retrySent: id => bulkInvitesView.retrySent(id),
     onVisibleHouseholds: ids => { bulkInvitesView.syncVisible(ids); bulkInvitesView.render(); },
     ordered,
@@ -2729,8 +2727,6 @@
       getActor: () => can("settings") ? user?.id || null : null,
       canEdit: () => can("settings", "edit"),
       getToken: async () => (await db?.auth.getSession())?.data?.session?.access_token,
-      saved: form => localEditors.saved(form),
-      cancelled: form => localEditors.cancel(form),
     },
   );
   const experimentalView = window.RSVP_ADMIN_EXPERIMENTAL.create({
@@ -2744,8 +2740,6 @@
       if (settings.show_database_connection !== previous.show_database_connection)
         databaseView.render();
     },
-    saved: form => localEditors.saved(form),
-    cancelled: form => localEditors.cancel(form),
   });
   const photoSharingView = window.RSVP_PHOTO_SHARING && window.RSVP_ADMIN_PHOTO_SHARING?.create({
     R, T, can, iconAction, photoSharing: window.RSVP_PHOTO_SHARING,
@@ -2912,6 +2906,12 @@
       (h) => $("showArchived").checked || !h.archived_at,
     );
     const byId = new Map(all.map((h) => [h.id, h]));
+    // Extending an invitation only opens the new questions. Additions
+    // still require an organizer correction from the RSVP popup.
+    const submitted = new Set(store.submissions.map(s => s.household_id));
+    const householdsWithoutReplies = new Set(all.filter(h => !h.archived_at &&
+      h.rsvp_state === "open" && !h.latest_rsvp_submission_id &&
+      !h.rsvp_submitted_at && !submitted.has(h.id)).map(h => h.id));
     const matched = new Set(
       all
         .filter((h) => {
@@ -3275,7 +3275,7 @@
           if (primaryName) caption.append(R.dom("span", { "aria-hidden": "true" }, "✓"), R.dom("span", {}, primaryName));
           if (primaryName && contactValue && contactValue !== primaryName) caption.append(R.dom("span", {}, contactValue));
           if (primaryName && channel) caption.append(R.dom("span", {}, "(" + (contactMethodLabel(channel) || channel) + ")"));
-          if (h.food) caption.append(R.dom("span", {}, (primaryName ? "- " : "") + T("Food")));
+          let offersFood = h.food;
           detailHeading.append(caption);
           const summary = R.dom("div", { class: "household-compact-reading view-only" });
           function compactLine(values, separator) {
@@ -3292,7 +3292,12 @@
           if (can("invites")) {
             const invited = ordered(store.sessions.filter(session => session.is_active), "name").filter(session => guests.some(guest => !guest.archived_at && (store.overrides.find(o => o.guest_id === guest.id && o.session_id === session.id)?.is_invited ?? store.defaults.find(d => d.household_id === h.id && d.session_id === session.id)?.is_invited)));
             if (invited.length) compactLine([T("Sessions"), invited.map(session => session.name).join(" · ")], "");
+            if (offersFood && store.sessions.length) {
+              const access = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.foodAccess(h, store);
+              offersFood = invited.some(session => session.food_mode !== "none" && access.choice(session, true).initial);
+            }
           }
+          if (offersFood) caption.append(R.dom("span", {}, (primaryName ? "- " : "") + T("Food")));
           if (h.notes) compactLine([h.notes], "");
           editor.append(summary);
           actions.append(
@@ -3382,9 +3387,9 @@
           primary.append(actions);
           card.append(primary);
           const expanded = R.dom("div", { class: "household-expanded" });
-          expanded.append(editor, buildGuestList(guests));
+          expanded.append(editor, buildGuestList(guests, householdsWithoutReplies));
           if (can("invites") && store.queue.some(q => q.household_id === h.id)) expanded.append(deliverySection(h));
-          if (!h.archived_at && h.rsvp_state === "open" && !h.latest_rsvp_submission_id) {
+          if (householdsWithoutReplies.has(h.id)) {
             const add = disclosure(
               T("interface.messages.add_guest"),
               "edit-only",
@@ -3691,35 +3696,13 @@
       return selected.length === venues.length ? null : selected;
     };
   }
-  function foodVenueEligible(h, item) {
-    if (item.venue_ids == null) return true;
-    return store.sessions.some(
-      (session) =>
-        session.is_active &&
-        item.venue_ids.includes(session.location_id) &&
-        store.locations.some(
-          (venue) => venue.id === session.location_id && !venue.archived_at,
-        ) &&
-        store.guests.some(
-          (guest) =>
-            guest.household_id === h.id &&
-            !guest.archived_at &&
-            (store.overrides.find(
-              (o) => o.guest_id === guest.id && o.session_id === session.id,
-            )?.is_invited ??
-              store.defaults.find(
-                (d) => d.household_id === h.id && d.session_id === session.id,
-              )?.is_invited),
-        ),
-    );
-  }
   let newFoodVenues = () => null;
   function foodClaimName(claim) {
     return (
       R.householdName(store.households.find((h) => h.id === claim.household_id)) || T("interface.messages.household_2")
     );
   }
-  function foodSelections(item, claims, claimed) {
+  function foodSelections(item, claims, claimed, foodVenueEligible) {
     const section = R.dom("div", { class: "food-selections edit-only" });
     const available = item.quantity_needed - claimed;
     const eligible = ordered(store.households, "household_name").filter(
@@ -4394,9 +4377,16 @@
     managementRpc,
     reload,
     show,
-    applySavedFoodAccess(id, enabled) {
+    applySavedFoodAccess(id, enabled, changes = []) {
       const household = store.households.find(record => record.id === id);
       if (household) household.food = enabled;
+      for (const change of changes) {
+        const rows = store.sessionFood ??= [];
+        const row = rows.find(r => r.household_id === id && r.session_id === change.session_id);
+        if (row) row.enabled = change.enabled;
+        else rows.push({ household_id: id, session_id: change.session_id, enabled: change.enabled,
+          interest: null, confirmed_at: null, claims: {} });
+      }
     },
   });
   const foodView = window.RSVP_ADMIN_FOOD.create({
@@ -4424,6 +4414,12 @@
     btn,
     rpcAction,
     foodAccess,
+    sessionFood: window.RSVP_ADMIN_SESSION_FOOD.create({
+      R, T, can, ordered, foodAccess, foodItemName, foodTypeLabel, managementRpc, reload, show,
+      getStore: () => store,
+      getActor: () => currentActor(user) ? user : null,
+      activateFood: () => tab("food"),
+    }),
     async openFoodChoices(expectedStage) {
       await managementRpc("admin_set_food_stage", {
         p_stage: "selection",
@@ -4677,13 +4673,6 @@
     renderAdminInvitations();
   }
 
-  function renderContent() {
-    for (const lang of ["fo", "en", "de"])
-      $("welcome_" + lang).value =
-        store.content.find(
-          (c) => c.content_key === "welcome" && c.language_code === lang,
-        )?.content_value || "";
-  }
   function initContent() {
     const I = window.RSVP_I18N,
       phrase = $("wordingPhrase"),
@@ -4720,34 +4709,40 @@
     $("downloadWording").addEventListener("click", () =>
       R.dl("interface-overrides.js", I.source()),
     );
-    $("eventContentForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const button = e.target.querySelector("button");
-      button.disabled = true;
-      try {
-        const rows = ["fo", "en", "de"].map((lang) => ({
-          content_key: "welcome",
-          language_code: lang,
-          content_value: $("welcome_" + lang).value.trim(),
-        }));
-        const { error } = await R.adminRpc("admin_save_translations", {
-          p_changes: rows.map((row) => ({
-            key: row.content_key,
-            language: row.language_code,
-            value: row.content_value,
-          })),
-        });
-        if (error) throw error;
-        await reload();
-        show(T("interface.messages.welcome_messages_saved"), "success");
-      } catch (error) {
-        show(R.safeError(error), "error");
-      } finally {
-        button.disabled = false;
-      }
-    });
   }
 
+  // Saving any card reloads the event. Preserve the other drafts and their
+  // original conflict checks while this administrator still has write access.
+  function keepEventDraft(form) {
+    return currentActor(form?.eventActor) && can("settings", "edit") &&
+      form.hasCleanSaveChanges();
+  }
+  function saveEventForm(form, label, save) {
+    form.eventActor = user;
+    const key = form.dataset.formKey;
+    saveForm(form, label, async () => {
+      const actor = form.eventActor;
+      if (!currentActor(actor) || !can("settings", "edit")) return false;
+      form.inert = true;
+      form.cleanSaveUpdate();
+      try {
+        if ((await save()) === false || !currentActor(actor) || !can("settings", "edit"))
+          return false;
+        cleanSave(form);
+        window.RSVP_I18N.markClean(form);
+      } finally {
+        form.inert = false;
+      }
+    }, () => queueMicrotask(() => {
+      // The shared save handler enables Cancel in its finally block.
+      const focused = document.activeElement;
+      if (activeTab === "events" &&
+          (focused === document.body || focused === form.querySelector('button[type=submit]:disabled')))
+        qs('[data-form-key="' + key + '"] [data-discard]')?.focus({ preventScroll: true });
+    }));
+    form.saveActions.prepend(form.saveActions.querySelector("[data-discard]"));
+    return form;
+  }
   const planningView = window.RSVP_ADMIN_PLANNING.create({
     R,
     T,
@@ -4758,24 +4753,17 @@
     managementForm,
     field,
     iconAction,
-    saveForm,
+    saveForm: saveEventForm,
     managementRpc,
   });
-  function renderPlanningSettings() {
-    planningView.render();
-  }
   const featuresView = window.RSVP_ADMIN_FEATURES.create({
     R,
     T,
     getStore: () => store,
-    isEditing: () => true,
     can,
-    saveForm,
+    saveForm: saveEventForm,
     managementRpc,
   });
-  function renderFeatures() {
-    featuresView.render();
-  }
   function renderGuestResponseDisplay(reset = false) {
     const form = $("guestResponseDisplayForm"), input = $("collapseCompletedResponses");
     const editable = can("settings", "edit"), owner = editable ? user?.id : null;
@@ -4934,7 +4922,10 @@
   function renderSettings() {
     window.RSVP_GUEST_INTERFACE.controls({ R, T, getStore: () => store, render: renderSettings });
     renderNotificationSettings();
-    renderFeatures();
+    if (!keepEventDraft($("planningConfigHost").querySelector("form"))) planningView.render();
+    if (!keepEventDraft($("eventFeaturesHost").querySelector("form"))) featuresView.render();
+    if (!keepEventDraft($("eventSettingsForm"))) renderEventSettings();
+    compactRead.apply(can("settings", "edit"));
     $("guestNamesHost").hidden = true;
     renderGuestResponseDisplay();
     renderGuestAppearance();
@@ -4957,18 +4948,6 @@
         ? previous
         : e.default_language;
     }
-    $("settingName").value = e.event_name || "";
-    $("settingDate").value = e.event_date || "";
-    $("settingTime").value = e.event_time || "";
-    $("settingOrganizerName").value = e.organizer_name || "";
-    $("settingOrganizerEmail").value = e.organizer_email || "";
-    $("settingOrganizerPhone").value = e.organizer_phone || "";
-    const zone = e.timezone || "UTC", timezone = $("settingTimezone");
-    timezone.replaceChildren(...timezoneOptions(zone).map(([value, label]) => R.dom("option", { value }, label)));
-    timezone.value = timezone.dataset.previousZone = zone;
-    for (const [id, key] of eventDeadlineFields) $(id).value = deadlineWallTime(e[key], zone);
-    $("settingUrl").value = e.website_url || "";
-    window.RSVP_ADMIN_PREFERENCES.refreshDatePickers($("eventSettingsForm"));
     $("publicationState").textContent = e.is_published
       ? T(
           "interface.messages.event_is_published_invited_guests_can_access_rsvp_you_can_unpubli",
@@ -4981,6 +4960,66 @@
     $("publishEventButton").disabled = !!e.is_published;
     $("unpublishEventButton").disabled = !e.is_published;
     syncApplicationPublication();
+  }
+  function validateFoodCutoff() {
+    // The formatted date and time inputs update a hidden ISO value.
+    const toggle = $("settingFoodAutoClose");
+    toggle.setCustomValidity(toggle.checked && !$("settingFoodDeadline").value
+      ? T("Default food deadline") + " · " + T("Invalid date and time.") : "");
+  }
+  function renderEventSettings() {
+    const form = $("eventSettingsForm"), e = store.settings || {};
+    if (!form.saveActions) {
+      saveEventForm(form, T("Save"), saveEventSettings);
+      form.saveActions.querySelector("[data-discard]").addEventListener("click", renderEventSettings);
+    }
+    form.eventActor = can("settings", "edit") ? user : null;
+    $("settingName").value = e.event_name || "";
+    $("settingDate").value = e.event_date || "";
+    $("settingTime").value = e.event_time || "";
+    $("settingOrganizerName").value = e.organizer_name || "";
+    $("settingOrganizerEmail").value = e.organizer_email || "";
+    $("settingOrganizerPhone").value = e.organizer_phone || "";
+    const zone = e.timezone || "UTC", timezone = $("settingTimezone");
+    timezone.replaceChildren(...timezoneOptions(zone).map(([value, label]) => R.dom("option", { value }, label)));
+    timezone.value = timezone.dataset.previousZone = zone;
+    for (const [id, key] of eventDeadlineFields) $(id).value = deadlineWallTime(e[key], zone);
+    $("settingFoodAutoClose").checked = !!e.food_auto_close;
+    validateFoodCutoff();
+    $("settingUrl").value = e.website_url || "";
+    window.RSVP_ADMIN_PREFERENCES.refreshDatePickers(form);
+    cleanSave(form);
+    window.RSVP_I18N.markClean(form);
+  }
+  async function saveEventSettings() {
+    const timezone = $("settingTimezone").value;
+    const deadlines = {};
+    for (const [id, key] of eventDeadlineFields) {
+      const value = $(id).value, original = store.settings[key];
+      deadlines[key] = original && value === deadlineWallTime(original, timezone)
+        ? original : R.zonedInstant(value, timezone);
+    }
+    const settings = {
+      event_name: $("settingName").value.trim(),
+      event_date: $("settingDate").value || null,
+      event_time: $("settingTime").value || null,
+      organizer_name: $("settingOrganizerName").value.trim() || null,
+      organizer_email: $("settingOrganizerEmail").value.trim() || null,
+      organizer_phone: $("settingOrganizerPhone").value.trim() || null,
+      ...deadlines,
+      food_auto_close: !!deadlines.food_deadline && $("settingFoodAutoClose").checked,
+      timezone,
+      website_url: $("settingUrl").value.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    // Setup seeds the settings row, and Languages saves its own preferences.
+    const { error } = await db
+      .from("event_settings")
+      .update(settings)
+      .eq("id", 1)
+      .select("id")
+      .single();
+    if (error) throw error;
   }
   function venueForm(v) {
     const f = managementForm();
@@ -5040,65 +5079,6 @@
       "textarea",
     );
     window.RSVP_PLACEHOLDER_HELP.attach(notes, { R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens("venue") });
-    const welcome = Object.fromEntries(
-      languages()
-        .filter(
-          ([code]) =>
-            !store.languages.length ||
-            store.languages.find((language) => language.language_code === code)
-              ?.enabled,
-        )
-        .map(([code, label]) => {
-          const value =
-            store.content.find(
-              (content) =>
-                content.content_key === "venue:" + v.id + ":welcome" &&
-                content.language_code === code,
-            )?.content_value ?? (code === "en" ? v.welcome_en : "");
-          return [
-            code,
-            field(
-              f,
-              T("interface.messages.welcome_message") + label,
-              value,
-              null,
-              "textarea",
-              false,
-              4000,
-            ),
-          ];
-        }),
-    );
-    const translate = R.dom(
-      "button",
-      { type: "button", class: "text-button" },
-      T("Translate in Languages"),
-    );
-    translate.dataset.requiresSection = "languages";
-    translate.addEventListener("click", () => {
-      tab("language");
-      window.RSVP_ADMIN_TOOLS.selectVenue(v.id);
-    });
-    const welcomeBox = R.dom("fieldset", {
-      class: "span-2 venue-welcome-editor",
-    });
-    welcomeBox.disabled = !can("languages", "edit");
-    welcomeBox.append(
-      R.dom("legend", {}, T("interface.messages.venue_welcome")),
-      R.dom(
-        "p",
-        { class: "micro" },
-        T(
-          "interface.messages.appears_under_the_session_at_this_venue_on_the_guest_invitation",
-        ),
-      ),
-    );
-    for (const control of Object.values(welcome)) {
-      welcomeBox.append(control.closest("label"));
-      window.RSVP_PLACEHOLDER_HELP.attach(control, { R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens("venue") });
-    }
-    if (v.id) welcomeBox.append(translate);
-    f.append(welcomeBox);
     const archived = field(
       f,
       T("interface.messages.archived_venue"),
@@ -5113,6 +5093,7 @@
         : T("interface.messages.create_venue"),
       () =>
         saveVersionedRecord("admin_save_venue_with_translations", {
+          p_translations: {},
           p_id: v.id || null,
           p_values: {
             name: name.value.trim(),
@@ -5123,14 +5104,6 @@
             notes: notes.value.trim(),
             archived: archived.checked,
           },
-          p_translations: can("languages", "edit")
-            ? Object.fromEntries(
-                Object.entries(welcome).map(([lang, control]) => [
-                  lang,
-                  control.value.trim(),
-                ]),
-              )
-            : {},
         }, revision),
     );
     const footer = R.dom("div", { class: "venue-form-actions span-2" });
@@ -5151,6 +5124,88 @@
     footer.append(archiveLabel);
     form.append(footer);
     return form;
+  }
+  function sessionFoodFields(form, s, venue, zone) {
+    if (!can("food", "edit") || !store.settings?.food_enabled) return () => ({});
+    const plan = R.dom("section", { class: "session-schedule session-food-plan" });
+    const options = R.dom("div", { class: "session-food-options" });
+    const initialZone = zone();
+    const choices = [
+      ["event", T("Use event menu"), T("One choice across sessions")],
+      ["separate", T("Separate menu"), T("Own quantities and assignments")],
+      ["none", T("No food"), T("Skip food for this session")],
+    ];
+    const buttons = choices.map(([value, text, hint]) => {
+      const control = R.dom("input", { type: "radio", name: "food-mode", value });
+      control.checked = (s.food_mode || "event") === value;
+      const card = R.dom("label");
+      const label = R.dom("span");
+      label.append(R.dom("strong", {}, text), R.dom("small", { class: "micro" }, hint));
+      card.append(control, label);
+      options.append(card);
+      return control;
+    });
+    const selected = () => buttons.find(b => b.checked)?.value || "event";
+    const timing = R.dom("div", { class: "session-food-timing" });
+    const mode = field(timing, T("Food deadline"), s.food_deadline_mode || "event", [
+      ["event", T("Use event default")],
+      ["custom", T("Custom date and time")],
+      ["none", T("No deadline")],
+    ]);
+    const custom = R.dom("fieldset", { class: "session-deadline-custom" });
+    const original = deadlineWallTime(s.food_deadline, initialZone);
+    const date = field(custom, T("Food by (venue local time)"), original, null, "datetime-local", true);
+    const close = field(custom, T("Close food choices at the deadline"), s.food_auto_close, null, "checkbox");
+    const info = R.dom("p", { class: "micro" });
+    timing.append(custom, info);
+    const menu = R.dom("div", { class: "session-food-summary" });
+    const dishes = R.dom("p", { class: "micro" });
+    menu.append(dishes);
+    if (s.id) {
+      for (const [pane, title] of [["items", T("food.messages.manage_food")], ["households", T("Food assignments")]]) {
+        const button = R.dom("button", { type: "button", class: "btn secondary" }, title);
+        button.addEventListener("click", () => {
+          if (form.hasCleanSaveChanges?.()) return show(T("Save or cancel your changes first."));
+          foodView.openMenu(s.id, pane);
+        });
+        menu.append(button);
+      }
+    }
+    function refresh() {
+      const separate = selected() === "separate", event = selected() === "event";
+      timing.hidden = menu.hidden = !event && !separate;
+      mode.closest("label").hidden = !separate;
+      custom.hidden = custom.disabled = !separate || mode.value !== "custom";
+      info.hidden = separate && mode.value !== "event";
+      const when = store.settings.food_deadline;
+      info.textContent = T("Default food deadline") + " · " + (when
+        ? window.RSVP_ADMIN_PREFERENCES.formatDate(when, undefined, zone()) + " · " +
+          T(store.settings.food_auto_close ? "Automatic closing" : "Reminder only")
+        : T("No deadline"));
+      const assigned = separate && s.food_mode === "separate";
+      const items = store.food.filter(item => assigned ? s.food_quantities?.[item.id] :
+        item.active && !item.archived_at && (item.venue_ids == null || item.venue_ids.includes(venue.value)));
+      const names = items.slice(0, 5).map(foodItemName);
+      dishes.textContent = names.length ? names.join(" · ") + (items.length > 5 ? " …" : "") :
+        T("No dishes are available at this venue.");
+      for (const b of menu.querySelectorAll("button"))
+        b.hidden = selected() !== (s.food_mode || "event") || (b === menu.lastElementChild && event && !foodAccess.canView());
+    }
+    plan.append(R.dom("h3", {}, T("Food")), options, timing, menu);
+    form.append(plan);
+    for (const input of [...buttons, mode, venue]) input.addEventListener("change", refresh);
+    refresh();
+    return () => {
+      const separate = selected() === "separate";
+      const local = separate && mode.value === "custom";
+      return {
+        food_mode: selected(),
+        food_deadline_mode: separate ? mode.value : "event",
+        food_deadline: !local ? null : date.value === original && zone() === initialZone && s.food_deadline
+          ? s.food_deadline : R.zonedInstant(date.value, zone()),
+        food_auto_close: local && close.checked,
+      };
+    };
   }
   function sessionForm(s) {
     const f = managementForm();
@@ -5210,6 +5265,33 @@
       null,
       "datetime-local",
     );
+    const deadlines = R.dom("div", { class: "session-deadline" });
+    const mode = field(deadlines, T("RSVP deadline"), s.rsvp_deadline_mode || "event", [
+      ["event", T("Use event default")],
+      ["custom", T("Custom date and time")],
+      ["none", T("No deadline")],
+    ]);
+    const custom = R.dom("fieldset", { class: "session-deadline-custom" });
+    const initialZone = zone();
+    const initialDeadline = deadlineWallTime(s.rsvp_deadline, initialZone);
+    const deadline = field(custom, T("RSVP by (venue local time)"), initialDeadline, null, "datetime-local", true);
+    const inherited = R.dom("p", { class: "micro" });
+    deadlines.append(custom, inherited);
+    function updateDeadline() {
+      deadlines.hidden = !rsvp.checked;
+      custom.hidden = custom.disabled = !rsvp.checked || mode.value !== "custom";
+      inherited.hidden = mode.value !== "event";
+      const value = store.settings?.rsvp_deadline;
+      inherited.textContent = value
+        ? T("RSVP by") + " " + window.RSVP_ADMIN_PREFERENCES.formatDate(value, undefined, zone())
+        : T("No deadline");
+    }
+    function customDeadline() {
+      if (!rsvp.checked || mode.value !== "custom") return null;
+      if (deadline.value === initialDeadline && initialZone === zone() && s.rsvp_deadline)
+        return s.rsvp_deadline;
+      return R.zonedInstant(deadline.value, zone());
+    }
     const hint = R.dom("p", { class: "micro" });
     const updateHint = () => {
       hint.textContent = T(
@@ -5219,7 +5301,7 @@
     };
     updateHint();
     venue.addEventListener("change", updateHint);
-    schedule.append(timeRange, hint);
+    schedule.append(timeRange, deadlines, hint);
     const options = R.dom("div", { class: "session-options" });
     const rsvp = field(
       options,
@@ -5235,7 +5317,10 @@
       null,
       "checkbox",
     );
+    for (const control of [venue, rsvp, mode]) control.addEventListener("change", updateDeadline);
+    updateDeadline();
     f.append(schedule, options);
+    const foodValues = sessionFoodFields(f, s, venue, zone);
     return saveForm(
       f,
       s.id
@@ -5251,6 +5336,9 @@
             starts_at: R.zonedInstant(starts.value, zone()),
             ends_at: R.zonedInstant(ends.value, zone()),
             requires_rsvp: rsvp.checked,
+            rsvp_deadline_mode: rsvp.checked ? mode.value : "event",
+            rsvp_deadline: customDeadline(),
+            ...foodValues(),
             is_active: active.checked,
           },
         }, revision),
@@ -5272,6 +5360,7 @@
     drawChoices,
     saveChanges,
     foodHouseholds = null,
+    foodSession = null,
     trigger,
   }) {
     if (
@@ -5323,7 +5412,7 @@
     const heading = R.dom("h2", { id: key + ":heading" }, label);
     dialog.append(heading, form);
     const updateFood = foodHouseholds
-      ? sessionFoodTab(dialog, heading, form, foodHouseholds, trigger, closeDialog)
+      ? sessionFoodTab(dialog, heading, form, foodHouseholds, foodSession, trigger, closeDialog)
       : null;
     const assigned = new Set();
     const updateSelection = () => {
@@ -5396,7 +5485,10 @@
     dialog.openInline();
     (editable.length ? selectAll : cancel).focus();
   }
-  function sessionFoodTab(dialog, heading, invitationForm, households, trigger, closeDialog) {
+  function sessionFoodTab(dialog, heading, invitationForm, households, session, trigger, closeDialog) {
+    const separate = session.food_mode === "separate";
+    const answers = new Map((store.sessionFood || []).filter(row => row.session_id === session.id)
+      .map(row => [row.household_id, row]));
     const key = dialog.dataset.popupKey;
     const tabs = R.dom("div", { class: "translation-tabs venue-tabs" });
     tabs.setAttribute("role", "tablist");
@@ -5429,26 +5521,31 @@
     select(invitationTab);
     const tableWrap = R.dom("div", { class: "venue-assignment-list session-food-roster" });
     const values = households.map((h) => {
-      const state = h.food ? "allowed" : "blocked";
+      const answer = answers.get(h.id);
+      const interest = separate ? answer?.interest : h.food_interest;
+      const state = h.food && answer?.enabled !== false ? "allowed" : "blocked";
       const badge = R.dom("span", { class: "tag" }, T(`food.messages.food_access_${state}`));
       badge.dataset.foodStatus = state;
       return [R.householdName(h) || T("interface.messages.unnamed_household"), badge,
-        T(h.food_interest === true ? "Yes" : h.food_interest === false ? "No" : "Unanswered")];
+        T(interest === true ? "Yes" : interest === false ? "No" : "Unanswered")];
     });
     foodPanel.append(R.dom("p", { class: "micro" }, T("food.messages.food_access_session_help")));
     if (values.length) {
       tableWrap.append(makeTable([T("Household"), T("Food access"), T("Food interest")], values));
       foodPanel.append(tableWrap);
     } else foodPanel.append(R.dom("p", { class: "small muted" }, T("food.messages.food_access_no_session_households")));
-    const notice = R.dom("p", { class: "micro" }, T("food.messages.food_access_scope"));
+    const notice = R.dom("p", { class: "micro" }, T(separate
+      ? "Only this session’s assignments and food access are shown." : "food.messages.food_access_scope"));
     const pending = R.dom("p", { class: "micro" }, T("food.messages.food_access_finish_session_edits"));
     const actions = R.dom("div", { class: "venue-assignment-footer session-food-actions" });
-    const manage = R.dom("button", { class: "text-button", type: "button" }, T("food.messages.manage_food_access"));
-    manage.setAttribute("aria-haspopup", "dialog");
+    const manage = R.dom("button", { class: "text-button", type: "button" },
+      T(separate ? "Food assignments" : "food.messages.manage_food_access"));
+    if (!separate) manage.setAttribute("aria-haspopup", "dialog");
     manage.addEventListener("click", () => {
       if (manage.disabled || !foodAccess.canView()) return;
       dialog.close();
-      foodAccess.open(trigger, () => recoverAssignmentFocus(trigger));
+      if (separate) foodView.openMenu(session.id, "households");
+      else foodAccess.open(trigger, () => recoverAssignmentFocus(trigger));
     });
     const close = R.dom("button", { class: "btn secondary", type: "button" }, T("Close"));
     close.addEventListener("click", () => closeDialog(close, foodPanel));
@@ -5511,6 +5608,10 @@
     const protectedIds = new Set(
       await managementRpc("admin_session_invitation_locks"),
     );
+    const responders = new Set(store.responses
+      .filter(r => r.session_id === session.id).map(r => r.guest_id));
+    const answered = new Set(store.guests
+      .filter(g => responders.has(g.id)).map(g => g.household_id));
     const guests = new Map();
     for (const guest of store.guests.filter((g) => !g.archived_at)) {
       if (!guests.has(guest.household_id)) guests.set(guest.household_id, []);
@@ -5552,7 +5653,8 @@
       ),
       empty: T("interface.messages.no_households_to_manage"),
       // This roster uses saved assignments, with an individual exception winning over the household default.
-      foodHouseholds: foodAccess.canView()
+      foodSession: session,
+      foodHouseholds: session.food_mode !== "none" && foodAccess.canView()
         ? tree.filter((h) => typeof h.food === "boolean" &&
           guests.get(h.id)?.some((id) => overrides.get(id) ?? invited.has(h.id)))
         : null,
@@ -5565,12 +5667,17 @@
             );
             return;
           }
-          const locked = protectedIds.has(h.id);
+          const history = protectedIds.has(h.id);
+          const extension = history && window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.canExtend(
+            session, invited.has(h.id), members, overrides, answered.has(h.id),
+          );
+          const locked = history && !extension;
           const flags = [
             members.some((id) => overrides.has(id))
               ? T("interface.messages.guest_exceptions")
               : null,
             locked ? T("interface.messages.protected_by_rsvp_history") : null,
+            extension ? T("interface.messages.extend_invitation") : null,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -6096,8 +6203,8 @@
       if (error) $("acceptInvitationStatus").textContent = R.safeError(error);
       else location.assign(location.pathname);
     });
-    for (const id of ["eventSettingsForm", "languagePreferences"]) {
-      const form = $(id),
+    {
+      const form = $("languagePreferences"),
         save = form.querySelector("button[type=submit]"),
         cancel = R.dom(
           "button",
@@ -6107,6 +6214,8 @@
       cancel.addEventListener("click", () => restoreDraft(form));
       formActions(form, save, cancel);
     }
+    $("eventSettingsForm").addEventListener("input", validateFoodCutoff);
+    $("eventSettingsForm").addEventListener("change", validateFoodCutoff);
     $("settingTimezone").addEventListener("change", ({ currentTarget: timezone }) => {
       for (const [id, key] of eventDeadlineFields) {
         const field = $(id), original = store.settings?.[key];
@@ -6117,60 +6226,6 @@
         }
       }
       timezone.dataset.previousZone = timezone.value;
-    });
-    $("eventSettingsForm").addEventListener("submit", async (e) => {
-      if (e.target.querySelector("button[type=submit]").disabled) {
-        e.preventDefault();
-        return;
-      }
-      formFeedback(e.target, "saving");
-      e.target.setAttribute("aria-busy", "true");
-      e.target.cleanSaveUpdate?.();
-      e.preventDefault();
-      const timezone = $("settingTimezone").value;
-      const deadlines = {};
-      try {
-        for (const [id, key] of eventDeadlineFields) {
-          const value = $(id).value, original = store.settings[key];
-          deadlines[key] = original && value === deadlineWallTime(original, timezone)
-            ? original : R.zonedInstant(value, timezone);
-        }
-      } catch (error) {
-        e.target.removeAttribute("aria-busy");
-        formFeedback(e.target, "error", R.safeError(error));
-        e.target.cleanSaveUpdate?.();
-        return;
-      }
-      const settings = {
-        event_name: $("settingName").value.trim(),
-        event_date: $("settingDate").value || null,
-        event_time: $("settingTime").value || null,
-        organizer_name: $("settingOrganizerName").value.trim() || null,
-        organizer_email: $("settingOrganizerEmail").value.trim() || null,
-        organizer_phone: $("settingOrganizerPhone").value.trim() || null,
-        ...deadlines,
-        timezone,
-        website_url: $("settingUrl").value.trim() || null,
-        updated_at: new Date().toISOString(),
-      };
-      // Setup seeds the settings row, and Languages saves its own preferences.
-      const { error } = await db
-        .from("event_settings")
-        .update(settings)
-        .eq("id", 1)
-        .select("id")
-        .single();
-      e.target.removeAttribute("aria-busy");
-      if (error) {
-        formFeedback(e.target, "error", R.safeError(error));
-        show(R.safeError(error), "error");
-      } else {
-        formFeedback(e.target, "saved");
-        window.RSVP_LOCAL_EDITORS?.saved(e.target);
-        show(T("interface.messages.event_settings_saved"), "success");
-        await reload();
-      }
-      e.target.cleanSaveUpdate?.();
     });
     $("publishEventButton").addEventListener("click", async (event) => {
       if (publicationBusy || !can("settings", "edit") || store.settings?.is_published) return;
