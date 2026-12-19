@@ -14,7 +14,6 @@
     who: "interface.messages.please_let_us_know_who_will_attend",
     attending: "interface.messages.attending",
     declined: "interface.messages.not_attending",
-    locked: "interface.messages.your_response_has_been_received_and_locked",
     thanks: "interface.messages.thank_you_your_response_is_recorded",
     missing: "interface.messages.no_invitation_was_found_for_that_code",
     choose:
@@ -50,6 +49,8 @@
     foodState = null,
     pendingRsvp = null,
     reviewResponses = null,
+    reviewStays = [],
+    restoreOpenRsvp = false,
     rsvpSubmitting = false;
   const $ = R.byId;
   // Each session owns its drafts and review signature. The shared menu still
@@ -62,18 +63,35 @@
   function t(k, params = {}) {
     return window.RSVP_I18N.t(dict[k] || k, params, language);
   }
-  const photoSharing = window.RSVP_GUEST_PHOTO_SHARING?.create({
-    host: $("guestPhotoSharing"),
-    t,
-    getEventName: () => eventData?.event?.event_name,
-    getEventTimezone: () => eventData?.event?.timezone,
-    getLanguage: () => language,
-    getHousehold: () => {
-      const household = invitation?.household;
-      if (household?.id) return household;
-      return previewTarget === "sample" && household ? { ...household, id: "sample" } : null;
-    },
+  const accommodation = window.RSVP_GUEST_ACCOMMODATION?.create({
+    R, host: $("guestAccommodation"), t, translated, currentRsvpResponse,
+    getLanguage: () => language, canAnswer, onChange: renderResponseActions,
   });
+  let photoSharing;
+  const photosEnabled = () => !!eventData && eventData.event?.photos_enabled !== false;
+  function activateGuestPhotos() {
+    if (!photosEnabled()) {
+      // A same-household refresh can turn the feature off during an upload.
+      if (photoStore?.invitationScope) photoStore.activateInvitation();
+      $("guestPhotoSharing").classList.add("hidden");
+      return;
+    }
+    photoSharing ??= window.RSVP_GUEST_PHOTO_SHARING?.create({
+      host: $("guestPhotoSharing"),
+      t,
+      getEventName: () => eventData?.event?.event_name,
+      getEventTimezone: () => eventData?.event?.timezone,
+      getLanguage: () => language,
+      getHousehold: () => {
+        if (!photosEnabled()) return null;
+        const household = invitation?.household;
+        if (household?.id) return household;
+        return previewTarget === "sample" && household ? { ...household, id: "sample" } : null;
+      },
+    });
+    if (previewTarget) photoStore?.activatePreview(previewTarget);
+    else photoStore?.activateInvitation(code, invitation?.household?.id);
+  }
   function invitationLanguageStorageKey() {
     const householdId = invitation?.household?.id;
     return householdId ? "rsvp-guest-language:" + householdId : null;
@@ -161,14 +179,17 @@
       (input) => [input.name, input.value],
     ));
   }
+  function currentRsvpResponse() {
+    const answers = canReviewRsvp() ? selectedRsvpAnswers() : null;
+    return link => answers && canAnswer(link) ? answers.get(rsvpInputName(link)) : link.response;
+  }
   function allInvitationsDeclined(sessionIds) {
     let links = invitation?.invitations;
     if (sessionIds?.length) links = links?.filter(link => sessionIds.includes(link.session_id));
     if (!links?.length) return false;
-    const answers = canReviewRsvp() ? selectedRsvpAnswers() : null;
+    const response = currentRsvpResponse();
     // An invitation without an RSVP question leaves attendance unknown.
-    return links.every((link) => link.requires_rsvp &&
-      (answers && canAnswer(link) ? answers.get(rsvpInputName(link)) : link.response) === "declined");
+    return links.every(link => link.requires_rsvp && response(link) === "declined");
   }
   function declinedFood(menu) {
     return allInvitationsDeclined(menu.session_id ? [menu.session_id] : menu.session_ids);
@@ -272,7 +293,16 @@
   function renderCompletedResponses(rsvpLabel, foodLabel) {
     const card = $("invitationCard"), venues = $("guestAttendingVenues");
     card.classList.toggle("guest-invitation-complete", !!rsvpLabel);
-    $("guestCompletedResponses").classList.toggle("hidden", !(rsvpLabel || foodLabel));
+    const stay = $("guestAccommodation"), completed = $("guestCompletedResponses");
+    const nested = !!accommodation?.inInvitation();
+    const container = nested ? completed : $("accommodationStep");
+    if (stay.parentElement !== container) {
+      const focused = stay.contains(document.activeElement) ? document.activeElement : null;
+      if (nested) completed.append(stay);
+      else container.prepend(stay);
+      focused?.focus({ preventScroll: true });
+    }
+    completed.classList.toggle("hidden", !rsvpLabel && !foodLabel && !(nested && !reviewResponses));
     const venue = placeCompletedResponse("guestCompletedVenue", venues, $("rsvpForm"),
       !!rsvpLabel && venues.childElementCount > 0);
     if (venue) venue.querySelector(".guest-completed-label").textContent = t("Venue");
@@ -281,45 +311,58 @@
     setConfirmedAnswer(rsvp, t("RSVP"), rsvpLabel);
     setConfirmedAnswer(food, t("Food"), foodLabel);
   }
+  // An empty RSVP list means only Accommodation is being reviewed.
+  function stayOnlyReview() {
+    return reviewResponses?.length === 0;
+  }
   function renderResponseActions() {
     const allDeclined = allInvitationsDeclined();
     const combined = combinedResponseAvailable(allDeclined);
     const checking = foodAccess !== "resolved";
     const reviewing = !!reviewResponses;
     const editing = canReviewRsvp() && !reviewing;
-    const canProceed = editing && !checking;
+    const hasStay = reviewing ? reviewStays.length > 0 : !!accommodation?.drafts().length;
+    const showStay = !reviewing && accommodation?.visible() && !accommodation.inInvitation();
+    const multiple = combined || hasStay;
+    const canProceed = !reviewing && (editing ? !checking : hasStay);
     const menus = visibleFoodMenus();
     const showFood = menus.length > 0 && reviewFoodInterest === undefined;
     const collapseCompleted = !!invitation && eventData?.event?.collapse_completed_responses === true;
-    const rsvpLabel = collapseCompleted && invitation.household?.rsvp_state === "locked"
+    const rsvpLabel = collapseCompleted && !stayOnlyReview() && invitation.household?.rsvp_state === "locked"
       ? "interface.messages.guest_rsvp_confirmed" : null;
     const foodLabel = collapseCompleted && showFood ? completedFoodLabel(menus) : null;
     const showFoodStep = showFood && !foodLabel && menus.some(menu => !menu.closed && !declinedFood(menu));
     const returning = returningForFood();
     const reviewTitle = $("rsvpReviewTitle");
-    reviewTitle.textContent = t(returning ? "interface.messages.your_rsvp" :
-      reviewFoodInterest !== undefined ? "interface.messages.review_responses" : "Review RSVP");
-    reviewTitle.classList.toggle("hidden", !returning && reviewFoodInterest === undefined);
-    $("rsvpReviewHelp").classList.toggle("hidden", returning && !combinedResponseSaved);
-    $("saveRsvp").classList.toggle("hidden", !canProceed || combined);
-    $("reviewResponses").classList.toggle("hidden", !canProceed || !combined);
-    $("confirmRsvp").classList.toggle("hidden", !reviewing || !canReviewRsvp());
-    $("editRsvp").classList.toggle("hidden", !reviewing || !canReviewRsvp());
+    const sharedReview = reviewStays.length > 0 || reviewFoodInterest !== undefined;
+    reviewTitle.textContent = t(sharedReview ? "interface.messages.review_responses" :
+      returning ? "interface.messages.your_rsvp" : "Review RSVP");
+    reviewTitle.classList.toggle("hidden", !returning && !sharedReview);
+    $("rsvpReviewHelp").classList.toggle("hidden", stayOnlyReview() || (returning && !combinedResponseSaved));
+    $("saveRsvp").classList.toggle("hidden", !canProceed || multiple);
+    $("reviewResponses").classList.toggle("hidden", !canProceed || !multiple);
+    $("confirmRsvp").classList.toggle("hidden", !reviewing);
+    $("editRsvp").classList.toggle("hidden", !reviewing);
     $("rsvpCommentPanel").classList.toggle("hidden", !editing);
-    $("rsvpNext").classList.toggle("hidden", !canProceed);
-    $("rsvpNext").setAttribute(
-      "aria-label",
-      t(showFoodStep ? "interface.messages.go_to_food_coordination" : "interface.messages.go_to_response_actions"),
-    );
-    $("rsvpNext").setAttribute("aria-controls", showFoodStep ? "foodCard" : "rsvpCommentPanel");
-    $("foodNext").classList.toggle("hidden", !canProceed || !showFoodStep);
+    $("accommodationStep").classList.toggle("hidden", !showStay);
+    $("guestAccommodation").hidden = reviewing;
+    const next = showStay ? "accommodationStep" : "rsvpCommentPanel";
+    const nextLabel = t(showStay ? "Accommodation" : "interface.messages.go_to_response_actions");
+    $("rsvpNext").classList.toggle("hidden", !editing || !canProceed);
+    $("rsvpNext").setAttribute("aria-label", showFoodStep ? t("interface.messages.go_to_food_coordination") : nextLabel);
+    $("rsvpNext").setAttribute("aria-controls", showFoodStep ? "foodCard" : next);
+    $("foodNext").classList.toggle("hidden", !editing || !canProceed || !showFoodStep);
+    $("foodNext").setAttribute("aria-label", nextLabel);
+    $("foodNext").setAttribute("aria-controls", next);
+    $("accommodationNext").classList.toggle("hidden", !editing || !canProceed);
+    $("accommodationNext").setAttribute("aria-label", t("interface.messages.go_to_response_actions"));
     $("responseFoodCheck").classList.toggle("hidden", reviewing || !checking);
     $("retryResponseFood").classList.toggle("hidden", foodAccess !== "failed");
     $("responseFoodStatus").classList.toggle("hidden", !checking);
     $("responseFoodStatus").textContent = checking
       ? t(foodAccess === "failed" ? "offline" : "interface.messages.loading_event_data")
       : "";
-    $("foodCard").classList.toggle("hidden", !showFood);
+    $("foodCard").classList.toggle("hidden", !showFood || (stayOnlyReview() && !foodLabel));
     if (!combined || allDeclined) R.showStatus("foodResponseValidation", "");
     placeResponseButtons();
     renderCompletedResponses(rsvpLabel, foodLabel);
@@ -358,7 +401,6 @@
     $("foodCard").querySelector("h2").textContent = t("food");
     $("foodCard").querySelector("p").textContent = t("foodHelp");
     $("rsvpCommentLabel").textContent = t("interface.messages.rsvp_comment");
-    $("foodNext").setAttribute("aria-label", t("interface.messages.go_to_response_actions"));
     $("rsvpCommentHelp").textContent = t(
       "Dietary requirements or anything else we should know.",
     );
@@ -545,6 +587,7 @@
     });
     return { items, headline, singleDay, day };
   }
+  const clockPath = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2";
   function sessionIcon(pathData) {
     const ns = "http://www.w3.org/2000/svg";
     const icon = document.createElementNS(ns, "svg");
@@ -565,7 +608,7 @@
     const when = R.dom(tag, { class: "guest-session-when" });
     const parts = R.dom("span");
     const icon = sessionIcon(schedule.singleDay
-      ? "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2"
+      ? clockPath
       : "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01");
     if (overnight) when.classList.add("guest-session-overnight");
     else if (!schedule.singleDay) {
@@ -603,15 +646,8 @@
     name.append(document.createTextNode([guest?.first_name, guestLastName(guest)].filter(Boolean).join(" ") || t("interface.messages.guest")));
     return name;
   }
-  function appendSessionIntroduction(card, session, venue) {
+  function appendSessionDescription(card, session, venue) {
     const binding = { venueId: venue?.id, sessionId: session.id };
-    const welcome = translated("venue:" + venue?.id + ":welcome", {
-      en: venue?.welcome_en,
-    });
-    if (welcome)
-      card.append(
-        R.dom("p", { class: "venue-welcome" }, wording(welcome, binding)),
-      );
     const description = translated(
       "session:" + session.id + ":description",
       {},
@@ -622,7 +658,7 @@
         R.dom("p", { class: "session-description" }, wording(description, binding)),
       );
   }
-  function appendSessionDetails(card, session, venue, showIntroduction) {
+  function appendSessionDetails(card, session, venue, showDescription) {
     const venueName = translated("venue:" + venue?.id + ":name", { en: venue?.name });
     const notes = translated("venue:" + venue?.id + ":notes", { en: venue?.notes });
     const detailRow = R.dom("div", { class: "guest-session-details" }),
@@ -695,30 +731,44 @@
         }
       } catch (_) {}
     }
-    if (showIntroduction) appendSessionIntroduction(card, session, venue);
+    if (showDescription) appendSessionDescription(card, session, venue);
     if (notes) card.append(R.dom("p", { class: "micro" },
       wording(notes, { venueId: venue?.id, sessionId: session.id })));
   }
   function appendRsvpWindow(card, { guests, venue }) {
-    const link = guests.find(([, entry]) => entry.requires_rsvp)?.[1];
-    if (!link) return;
-    const note = R.dom("p", { class: "guest-session-rsvp small" });
-    if (link.rsvp_locked) {
-      note.append(t("interface.messages.guest_rsvp_confirmed"));
-    } else {
-      // The server supplies the effective deadline, including any household extension.
-      if (link.rsvp_deadline) {
-        const zone = venue?.timezone || eventData.event?.timezone || "UTC";
-        const stamp = R.dom("time", {}, R.formatDate(link.rsvp_deadline, language, zone));
-        stamp.dateTime = link.rsvp_deadline;
-        note.append(t("RSVP by") + " ", stamp, " · " + zone);
-      } else if (invitation.household.independent_rsvp) {
-        note.append(t("No deadline"));
-      }
-      if (link.can_submit_rsvp === false)
-        note.append(note.textContent ? " · " : "", t("interface.messages.rsvp_responses_closed"));
+    const replies = guests.map(([, link]) => link).filter(link => link.requires_rsvp);
+    if (!replies.length) return;
+    const header = R.dom("div", { class: "guest-session-answer" });
+    card.append(header);
+    // A later invitation can leave some guests in a session with saved answers.
+    const pending = replies.find(canAnswer) || replies.find(link => !link.rsvp_locked);
+    if (!pending) {
+      const saved = R.dom("h4", { class: "guest-session-saved" });
+      saved.append(sessionIcon("M4 12l5 5L20 6"), t("interface.messages.guest_rsvp_confirmed"));
+      header.append(saved);
+      return;
     }
-    if (note.textContent) card.append(note);
+    const closed = rsvpClosed() || !canAnswer(pending);
+    header.append(R.dom("h4", {}, t(closed ? "interface.messages.rsvp_responses_closed" : "who")));
+    // Use the server's effective cutoff, including extensions. The zone label
+    // must describe that instant, even if the event falls in another DST period.
+    if (pending.rsvp_deadline) {
+      const zone = venue?.timezone || eventData.event?.timezone || "UTC";
+      const deadline = pending.rsvp_deadline;
+      const shortZone = new Intl.DateTimeFormat(window.RSVP_I18N.locale(), {
+        timeZone: zone, timeZoneName: "short",
+      }).formatToParts(new Date(deadline)).find(part => part.type === "timeZoneName")?.value;
+      const stamp = R.dom("time", { title: zone },
+        R.formatDate(deadline, language, zone) + "\u00a0" + (shortZone || zone));
+      stamp.dateTime = deadline;
+      const note = R.dom("span", { class: "guest-session-rsvp" });
+      const label = R.dom("span", {}, t("RSVP by") + " ");
+      label.append(stamp);
+      note.append(sessionIcon(clockPath), label);
+      header.append(note);
+    } else if (!closed && invitation.household.independent_rsvp) {
+      header.append(R.dom("span", { class: "guest-session-rsvp" }, t("No deadline")));
+    }
   }
   function appendReplyLater(card) {
     const choices = [...card.querySelectorAll("input[type=radio]:enabled")];
@@ -830,17 +880,14 @@
     const hint = $("rsvpHint");
     if (defer) rows.before(hint);
     else $("rsvpNext").parentElement.prepend(hint);
-    hint.textContent = locked
-      ? t("locked")
-      : answerCount
-        ? t(rsvpClosed() ? "interface.messages.rsvp_responses_closed"
-          : defer ? "interface.messages.guest_session_rsvp_hint" : "who")
-        : "";
+    hint.textContent = defer ? t("interface.messages.guest_session_rsvp_hint") : "";
+    hint.classList.toggle("hidden", !defer);
     const cards = rows.querySelectorAll(".rsvp-session");
     (cards[cards.length - 1] || rows).append(guestHost);
     renderHouseholdGuestForm();
+    accommodation?.render(invitation, eventData.event, schedule.items);
     renderRsvpReview(schedule);
-    photoSharing?.render();
+    if (photosEnabled()) photoSharing?.render();
   }
   function renderHouseholdGuestForm() {
     const host = $("householdGuestHost");
@@ -984,11 +1031,14 @@
     });
   }
   function renderRsvpReview(schedule = invitationSchedule()) {
-    const locked = invitation?.household?.rsvp_state === "locked",
+    const locked = invitation?.household?.rsvp_state === "locked" && !stayOnlyReview(),
       reviewing = locked || !!reviewResponses,
       combined = reviewFoodInterest !== undefined;
-    $("confirmRsvp").textContent = t(combined ? "interface.messages.submit_responses" : "Confirm RSVP");
-    $("editRsvp").textContent = t(combined ? "interface.messages.edit_answers" : "Back to edit");
+    const sharedReview = combined || reviewStays.length > 0;
+    $("confirmRsvp").textContent = t(stayOnlyReview() ? "Save" :
+      sharedReview ? "interface.messages.submit_responses" : "Confirm RSVP");
+    $("editRsvp").textContent = t(sharedReview ? "interface.messages.edit_answers" : "Back to edit");
+    accommodation?.review(reviewStays);
     const foodPreview = $("foodInterestPreview");
     foodPreview.classList.toggle("hidden", !combined);
     foodPreview.querySelector("p").textContent = !combined ? "" :
@@ -996,6 +1046,10 @@
         ? t("interface.messages.food_interest_no_attendance") : foodInterestLabel(reviewFoodInterest);
     if (foodState) renderFoodMenus();
     renderResponseActions();
+    if (!reviewResponses && restoreOpenRsvp) {
+      $("guestCompletedRsvp").open = true;
+      restoreOpenRsvp = false;
+    }
     $("householdGuestHost").classList.toggle("hidden", reviewing);
     $("rsvpEditor").classList.toggle("hidden", reviewing);
     $("rsvpReview").classList.toggle("hidden", !reviewing);
@@ -1016,6 +1070,7 @@
     $("rsvpReviewHelp").textContent = t(help);
     const rows = $("rsvpReviewRows");
     rows.replaceChildren();
+    rows.classList.toggle("hidden", stayOnlyReview());
     if (!reviewing) return;
     const displayedResponses = locked
       ? (invitation.invitations || [])
@@ -1100,13 +1155,15 @@
     invitation = data;
     $("inviteCode").value = "";
     // Only the validated RSVP response can bind a code to the photo session.
-    photoStore?.activateInvitation(inviteCode, data.household?.id);
+    activateGuestPhotos();
     rsvpCommentDraft = data.household?.rsvp_comment || "";
     $("rsvpCommentDisclosure").open = false;
     reviewComment = "";
     pendingRsvp = null;
     reviewResponses = null;
     reviewFoodInterest = undefined;
+    reviewStays = [];
+    restoreOpenRsvp = false;
     combinedResponseSaved = false;
     ++foodLoadVersion;
     foodState = null;
@@ -1195,67 +1252,86 @@
         ? $("foodInterestYes") : food.querySelector("h2")));
       return;
     }
-    focusGuestResponsePanel($("rsvpCommentPanel"), $("rsvpCommentLabel"));
+    advanceToStayOrComment();
   }
   function advanceFromFood() {
     if (foodAnswerMissing()) {
       $("foodInterestYes").focus();
       return;
     }
+    advanceToStayOrComment();
+  }
+  function advanceToStayOrComment() {
+    if ($("accommodationStep").classList.contains("hidden")) return advanceToComment();
+    $("guestAccommodation").open = true;
+    const card = $("guestAccommodation").querySelector(".guest-stay:not([hidden])");
+    focusGuestResponsePanel($("accommodationStep"),
+      card.querySelector('[aria-pressed="true"]') || card.querySelector("button"));
+  }
+  function advanceToComment() {
     focusGuestResponsePanel($("rsvpCommentPanel"), $("rsvpCommentLabel"));
   }
   function reviewRsvp(event) {
     event.preventDefault();
+    const stays = accommodation?.drafts() || [];
+    const stayOnly = stays.length > 0 && (!canReviewRsvp() ||
+      (!$("rsvpRows").querySelector("input[type=radio]:enabled:checked") &&
+       eventFood.interest === undefined && !$("rsvpComment").value.trim()));
     if (
       !invitation ||
       (!code && !previewTarget) ||
-      !canReviewRsvp() ||
-      foodAccess !== "resolved" ||
+      (!stayOnly && (!canReviewRsvp() || foodAccess !== "resolved")) ||
       foodInterestSaving ||
       reviewResponses ||
       rsvpSubmitting
     )
       return;
     const allDeclined = allInvitationsDeclined();
-    const combined = combinedResponseAvailable(allDeclined);
-    const missingFood = foodAnswerMissing(allDeclined);
-    const responses = readRequiredRsvp(!combined);
-    if (!responses?.length) return;
+    const combined = !stayOnly && combinedResponseAvailable(allDeclined);
+    const missingFood = !stayOnly && foodAnswerMissing(allDeclined);
+    const responses = stayOnly ? [] : readRequiredRsvp(!combined);
+    if (!stayOnly && !responses?.length) return;
     if (missingFood) {
       $("foodInterestYes").focus();
       return;
     }
-    if ($("rsvpComment").value.length > 2000) {
+    if (accommodation && !accommodation.validate(!stayOnly)) return;
+    if (!stayOnly && $("rsvpComment").value.length > 2000) {
       status(t("RSVP comment must be at most 2000 characters"), "error");
       $("rsvpCommentDisclosure").open = true;
       $("rsvpComment").focus();
       return;
     }
-    rsvpCommentDraft = $("rsvpComment").value;
-    reviewComment = rsvpCommentDraft.trim();
+    if (!stayOnly) rsvpCommentDraft = $("rsvpComment").value;
+    reviewComment = stayOnly ? "" : rsvpCommentDraft.trim();
+    reviewStays = stays;
+    restoreOpenRsvp = stayOnly && $("guestCompletedRsvp").open;
     reviewResponses = responses;
     reviewFoodInterest = combined ? !allDeclined && eventFood.interest : undefined;
     if (combined) ++foodLoadVersion;
     R.showStatus("responseSubmitError", "");
     status("");
     renderRsvpReview();
-    const first = combined ? $("rsvpReviewTitle") :
+    const first = combined || stays.length ? $("rsvpReviewTitle") :
       $("rsvpReviewRows").firstElementChild || $("rsvpReview");
     first.tabIndex = -1;
     first.focus();
   }
   function editRsvp() {
-    if (rsvpSubmitting || invitation?.household?.rsvp_state === "locked")
-      return;
+    if (rsvpSubmitting || !reviewResponses) return;
+    const hadStay = reviewStays.length > 0;
+    reviewStays = [];
     reviewResponses = null;
     reviewFoodInterest = undefined;
     clearRsvpValidation();
     R.showStatus("responseSubmitError", "");
     status("");
     renderRsvpReview();
-    $(combinedResponseAvailable() ? "reviewResponses" : "saveRsvp").focus();
+    if (hadStay) $("guestAccommodation").querySelector("summary").focus();
+    else $(combinedResponseAvailable() ? "reviewResponses" : "saveRsvp").focus();
   }
-  async function finishRsvp(responses, food) {
+  async function finishRsvp(responses, food, stayAnswers) {
+    if (Array.isArray(stayAnswers)) invitation.accommodation = stayAnswers;
     if (food) {
       foodState = food;
       eventFood.interest = undefined;
@@ -1283,7 +1359,7 @@
     household.has_partial_rsvp = partial;
     household.can_submit_rsvp = invitation.invitations.some(canAnswer);
     household.can_add_guests = false;
-    if (!previewTarget) photoStore?.rsvpSubmitted?.();
+    if (!previewTarget && photosEnabled()) photoStore?.rsvpSubmitted?.();
     reviewResponses = null;
     reviewFoodInterest = undefined;
     renderInvitation();
@@ -1311,20 +1387,37 @@
       message.focus();
     }
   }
+  async function finishReview(responses, food, rows) {
+    if (reviewStays.length) {
+      accommodation.accept(reviewStays, rows);
+      reviewStays = [];
+    }
+    if (responses.length) return finishRsvp(responses, food, rows);
+    invitation.accommodation = rows;
+    accommodation.render(invitation, eventData.event, invitationSchedule().items);
+    reviewResponses = null;
+    renderRsvpReview();
+    status(t(previewTarget ? "Saved in this preview only" : "Accommodation answer saved"), "success");
+    $("guestAccommodation").querySelector("summary").focus();
+  }
   async function confirmRsvp() {
-    if (!reviewResponses || rsvpSubmitting || foodInterestSaving || !canReviewRsvp()) return;
+    if (!reviewResponses || rsvpSubmitting || foodInterestSaving || (!stayOnlyReview() && !canReviewRsvp())) return;
     const responses = reviewResponses, foodInterest = reviewFoodInterest;
     const combined = foodInterest !== undefined;
-    if (!combined && combinedResponseAvailable()) {
+    if (!stayOnlyReview() && !combined && combinedResponseAvailable()) {
       // Food became available while the previous RSVP-only review was open.
       editRsvp();
       return;
     }
     if (previewTarget) {
-      await finishRsvp(responses, combined ? { ...foodState, interest: foodInterest } : null);
+      const rows = invitation.accommodation?.map(row => {
+        const edit = reviewStays.find(stay => stay.venue_id === row.venue_id);
+        return edit ? { ...edit, revision: row.revision } : row;
+      });
+      await finishReview(responses, combined ? { ...foodState, interest: foodInterest } : null, rows);
       return;
     }
-    const signature = JSON.stringify({ responses, comment: reviewComment, foodInterest });
+    const signature = JSON.stringify({ responses, comment: reviewComment, foodInterest, reviewStays });
     if (pendingRsvp?.signature !== signature)
       pendingRsvp = { signature, id: R.randomId() };
     rsvpSubmitting = true;
@@ -1333,18 +1426,23 @@
     R.showStatus("responseSubmitError", "");
     status("");
     try {
-      const { data, error } = await R.guestRpc(
-        combined ? "submit_household_response" : "submit_household_rsvp",
-        {
-          p_code: code,
+      const action = reviewStays.length ? "submit_guest_review" :
+        combined ? "submit_household_response" : "submit_household_rsvp";
+      const { data, error } = await R.guestRpc(action, {
+        p_code: code,
+        ...(reviewStays.length ? { p_accommodation: reviewStays } : {}),
+        ...(stayOnlyReview() ? {} : {
           p_request_id: pendingRsvp.id,
           p_responses: responses,
           p_comment: reviewComment || null,
           ...(combined ? { p_food_interest: foodInterest } : {}),
-        },
-      );
+        }),
+      });
+      const staysSaved = !reviewStays.length || (Array.isArray(data?.accommodation) &&
+        reviewStays.every(stay => data.accommodation.some(row =>
+          row.venue_id === stay.venue_id && row.interest === stay.interest && row.revision)));
       if (combined) {
-        if (error || !data?.rsvp?.submission_id || data.food?.interest !== foodInterest || !Array.isArray(data.food?.items)) {
+        if (error || !staysSaved || !data?.rsvp?.submission_id || data.food?.interest !== foodInterest || !Array.isArray(data.food?.items)) {
           // A cutoff can pass while the guest is reviewing a combined reply.
           // Only offer RSVP alone if the server confirms Food closed without an
           // answer. Never auto-submit or replace an uncertain, retryable request.
@@ -1361,20 +1459,21 @@
           R.showStatus("responseSubmitError", R.safeError(error), "error");
           return;
         }
-        await finishRsvp(responses, data.food);
-      } else {
-        if (error) {
-          status(R.safeError(error), "error");
-          return;
-        }
-        await finishRsvp(responses);
+      } else if (reviewStays.length && (error || !staysSaved || (!stayOnlyReview() && !data?.rsvp?.submission_id))) {
+        R.showStatus("responseSubmitError", error ? R.safeError(error) :
+          t("We couldn’t save your accommodation answer. Please try again."), "error");
+        return;
+      } else if (error) {
+        status(R.safeError(error), "error");
+        return;
       }
+      await finishReview(responses, combined ? data.food : null, data?.accommodation);
     } finally {
       rsvpSubmitting = false;
       const locked = invitation?.household?.rsvp_state === "locked";
       $("rsvpComment").disabled = locked || rsvpClosed();
-      $("confirmRsvp").disabled = $("editRsvp").disabled = locked;
-      if (combined && reviewResponses) $("confirmRsvp").focus({ preventScroll: true });
+      $("confirmRsvp").disabled = $("editRsvp").disabled = locked && !stayOnlyReview();
+      if ((combined || reviewStays.length) && reviewResponses) $("confirmRsvp").focus({ preventScroll: true });
     }
   }
   async function loadFood() {
@@ -2454,15 +2553,14 @@
         eventData.event.default_language ||
         language,
     );
-    if (photoStore && invitation?.household) {
-      const startPhotos = () => photoStore.activatePreview(previewTarget);
+    if (photoStore && invitation?.household && photosEnabled()) {
       const refreshPhotos = () => { if (!document.hidden) void photoStore.refresh(); };
       window.addEventListener("focus", refreshPhotos);
       window.addEventListener("online", refreshPhotos);
       document.addEventListener("visibilitychange", refreshPhotos);
       window.addEventListener("pagehide", () => photoStore.activateInvitation());
-      window.addEventListener("pageshow", event => { if (event.persisted) startPhotos(); });
-      startPhotos();
+      window.addEventListener("pageshow", event => { if (event.persisted) activateGuestPhotos(); });
+      activateGuestPhotos();
     }
   }
   function indexEventTranslations() {
@@ -2507,6 +2605,9 @@
     $("rsvpForm").addEventListener("submit", reviewRsvp);
     $("rsvpNext").addEventListener("click", advanceFromRsvp);
     $("foodNext").addEventListener("click", advanceFromFood);
+    $("accommodationNext").addEventListener("click", () => {
+      if (accommodation.validate(true)) advanceToComment();
+    });
     narrowResponseScreen.addEventListener("change", renderResponseActions);
     if (typeof ResizeObserver === "function")
       new ResizeObserver(measureResponseFooter).observe($("guestResponseFooter"));
@@ -2515,6 +2616,7 @@
     $("rsvpRows").addEventListener("change", (event) => {
       if (!event.target.matches('input[type="radio"][form="rsvpForm"]')) return;
       clearRsvpValidation();
+      accommodation?.refreshAttendance();
       // Attendance can hide a menu or leave it read-only. Keep the item
       // controls and quantity drafts in place while editing RSVP answers.
       if (foodState) {
@@ -2546,7 +2648,7 @@
       if (foodState && !foodInterestSaving && !foodSavePending && !foodConfirmSaving && !document.hidden) loadFood();
     };
     const refreshPhotos = () => {
-      if (!document.hidden && photoStore?.invitationScope) void photoStore.refresh();
+      if (photosEnabled() && !document.hidden && photoStore?.invitationScope) void photoStore.refresh();
     };
     const refreshVisibleInvitation = () => {
       refreshFood();
@@ -2554,6 +2656,7 @@
     };
     const guestRefresh = setInterval(() => {
       refreshFood();
+      if (!photosEnabled()) return;
       const settings = photoStore?.getSettings();
       if (settings && !settings.uploadsOpen && !settings.albumEnabled) refreshPhotos();
     }, 30000);
@@ -2565,7 +2668,7 @@
     if (photoStore) {
       window.addEventListener("pagehide", () => photoStore.activateInvitation());
       window.addEventListener("pageshow", (event) => {
-        if (event.persisted) photoStore.activateInvitation(code, invitation?.household?.id);
+        if (event.persisted && invitation?.household) activateGuestPhotos();
       });
     }
     window.addEventListener("pagehide", event => {

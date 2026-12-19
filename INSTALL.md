@@ -14,6 +14,15 @@ For a dedicated Supabase Cloud project, the [trusted local setup companion](docs
 
 ## Existing installations
 
+### From 0.17.0 to 0.18.0
+
+Use the installer only on an empty application schema. For an existing event, prepare a scoped database update and rehearse it and its rollback on a disposable copy. [What changed in 0.18.0](docs/ReleaseNotes.md#0180)
+
+1. Protect the current website, configuration, database, Auth accounts and [private photos](docs/PhotoSharing.md#recover-existing-photos). Keep a 0.17.0 Full backup and its matching build. Both releases use format 3, but 0.18.0 adds a table for accommodation requests.
+2. Apply the database changes for household archives and transfers, invitation formats and code history, venue access and accommodation requests, shared guest review and Photo Sharing. Include the matching permissions, translation registry and backup routines. Preserve session assignments, existing replies, food commitments, photo access and publication status.
+3. Deploy the 0.18.0 `guest-gateway` and, if you use Photo Sharing, `photo-sharing` Edge Functions. Publish the matching website files with the existing connection settings. [Studio setup](docs/StudioSetup.md)
+4. Check the invitation format and saved replies in Preview. If you offer Accommodation, check a household with access and one without. Verify album access if you share photos. Save a new [46-table Full backup](docs/Backups.md#current-format-and-infrastructure-recovery) and export a fresh [translation CSV](docs/Languages.md#enabled-languages-and-interface-wording).
+
 ### From 0.16.0 to 0.17.0
 
 **Use the fresh installer only on an empty application schema.** For an existing event, prepare a scoped update against the installed database and rehearse the update and rollback on a disposable copy.

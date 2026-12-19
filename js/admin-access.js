@@ -74,8 +74,9 @@
     (name === "backups" && (can("exportBackup") || can("restoreBackup"))) ||
     (name === "logs" && can("full"));
   const mainSections = { language: "languages", events: "settings", photos: "settings" };
-  const tabAllowed = (name) =>
-    name === "settings" || can(mainSections[name] || name);
+  const tabAllowed = (name) => name === "accommodation"
+    ? !!features.accommodation_enabled && can("venues") && can("invites") && can("households")
+    : name === "settings" || ((name !== "photos" || features.photos_enabled !== false) && can(mainSections[name] || name));
   async function refresh(current = () => true) {
     const next = await rpc("admin_get_access");
     if (!current()) return null;
@@ -91,6 +92,8 @@
     if (!access) return;
     for (const tab of document.querySelectorAll('button[role="tab"][data-tab]'))
       tab.disabled = !tabAllowed(tab.dataset.tab);
+    setHidden(R.byId("mainPhotosTab"), features.photos_enabled === false);
+    setHidden(R.byId("mainAccommodationTab"), !tabAllowed("accommodation"));
     setHidden(R.byId("contentLanguagesToggle"), !can("languages"));
     setHidden(R.byId("guestPreviewButton"), !canPreviewGuest());
     for (const tab of document.querySelectorAll("[data-settings-tab]"))
@@ -99,15 +102,15 @@
       const name = panel.dataset.panel,
         section = mainSections[name] || name;
       setHidden(panel, !tabAllowed(name));
-      panel.dataset.permissionEdit = String(
-        name === "settings" || can(section, "edit"),
-      );
+      const editable = name === "accommodation"
+        ? tabAllowed(name) && can("invites", "edit") && can("households", "edit")
+        : name === "settings" || can(section, "edit");
+      panel.dataset.permissionEdit = String(editable);
       for (const save of panel.querySelectorAll(
         "form button[type=submit],button[type=submit][form]",
       ))
         if (
-          name !== "settings" &&
-          !can(section, "edit") &&
+          !editable &&
           !save.closest(".invitation-send-form")
         )
           save.disabled = true;

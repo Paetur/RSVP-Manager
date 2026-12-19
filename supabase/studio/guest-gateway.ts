@@ -1,4 +1,4 @@
-// Generated Studio entrypoint for RSVP Manager 0.17.0.
+// Generated Studio entrypoint for RSVP Manager 0.18.0.
 // Paste the COMPLETE file into index.ts for guest-gateway.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
@@ -98,7 +98,7 @@ const sessionFood = new Set([
   "set_session_food_interest", "set_session_food_group", "set_session_food_claim", "confirm_session_food"
 ]);
 const allowed = new Set([
-  ...sessionFood,
+  ...sessionFood, "save_accommodation", "submit_guest_review",
   "set_household_food_interest", "add_household_guest", "set_household_food_group", "get_invitation_v2", "get_household_food", "set_household_food_claim",
   "confirm_household_food", "submit_household_rsvp", "submit_household_response", "acknowledge_household_visit"
 ]);
@@ -113,6 +113,24 @@ async function sha256(value: string) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(hash)].map(v => v.toString(16).padStart(2, "0")).join("");
 }
+function accommodationValid(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const values = input as Record<string, unknown>;
+  const {interest, expected_revision, people, arrival, departure, notes} = values;
+  if (expected_revision !== null && (typeof expected_revision !== "string" || !uuidPattern.test(expected_revision))) return false;
+  if (interest === "no" || interest === "maybe") return Object.keys(values).length === 2;
+  const validDate = (value: unknown): value is string | null | undefined => {
+    if (value == null) return true;
+    if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) || value.startsWith("0000")) return false;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  return interest === "yes"
+    && Object.keys(values).every(key => ["interest", "expected_revision", "people", "arrival", "departure", "notes"].includes(key))
+    && typeof people === "number" && Number.isInteger(people) && people >= 1 && people <= 100
+    && validDate(arrival) && validDate(departure) && (!arrival || !departure || arrival < departure)
+    && (notes == null || (typeof notes === "string" && notes.length <= 1000));
+}
 function requestValid(action: string, args: Record<string, unknown>): boolean {
   if (sessionFood.has(action)) {
     const {p_session_id, ...foodArgs} = args;
@@ -121,6 +139,23 @@ function requestValid(action: string, args: Record<string, unknown>): boolean {
     return requestValid(action.replace("_session_food", "_household_food"), foodArgs);
   }
   const keys = Object.keys(args).sort().join(",");
+  if (action === "submit_guest_review") {
+    const { p_accommodation, ...rest } = args;
+    if (!Array.isArray(p_accommodation) || !p_accommodation.length || p_accommodation.length > 100) return false;
+    const seen = new Set<string>();
+    for (const item of p_accommodation) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const { venue_id, ...values } = item;
+      if (typeof venue_id !== "string" || !uuidPattern.test(venue_id)
+        || seen.has(venue_id.toLowerCase()) || !accommodationValid(values)) return false;
+      seen.add(venue_id.toLowerCase());
+    }
+    if (keys === "p_accommodation,p_code") return true;
+    return Array.isArray(rest.p_responses) && rest.p_responses.length > 0
+      && requestValid("p_food_interest" in rest ? "submit_household_response" : "submit_household_rsvp", rest);
+  }
+  if (action === "save_accommodation") return keys === "p_code,p_values,p_venue_id"
+    && typeof args.p_venue_id === "string" && uuidPattern.test(args.p_venue_id) && accommodationValid(args.p_values);
   if (action === "set_household_food_interest") return keys === "p_code,p_expected_interest,p_interest" && typeof args.p_interest === "boolean" && (args.p_expected_interest === null || typeof args.p_expected_interest === "boolean");
   if (action === "add_household_guest") return keys === "p_code,p_first_name,p_guest_id,p_is_child,p_last_name"
     && typeof args.p_guest_id === "string" && uuidPattern.test(args.p_guest_id)
@@ -228,6 +263,15 @@ Deno.serve(async (req: Request) => {
     const result = await invoke(action === "get_invitation_v2" ? "get_invitation_logged" : action, action === "get_invitation_v2" ? { p_code: params.p_code } : params);
     if (!result.ok) {
       // Do not expose internal PostgreSQL errors to unauthenticated clients.
+      if (result.status === 400 && ["save_accommodation", "submit_guest_review", "submit_household_rsvp", "submit_household_response"].includes(action)) {
+        const failure = await result.json().catch(() => null);
+        if (failure?.code === "P0001" && failure.message === "This record changed since you opened it. Refresh to review the latest version.")
+          return reply(409, { error: "This record changed since you opened it. Refresh to review the latest version." });
+        if (failure?.code === "P0001" && failure.message === "An accommodation answer is required. Refresh your invitation and try again.")
+          return reply(409, { error: failure.message });
+        if (failure?.code === "P0001" && failure.message === "Accommodation is not available.")
+          return reply(400, { error: "Accommodation is not available." });
+      }
       const status = result.status === 401 || result.status === 403 ? 403 : result.status === 404 ? 404 : 400;
       return reply(status, { error: status === 403 ? "Access denied or event not published" : "Request could not be completed" });
     }

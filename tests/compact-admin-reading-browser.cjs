@@ -75,7 +75,7 @@ async function paired(list) {
       assert.match(await planning.innerText(), /Example group A · Example group B/);
       await paired(planning.locator(".compact-read-grid"));
       const features = page.locator('[data-settings-card="event-features"] .compact-saved-view');
-      assert.deepEqual(await features.locator(".compact-read-grid > dt").allTextContents(), ["Food", "Other tasks"].map(tr));
+      assert.deepEqual(await features.locator(".compact-read-grid > dt").allTextContents(), ["Food", "Photo Sharing", "Accommodation", "Other tasks"].map(tr));
       await paired(features.locator(".compact-read-grid"));
       const card = page.locator('[data-settings-card="event-settings"]');
       const oldWidth = await card.evaluate(node => node.getBoundingClientRect().width);

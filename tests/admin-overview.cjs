@@ -243,6 +243,10 @@ const updated = withGuestOverview(plan, {
 assert.equal(foodStatus(summary(updated), "selection"), "food-confirmed");
 assert.equal(summary(updated).food.quantity, 5);
 assert.equal(summary(updated, "dinner").food.quantity, 3);
+assert.deepEqual(plain(summary(updated, "dinner").food.itemIds), ["cake"]);
+const historical = summary({ ...updated, households: [{ ...h, food: false }] }, "dinner");
+assert.equal(historical.food.quantity, 3, "A saved assignment survives without current food access");
+assert.equal(foodStatus(historical, "selection"), null, "Do not prompt for an ineligible reply");
 assert.equal(eventCounts(updated, false).contributingHouseholds, 2, "Deduplicate across all menus");
 assert.deepEqual(plain(foodInterestCounts(updated)), { yes: 1, no: 0, unanswered: 0 });
 const overrides = ["adult", "child"].map(guest_id => ({ guest_id, session_id: "dinner", is_invited: false }));
@@ -263,3 +267,37 @@ assert.equal(foodStatus(summary(restricted), "interest"), "food-pending");
 assert.equal(foodStatus(summary({ ...restricted, households: [{ ...h, food: false }] }), "interest"), null);
 assert.equal(foodStatus(summary({ ...restricted, responses: ["adult", "child"].map(guest_id =>
   ({ guest_id, session_id: "s", rsvp_status: "declined" })) }), "interest"), null);
+
+const stays = {
+  ...original,
+  households: [{ ...h, accommodation_venues: ["hall", "house"] }],
+  settings: { accommodation_enabled: true },
+  locations: ["hall", "house", "park"].map(id => ({ id, name: id, accommodation_enabled: id !== "park" })),
+  sessions: ["s", "brunch", "dinner", "picnic"].map((id, i) => ({
+    id, location_id: ["hall", "hall", "house", "park"][i], is_active: true, requires_rsvp: true,
+  })),
+  defaults: ["s", "brunch", "dinner", "picnic"].map(session_id => ({ household_id: "h", session_id, is_invited: true })),
+  accommodation: [
+    { household_id: "h", venue_id: "hall", eligible: true, interest: "yes", status: "arranged", notes: "Private" },
+    { household_id: "other", venue_id: "house", eligible: true, interest: "yes", status: "arranged" },
+  ],
+};
+const stayStates = (data, session) => plain(summary(data, session).accommodation.map(a => [a.name, a.status]));
+assert.deepEqual(stayStates(stays), [["house", "pending"], ["hall", "arranged"]], "One answer per participating venue");
+assert.deepEqual(stayStates({ ...stays, households: [h] }), [], "Missing household access does not imply permission");
+assert.deepEqual(stayStates({ ...stays, households: [{ ...h, accommodation_venues: ["house"] }] }),
+  [["house", "pending"]], "Answers from other venues do not grant access");
+assert.deepEqual(stayStates(stays, "brunch"), [["hall", "arranged"]]);
+assert.deepEqual(stayStates(stays, "picnic"), []);
+assert.deepEqual(stayStates({ ...stays, settings: {} }), []);
+assert.deepEqual(stayStates({ ...stays, overrides }, "dinner"), [], "Respect individual exceptions");
+const request = { household_id: "h", venue_id: "house", eligible: true, interest: "yes", status: "requested", revision: "r1" };
+const changed = withGuestOverview(stays, {
+  ...stays, submissions: 1, accommodation: [...stays.accommodation, request],
+});
+assert.deepEqual(stayStates(changed), [["house", "requested"], ["hall", "arranged"]], "Prioritize new requests");
+assert.equal(Object.hasOwn(summary(changed).accommodation[1], "notes"), false, "No accommodation notes in the list model");
+assert.deepEqual(stayStates({ ...changed, accommodation: [{ ...request, eligible: false }] }, "dinner"), [["house", "pending"]]);
+assert.deepEqual(stayStates({ ...changed, responses: ["adult", "child"].map(guest_id =>
+  ({ guest_id, session_id: "dinner", rsvp_status: "declined" })) }, "dinner"), []);
+console.log("PASS accommodation venue grouping, session filtering, eligibility, guest updates and follow-up priority.");

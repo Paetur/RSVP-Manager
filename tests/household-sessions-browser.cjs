@@ -75,12 +75,14 @@ async function checkSessionFood(page) {
     return { id, dinner, brunch, prior };
   });
   const household = page.locator('[data-tree-key="household:' + id + '"]');
-  const edit = household.locator(":scope > summary").getByRole("button", { name: /^Edit household:/ });
+  const edit = household.locator(":scope > .household-expanded > .household-inline-editor > summary").getByRole("button", { name: /^Edit household:/ });
   const form = page.locator("#household-form-" + id);
   const save = page.locator('button[type=submit][form="household-form-' + id + '"]');
   const menu = name => form.getByLabel("Food access · " + name, { exact: true });
   const invite = form.getByLabel("Dinner", { exact: true });
   async function open() {
+    const popup = page.locator("dialog.household-details-dialog[open]");
+    await popup.waitFor({ state: "detached" });
     await refreshFixture(page);
     await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
     await selectWorkTab(page, "households");
@@ -95,16 +97,18 @@ async function checkSessionFood(page) {
   assert.ok(await menu("Picnic").isDisabled(), "Inactive sessions never offer food");
   assert.equal(await menu("Brunch").isChecked(), false);
   const exception = form.getByLabel("Menu — Dinner", { exact: true });
+  await form.locator(".household-session-exceptions > summary").click();
   await exception.selectOption("true");
   assert.ok(await menu("Dinner").isEnabled(), "An individual invitation enables this session");
   await menu("Dinner").uncheck();
   await menu("Brunch").check();
-  await household.locator(".household-form-footer [data-discard]").click();
+  await page.locator("dialog .household-form-footer [data-discard]").click();
   await edit.click();
   assert.equal(await menu("Brunch").isChecked(), false, "Cancel removes the food draft");
   assert.ok(await menu("Dinner").isDisabled());
   await invite.check();
   assert.ok(await menu("Dinner").isChecked(), "Granting an invitation uses the saved food default");
+  await form.locator(".household-session-exceptions > summary").click();
   await exception.selectOption("false");
   assert.ok(await menu("Dinner").isDisabled(), "Every guest is excluded from this session");
   await exception.selectOption("inherit");
@@ -116,7 +120,7 @@ async function checkSessionFood(page) {
   assert.ok(await menu("Brunch").isChecked());
   await page.evaluate(() => { window.__failSessionHousehold = true; });
   await save.click();
-  await household.locator("[data-state=error]").waitFor();
+  await page.locator("dialog.household-details-dialog [data-state=error]").waitFor();
   assert.ok(await menu("Brunch").isChecked());
   await save.click();
   await page.waitForFunction(() => !!window.__savedAccess);
@@ -172,9 +176,11 @@ async function checkSessionFood(page) {
   await page.evaluate(() => { window.__accessPermissions.sections.food = "view"; });
   await open();
   assert.ok(await menu("Dinner").isDisabled(), "Editing session food requires Food edit access");
+  await page.locator("dialog .household-form-footer [data-discard]").click();
   await page.evaluate(() => { window.__accessPermissions.sections.food = "none"; });
   await open();
   assert.equal(await form.locator(".household-session-food").count(), 0);
+  await page.locator("dialog .household-form-footer [data-discard]").click();
 }
 
 async function checkInvitationExtension(page) {
@@ -220,7 +226,7 @@ async function checkInvitationExtension(page) {
   await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
   await selectWorkTab(page, "households");
   await page.locator("#householdRows details").evaluateAll(nodes => nodes.forEach(n => (n.open = true)));
-  await household.locator(":scope > summary").getByRole("button", { name: /^Edit household:/ }).click();
+  await household.locator(":scope > .household-expanded > .household-inline-editor > summary").getByRole("button", { name: /^Edit household:/ }).click();
   await form.getByText(/You can add a new session/).waitFor();
   assert.ok(await check("Dinner").isChecked());
   for (const name of ["Dinner", "Picnic", "Brunch", "Music"])
@@ -231,7 +237,7 @@ async function checkInvitationExtension(page) {
   await check("Tour").check();
   await page.evaluate(() => { window.__failSessionHousehold = true; });
   await save.click();
-  await household.locator("[data-state=error]").waitFor();
+  await page.locator("dialog.household-details-dialog [data-state=error]").waitFor();
   assert.ok(await check("Tour").isChecked());
   await save.click();
   await page.waitForFunction(() => !!window.__sessionHouseholdSave);
@@ -245,11 +251,13 @@ async function checkInvitationExtension(page) {
   }, id);
   await refreshFixture(page);
   await page.waitForFunction(() => !document.querySelector("#refreshButton").disabled);
-  assert.equal(await household.getByText("Add guest", { exact: true }).count(), 0, "Extending only reopens attendance");
+  assert.equal(await household.locator(":scope > .household-expanded > .household-guests [data-add-guest]").count(), 0, "Extending only reopens attendance");
   assert.equal(await household.locator(".guest-move-panel select").count(), 0);
+  await household.locator(":scope > .household-expanded > .household-inline-editor > summary").getByRole("button", { name: /^Edit household:/ }).click();
   assert.ok(await check("Tour").isChecked());
   assert.ok(await check("Tour").isDisabled(), "The saved extension cannot be removed");
   assert.ok(await check("Reception").isEnabled(), "A partial household can receive another invitation");
+  await page.locator("dialog .household-form-footer [data-discard]").click();
   await selectWorkTab(page, "venues");
   await page.getByRole("tab", { name: "Sessions", exact: true }).click();
   const session = page.locator("#sessionsList > details").filter({ hasText: "Reception" });
@@ -403,9 +411,8 @@ async function checkOrganizerSubmission(page, calls) {
         .locator("#householdRows details")
         .evaluateAll((nodes) => nodes.forEach((n) => (n.open = true)));
       const household = page.locator('[data-tree-key="household:' + id + '"]');
-      const addGuest = household.locator(":scope > .household-expanded > details > summary")
-        .filter({ hasText: /^Add guest$/ });
-      const edit = household.locator(":scope > summary")
+      const addGuest = household.locator(":scope > .household-expanded > .household-guests [data-add-guest]");
+      const edit = household.locator(":scope > .household-expanded > .household-inline-editor > summary")
         .getByRole("button", { name: /^Edit household:/ });
       await addGuest.waitFor();
       await edit.click();
@@ -425,13 +432,7 @@ async function checkOrganizerSubmission(page, calls) {
       await page
         .locator('button[type=submit][form="household-form-' + id + '"]')
         .click();
-      await page
-        .locator(
-          '[data-household-detail-key="household-details:' +
-            id +
-            '"] [data-state=error]',
-        )
-        .waitFor();
+      await page.locator("dialog.household-details-dialog [data-state=error]").waitFor();
       assert.equal(await checks.first().isChecked(), !initial);
       assert.equal(await override.inputValue(), "true");
       await page
@@ -505,6 +506,7 @@ async function checkOrganizerSubmission(page, calls) {
         0,
       );
       assert.equal(await addGuest.count(), 0, "Locked households hide Add guest");
+      await page.locator("dialog .household-form-footer [data-discard]").click();
       await selectWorkTab(page, "invites");
       assert.equal(await invite.locator('[id^="invite-sessions-"]').count(), 0);
       await openHouseholdPopup(page, invite, "rsvp");

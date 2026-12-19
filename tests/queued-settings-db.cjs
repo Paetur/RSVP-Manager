@@ -12,7 +12,7 @@ const { withRecordRevision, createDatabase, signIn } = require('./helpers/alpha-
   const template=(await v('SELECT public.admin_load_data() v')).invitationTemplates[0];
   assert.equal(template.id,id);assert.deepEqual(template.channels,values.channels);
   await assert.rejects(db.query('SELECT public.admin_save_invitation_template($1,$2,NULL)',[id,values]),/changed/);
-  await assert.rejects(db.query('SELECT public.admin_save_invitation_template(NULL,$1)',[{...values,name:'bad',channels:[]}]),/service/);
+  await assert.rejects(db.query('SELECT public.admin_save_invitation_template(NULL,$1)',[{...values,name:'bad',channels:[]}]),/invitation format/);
   await assert.rejects(db.query('SELECT public.admin_save_invitation_template(NULL,$1)',[{...values,name:'bad',versions:{en:{body:'missing link'}}}]),/invitation link/);
   const modes=await v("SELECT to_jsonb(e) v FROM public.event_settings e WHERE id=1");
   await db.exec('RESET ROLE');

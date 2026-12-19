@@ -11,11 +11,14 @@ const invitation = window.__invite;
 const { household, guests } = invitation;
 const defaults = location.hash === '#guest-preview=sample';
 const sessions = ['Ceremony', 'Dinner', 'Brunch'].map((name, i) => ({
-  name, id: 's' + i, location_id: cat1, starts_at: '2030-07-1' + i + 'T12:00:00Z',
+  name, id: 's' + i, location_id: i === 1 ? 'hall' : cat1, starts_at: '2030-07-1' + i + 'T12:00:00Z',
 }));
 const eventData = {
   event: { default_language: 'en', timezone: 'UTC', event_name: 'Weekend', collapse_completed_responses: true },
-  sessions, locations: [{ id: cat1, timezone: 'Europe/Berlin', name: 'Garden' }],
+  sessions, locations: [
+    { id: cat1, timezone: 'Europe/Berlin', name: 'Garden' },
+    { id: 'hall', timezone: 'Europe/London', name: 'Town Hall' },
+  ],
 };
 Object.assign(household, {independent_rsvp: !defaults, can_submit_rsvp: true});
 guests.push({ id: 'companion', first_name: 'Sam' });
@@ -23,7 +26,7 @@ invitation.invitations = sessions.flatMap((session, index) => guests.map(guest =
   guest_id: guest.id, session_id: session.id, requires_rsvp: true, response: null,
   can_submit_rsvp: true, rsvp_locked: false,
   rsvp_deadline_mode: defaults ? 'event' : ['event', 'custom', 'none'][index],
-  rsvp_deadline: defaults || index === 0 ? '2030-06-01T18:00:00Z' : index === 1 ? '2030-06-09T18:00:00Z' : null,
+  rsvp_deadline: defaults || index === 0 ? '2030-06-01T18:00:00Z' : index === 1 ? '2029-12-31T18:00:00Z' : null,
 })));
 const preview = location.hash.startsWith('#guest-preview');
 if (preview && !defaults) {
@@ -78,8 +81,32 @@ async function run(engine) {
     const confirm = page.locator("#confirmRsvp");
     await page.goto(url + "?ABCDEFGH");
     await review.waitFor();
-    assert.match(await cards.nth(0).locator(".guest-session-rsvp").innerText(), /1 Jun 2030.*20:00.*Europe\/Berlin/);
-    assert.match(await cards.nth(1).locator(".guest-session-rsvp").innerText(), /20:00.*Europe\/Berlin/);
+    const question = cards.locator(".guest-session-answer h4");
+    const cutoff = cards.locator(".guest-session-rsvp time");
+    assert.deepEqual(await question.allTextContents(), Array(3).fill("Can you attend?"));
+    assert.equal(await cutoff.count(), 2);
+    assert.equal(await cutoff.first().getAttribute("datetime"), "2030-06-01T18:00:00Z");
+    assert.equal(await cutoff.first().getAttribute("title"), "Europe/Berlin");
+    assert.match(await cutoff.first().innerText(), /1 Jun 2030.*20:00\s+(CEST|GMT\+0?2)/);
+    assert.equal(await cutoff.last().getAttribute("title"), "Europe/London");
+    assert.match(await cutoff.last().innerText(), /31 Dec 2029.*18:00\s+(GMT|UTC)/);
+    assert.equal(await cards.locator(".guest-session-rsvp svg[aria-hidden=true]").count(), 2);
+    const layout = await cards.first().evaluate(card => {
+      const rect = selector => card.querySelector(selector).getBoundingClientRect();
+      const details = rect(".guest-session-details"), title = rect(".guest-session-answer h4");
+      const deadline = rect(".guest-session-rsvp"), firstGuest = rect(".rsvp-person-row");
+      return {
+        between: details.bottom < title.top && deadline.bottom < firstGuest.top,
+        sideBySide: title.right < deadline.left && deadline.top < title.bottom,
+        stacked: deadline.top >= title.bottom && Math.abs(title.left - deadline.left) < 1,
+      };
+    });
+    assert.ok(layout.between && (width < 550 ? layout.stacked : layout.sideBySide), JSON.stringify(layout));
+    for (const [language, prompt] of [["de", "Könnt ihr kommen?"], ["fo", "Kunnu tit koma?"], ["en", "Can you attend?"]]) {
+      await page.locator("#languageSwitcher [data-language=" + language + "]").click();
+      await cards.first().getByRole("heading", { name: prompt, exact: true }).waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
     assert.equal(await cards.nth(2).locator(".guest-session-rsvp").innerText(), strings.session_deadline_none);
     assert.equal(await cards.locator(".guest-reply-later:visible").count(), 0);
     await page.locator("#foodInterestYes").click();
@@ -102,6 +129,9 @@ async function run(engine) {
     await page.locator("#guestPhotoSharing .guest-photo-upload").waitFor();
     assert.equal(await choice(1).isDisabled(), true);
     assert.equal(await choice(1).isChecked(), true);
+    assert.equal(await cards.nth(1).locator(".guest-session-saved").innerText(), strings.guest_rsvp_confirmed);
+    assert.equal(await cards.nth(1).locator(".guest-session-rsvp").count(), 0);
+    assert.equal(await question.first().innerText(), "Can you attend?");
     assert.equal(await choice(0).isEnabled(), true);
     assert.equal(await page.locator("#rsvpComment").isEnabled(), true);
     assert.equal(await page.locator("#guestCompletedFood").isVisible(), true);
@@ -112,6 +142,7 @@ async function run(engine) {
     await confirm.click();
     await page.locator("#guestCompletedRsvp").waitFor();
     assert.equal(await page.locator("#rsvpReviewRows li").count(), 6);
+    assert.equal(await page.locator(".guest-session-answer:visible").count(), 0);
     assert.deepEqual(await page.evaluate(() => window.submits.map(({action, args}) =>
       [action, args.p_responses.map(answer => answer.session_id)])), [
       ["submit_household_response", ["s1", "s1"]],
@@ -121,7 +152,8 @@ async function run(engine) {
     await page.goto(url + "#guest-preview=22222222-2222-4222-8222-222222222222");
     await reviewOnly.waitFor();
     assert.equal(await choice(0).isDisabled(), true);
-    assert((await cards.first().innerText()).includes(strings.rsvp_responses_closed));
+    assert.equal(await question.first().innerText(), strings.rsvp_responses_closed);
+    assert.equal(await question.nth(1).innerText(), "Can you attend?");
     await choice(1).check();
     await choice(1, 1).check();
     await reviewOnly.click();
@@ -141,6 +173,8 @@ async function run(engine) {
     await page.goto("about:blank");
     await page.goto(url + "#guest-preview=sample");
     await reviewOnly.waitFor();
+    assert.equal(await page.locator("#rsvpHint").isVisible(), false);
+    assert.equal(await question.first().innerText(), "Can you attend?");
     assert.equal(await cards.locator(".guest-reply-later").count(), 0);
     await choice(0).check();
     await choice(0, 1).check();

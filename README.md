@@ -4,15 +4,19 @@ A private invitation and event-planning app for keeping guests, replies, venues,
 
 Guests use their own invitation link. Organizers sign in to manage the event, with access that can be tailored to each administrator.
 
-[What’s new in 0.17.0](docs/ReleaseNotes.md#0170)
+[What’s new in 0.18.0](docs/ReleaseNotes.md#0180)
 
 ## Screenshots
 
-Examples from fictional events at iPad landscape width.
+Examples from fictional events at tablet width.
 
 ### Invites
 
-![Responses view with a partially confirmed household and follow-up actions](docs/images/ipad-invites.png)
+![Combined view with contact, invitation, RSVP, Food and Accommodation](docs/images/ipad-invites-combined.png)
+
+### Accommodation
+
+![Household access to accommodation assistance at two venues](docs/images/ipad-accommodation-manage.png)
 
 ### Food access
 
@@ -20,7 +24,7 @@ Examples from fictional events at iPad landscape width.
 
 ### Templates
 
-![An expanded invitation template with service, language tags, message placeholders and a sample picture](docs/images/ipad-templates.png)
+![Photo & Text preset with Message and Picture selected](docs/images/ipad-templates.png)
 
 ### Photo Review
 
@@ -28,13 +32,14 @@ Examples from fictional events at iPad landscape width.
 
 ## What you can do
 
-- Organize households and individual guests in a nested list.
+- Organize households and guests, import or export selected households, and review archived records and invitation code history.
 - Choose who to invite to each session and set separate RSVP deadlines. Extend an invitation after a reply while keeping the original link and confirmed answers.
+- Offer help finding accommodation to selected households at each venue. Make an answer optional or required for households attending each venue. Guests can ask for help before they reply or submit their answers together with RSVP and Food.
 - Review replies and organizer changes in household RSVP history, and submit a first RSVP on behalf of a household.
 - Share a menu across sessions or set separate dishes, deadlines and assignments. Manage food access by household and session. Food Groups reserve every included item together without exceeding capacity.
 - Open shared read-only recipe dialogs with Print and Close, including printable PDFs.
 - Track practical jobs and things to bring in Other.
-- Choose between matching templates for one invitation or generate drafts in bulk for households with a single match. Review drafts and move selected invitations between Draft and Ready. Copy recipients and invitations for manual sending, then mark the selected households Sent in the background.
+- Choose Photo & Text, Text-Only or Email. Pick a matching template for one invitation or generate drafts in bulk for households with a single match. Review drafts and move selected invitations between Draft and Ready. Copy recipients and invitations for manual sending, then mark the selected households Sent in the background.
 - Switch between Combined, Delivery and Responses in Invites. Find households that opened an invitation and still need to reply, prepare reminders and export selected responses.
 - Follow guest visits, replies and food activity in the Overview while you work. Receive a refresh notice when another administrator changes event data.
 - Collect photos and captions, organize approved photos into albums and moderate guest comments. Choose when guests can browse and upload. Set the gallery order and let guests play a slideshow. Store originals in private Supabase Storage, Google Drive, or Direct Disk on a configured host.
@@ -44,9 +49,9 @@ Examples from fictional events at iPad landscape width.
 
 ## Downloads and installation
 
-Download **[0.17.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.17.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
+Download **[0.18.0](https://github.com/Paetur/RSVP-Manager/releases/tag/v0.18.0)** for the installation ZIP and checksum. The release starts unconfigured, so each installation has its own data. [Installation instructions](INSTALL.md)
 
-Use the installer only for a fresh database. For an existing event, back up the database and private photos before applying the 0.17.0 database, Edge Function and website updates. Keep the prior build with its backup. The backup manifest now covers 45 tables. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
+Use the installer only for a fresh database. For an existing event, back up the database and private photos before applying the 0.18.0 database, Edge Function and website updates. Keep the prior build with its backup. The 0.18.0 Full backup covers 46 tables. Restore earlier backups with their matching builds. [Existing-installation instructions](INSTALL.md#existing-installations) · [Release notes](docs/ReleaseNotes.md) · [Photo Sharing setup](docs/PhotoSharing.md)
 
 For a new cloud project, the [trusted automatic setup companion](docs/AutomaticSetup.md) can perform first-time setup from your own computer. The manual wizard and Studio guides remain available. Encryption usage and requirements are in [Backup encryption](docs/BackupEncryption.md).
 

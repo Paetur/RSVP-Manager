@@ -13,7 +13,7 @@ const checkSum=async(db,b)=>{b.checksum=await value(db,"SELECT encode(sha256(con
  const save=(id,h,p)=>value(db,'SELECT public.admin_save_guest_details($1,$2,$3) value',[id,h,p]);
  const guest=await save(null,household,profile),child=await save(null,household,{first_name:'Child',is_child:true}),outsider=await save(null,other,{first_name:'Other',is_child:false});
  assert.equal(await value(db,'SELECT mobile value FROM public.guests WHERE id=$1',[guest]),profile.mobile);
- for(const p of [{...profile,mobile:'',preferred_contact_method:'sms'},{...profile,email:'not an email'},{...profile,preferred_contact_method:'postal'}])await assert.rejects(()=>save(guest,household,p));
+ for(const p of [{...profile,mobile:'',preferred_contact_method:'sms'},{...profile,mobile:'',preferred_contact_method:'messages'},{...profile,email:'not an email'},{...profile,preferred_contact_method:'postal'}])await assert.rejects(()=>save(guest,household,p));
  assert.equal(await value(db,'SELECT mobile value FROM public.guests WHERE id=$1',[guest]),profile.mobile,'validation is atomic');
  await assert.rejects(()=>db.query('SELECT public.admin_set_household_primary_guest($1,$2)',[household,child]),/non-child guest/);
  await assert.rejects(()=>db.query('SELECT public.admin_set_household_primary_guest($1,$2)',[household,outsider]),/Matching contact details required/);
@@ -63,6 +63,29 @@ const checkSum=async(db,b)=>{b.checksum=await value(db,"SELECT encode(sha256(con
  assert.equal(await value(db,'SELECT postal_address value FROM public.households WHERE id=$1',[household]),'Synthetic address');
  const queue=await value(db,'SELECT public.admin_save_delivery(null,$1,$2,null) value',[household,{channel:'whatsapp',status:'ready',message_body:'Synthetic invitation'}]);
  const recipient=await value(db,'SELECT recipient_snapshot value FROM public.invitation_send_queue WHERE id=$1',[queue]);assert.equal(recipient.contact_value,profile.mobile);assert.equal(recipient.contact_name,'Alex Example');
+
+ // A household may change format and primary together without changing an already prepared delivery.
+ const photoHome={household_name:'Photo invitation',planning_group_id:'general',language:'en',invitation_method:'messages'};
+ const photoHousehold=await value(db,'SELECT public.admin_save_household(null,$1) value',[photoHome]);
+ const photoGuest=await save(null,photoHousehold,{first_name:'Robin',mobile:profile.mobile,preferred_contact_method:'messages'});
+ await db.query('SELECT public.admin_set_household_primary_guest($1,$2)',[photoHousehold,photoGuest]);
+ const image={image:'data:image/jpeg;base64,'+fs.readFileSync('tests/fixtures/customization.jpg').toString('base64'),
+  name:'example.jpg',crop:{x:0,y:0,width:3,height:2,sourceWidth:3,sourceHeight:2}};
+ const photoCode=await value(db,'SELECT invite_code value FROM public.households WHERE id=$1',[photoHousehold]);
+ const photoBody='Synthetic invitation '+photoCode;
+ const photoQueue=await value(db,'SELECT public.admin_save_delivery(null,$1,$2,null) value',
+  [photoHousehold,{channel:'messages',status:'ready',message_body:photoBody,message_image:image}]);
+ const updatePhoto=async fields=>value(db,'SELECT public.admin_save_household_with_food($1,$2,null,null) value',
+  [photoHousehold,await withRecordRevision(db,'households',photoHousehold,{...photoHome,...fields})]);
+ await assert.rejects(updatePhoto({invitation_method:'email',primary_guest_id:photoGuest}),/Matching contact details required/);
+ const emailGuest=await save(null,photoHousehold,{first_name:'Sam',email:'sam@example.invalid',preferred_contact_method:'email'});
+ await updatePhoto({invitation_method:'email',primary_guest_id:emailGuest});
+ const snapshot={household_id:photoHousehold,actor_user_id:admin,invitation_code:photoCode,body:photoBody,
+  channel:'messages',service:'messages',recipient_type:'messages',recipient_value:profile.mobile};
+ const mark='SELECT public.admin_record_delivery_sent($1,1,null,$2) value';
+ await assert.rejects(value(db,mark,[photoQueue,{...snapshot,service:'whatsapp'}]),/Delivery changed/);
+ assert.ok(await value(db,mark,[photoQueue,snapshot]));
+ assert.equal((await value(db,'SELECT public.admin_guest_preview($1,false) value',[photoHousehold])).invitation.household.invitation_method,undefined);
  await db.exec('RESET ROLE;UPDATE public.event_settings SET is_published=false;SET ROLE authenticated');
  await assert.rejects(()=>db.query('SELECT public.admin_authorize_device_send($1)',[queue]),/opens when the event is published/);
  await assert.rejects(()=>db.query('SELECT public.admin_record_delivery_sent($1,1,null)',[queue]),/opens when the event is published/);
@@ -122,6 +145,16 @@ const checkSum=async(db,b)=>{b.checksum=await value(db,"SELECT encode(sha256(con
   const preview=await value(db,'SELECT public.admin_preview_backup($1) value',[backup]);
   assert.equal(preview.can_restore,true,preview.reason);
   await db.query('SELECT public.admin_restore_backup($1,$2)',[backup,'RESTORE '+preview.event_name]);
+  const restored=await value(db,'SELECT public.admin_load_data() value');
+  const photoHome=restored.households.find(h=>h.household_name==='Photo invitation');
+  assert.equal(photoHome.invitation_method,'email');
+  assert.equal(restored.guests.find(g=>g.first_name==='Robin').preferred_contact_method,'messages');
+  const sent=restored.queue.find(q=>q.household_id===photoHome.id);
+  assert.equal(sent.channel,'messages');assert.equal(sent.status,'sent');
+  const history=restored.deliveries.find(d=>d.queue_id===sent.id);
+  assert.equal(history.message_snapshot.channel,'messages');
+  assert.equal(history.message_snapshot.message_image.name,'example.jpg');
+  assert.equal(history.recipient_snapshot.contact_value,'+298 444444');
   assert.equal(await value(db,"SELECT mobile value FROM public.guests WHERE first_name='Alex'"),'+298 444444');
   assert.equal(await value(db,"SELECT g.first_name value FROM public.households h LEFT JOIN public.guests g ON g.id=h.primary_guest_id WHERE h.household_name='Updated example family'"),'Other');
   assert.equal(await value(db,"SELECT is_household_primary value FROM public.household_contacts WHERE contact_name='Standalone contact'"),true);

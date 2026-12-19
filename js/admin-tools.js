@@ -19,6 +19,8 @@
     foodTypeTranslationKey = "",
     translationLocaleSignature = "";
   const contentTranslationIds = {};
+  // Keep the existing UI key so saved greetings and language CSVs still work.
+  const householdIntroduction = "We look forward to celebrating our day with you.";
   const wordingDrafts = new Map();
   const translationDrafts = new Map();
   let contentTranslationGroup = "welcome",
@@ -612,8 +614,8 @@
         input.classList.add("translation-field");
         wrap.append(input, reading);
         row.append(wrap);
-        if (/^(welcome$|food-explanation$|venue:.*:welcome$|session:.*:description$)/.test(key)) {
-          const scope = key === "welcome" ? "event" : key.startsWith("venue:") ? "venue" : "invitation";
+        if (/^(welcome$|food-explanation$|session:.*:description$)/.test(key)) {
+          const scope = key === "welcome" ? "event" : "invitation";
           window.RSVP_PLACEHOLDER_HELP.attach(input, { R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens(scope) });
         }
       }
@@ -782,6 +784,17 @@
       true,
     );
   }
+  function renderHouseholdTranslations() {
+    const host = $("foodTranslationGrid");
+    host.replaceChildren();
+    renderTranslationRows(
+      translationCard(host, "household", T("interface.messages.event_welcome"), true),
+      [["Translation", "ui:" + householdIntroduction]],
+      (_key, language) => I.nativeWording(householdIntroduction, language),
+      saveTranslationRows,
+      true,
+    );
+  }
   function canEditWording() {
     return ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("languages", "edit");
   }
@@ -839,7 +852,7 @@
     )
       return "food";
     if (
-      /rsvp|invit|delivery|deliveries|reminder|sent|recipient|message_(body|subject)|compose|whatsapp|sms/.test(
+      /rsvp|invit|who_will_attend|delivery|deliveries|reminder|sent|recipient|message_(body|subject)|compose|whatsapp|sms/.test(
         name,
       )
     )
@@ -870,28 +883,6 @@
       return "other";
     return "general";
   }
-  // Keep the existing per-venue translation keys. They are event content, so
-  // saving them must never create a shared interface override or a CSV key.
-  function invitationWording(language) {
-    const store = ctx.getStore();
-    const headings = new Map();
-    const intro = "interface.messages.invitation_custom_we_look_forward_to_celebrating_our_day_with_you";
-    const source = Object.keys(I.catalog).find((key) => I.catalog[key].key === intro);
-    if (source) headings.set(source, { title: T("interface.messages.event_welcome") });
-    for (const venue of ctx.ordered(store.locations, "name")) {
-      const key = "venue:" + venue.id + ":welcome";
-      const value = (code) => store.content.find((row) =>
-        row.content_key === key && row.language_code === code,
-      )?.content_value ?? (code === "en" ? venue.welcome_en || "" : "");
-      headings.set(key, {
-        title: T("interface.messages.venue_welcome") + " · " + venue.name,
-        venue: true,
-        english: value("en"),
-        translation: value(language),
-      });
-    }
-    return headings;
-  }
   function renderInterfaceTranslations(search) {
     const R = ctx.R,
       host = $("foodTranslationGrid");
@@ -918,10 +909,10 @@
         renderTranslationKeys();
       },
     );
-    const introductions = invitationWording(wordingLanguage);
-    const allSources = [...new Set([...introductions.keys(), ...Object.keys(I.catalog)])];
-    const sectionOf = (source) => introductions.get(source)?.venue
-      ? "venues" : wordingSection(I.catalog[source].key);
+    const allSources = Object.keys(I.catalog).filter(
+      (source) => source !== householdIntroduction && I.catalog[source].key !== "interface.messages.venue_welcome",
+    );
+    const sectionOf = (source) => wordingSection(I.catalog[source].key);
     const sections = allSources.reduce((counts, source) => {
       const section = sectionOf(source);
       counts[section] = (counts[section] || 0) + 1;
@@ -951,10 +942,9 @@
           !search ||
           [
             source,
-            introductions.get(source)?.title,
-            I.catalog[source]?.key,
-            introductions.get(source)?.english ?? I.nativeWording(source, "en"),
-            introductions.get(source)?.translation ?? I.nativeWording(source, wordingLanguage),
+            I.catalog[source].key,
+            I.nativeWording(source, "en"),
+            I.nativeWording(source, wordingLanguage),
           ]
             .join(" ")
             .toLowerCase()
@@ -962,9 +952,8 @@
       )
       .sort(
         (a, b) =>
-          Number(introductions.has(b)) - Number(introductions.has(a)) ||
           Number(b.toLowerCase() === search) - Number(a.toLowerCase() === search) ||
-          (introductions.get(a)?.title || a).localeCompare(introductions.get(b)?.title || b),
+          a.localeCompare(b),
       );
     const pages = Math.max(1, Math.ceil(sources.length / wordingPageSize));
     wordingPage = Math.min(wordingPage, pages - 1);
@@ -1034,21 +1023,18 @@
       wordingPage * wordingPageSize,
       (wordingPage + 1) * wordingPageSize,
     )) {
-      const intro = introductions.get(source),
-        english = intro?.english ?? I.nativeWording(source, "en"),
-        model = wordingModel(source, wordingLanguage,
-          intro?.translation ?? I.nativeWording(source, wordingLanguage)),
+      const english = I.nativeWording(source, "en"),
+        model = wordingModel(source, wordingLanguage, I.nativeWording(source, wordingLanguage)),
         row = R.dom("div", { class: "wording-row" });
-      row.dataset.wordingKey = intro?.venue ? source : I.catalog[source].key;
+      row.dataset.wordingKey = I.catalog[source].key;
       row.dataset.wordingSource = source;
-      if (intro) row.append(R.dom("strong", { class: "small" }, intro.title));
       const summary = R.dom("div", { class: "wording-summary" });
       summary.append(
-        R.dom("span", {}, english || (intro?.venue ? "—" : source)),
+        R.dom("span", {}, english || source),
         R.dom(
           "span",
           { class: model.original ? "" : "muted" },
-          model.original || (intro?.venue ? "—" : I.t(source, {}, wordingLanguage)),
+          model.original || I.t(source, {}, wordingLanguage),
         ),
       );
       const pencil = ctx.iconAction(
@@ -1075,10 +1061,10 @@
       const field = R.dom("label", {}, T("interface.messages.translation"));
       const input = R.dom("textarea", { rows: 3, maxlength: 12000 });
       input.value = model.value;
-      input.placeholder = intro?.venue ? english : I.t(source, {}, wordingLanguage);
+      input.placeholder = I.t(source, {}, wordingLanguage);
       input.setAttribute(
         "aria-label",
-        T("interface.messages.translation") + " · " + (intro?.title || source),
+        T("interface.messages.translation") + " · " + source,
       );
       input.disabled = !canEditWording();
       input.addEventListener("input", () => {
@@ -1094,11 +1080,7 @@
           ) || [],
         ),
       ];
-      if (intro?.venue)
-        window.RSVP_PLACEHOLDER_HELP.attach(input, {
-          R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens("venue"),
-        });
-      else if (tokens.length)
+      if (tokens.length)
         window.RSVP_PLACEHOLDER_HELP.attach(input, {
           R,
           T,
@@ -1147,7 +1129,7 @@
         ctx.formFeedback(editor, "saving");
         try {
           await rpc("admin_save_translation", {
-            p_key: intro?.venue ? source : "ui:" + source,
+            p_key: "ui:" + source,
             p_language: model.language,
             p_value: model.value,
           });
@@ -1194,7 +1176,7 @@
     );
     $("contentTranslationTabs").classList.toggle("hidden", !content);
     const searchable =
-      !content || !["welcome", "guests"].includes(contentTranslationGroup);
+      !content || !["welcome", "household", "guests"].includes(contentTranslationGroup);
     $("translationSearchToggle").classList.toggle("hidden", !searchable);
     $("translationSearchPanel").classList.toggle(
       "hidden",
@@ -1219,6 +1201,7 @@
       $("contentTranslationTabs"),
       [
         ["welcome", T("interface.messages.welcome_message_title")],
+        ["household", T("Household")],
         ["venue", T("Venues")],
         ["session", T("interface.messages.sessions")],
         ["guests", T("Guests")],
@@ -1262,6 +1245,8 @@
       guestWording.renderAll();
     } else if (contentTranslationGroup === "welcome")
       renderWelcomeTranslations();
+    else if (contentTranslationGroup === "household")
+      renderHouseholdTranslations();
     else renderContentTranslations(contentTranslationGroup, search);
   }
   function translationScope(scope) {

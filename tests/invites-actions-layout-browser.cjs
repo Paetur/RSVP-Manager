@@ -17,10 +17,10 @@ const seed = `
   invitation_code_snapshot:readyHousehold.invite_code,message_body:'Earlier synthetic invitation',
  });
  fixtures.invitation_send_queue.push({
-  id:'action-layout-ready',household_id:readyHousehold.id,channel:'manual',status:'ready',
+  id:'action-layout-ready',household_id:readyHousehold.id,channel:'messages',status:'ready',
   revision:1,created_at:'2026-11-15T12:00:00Z',updated_at:'2026-11-15T12:00:00Z',
   invitation_code_snapshot:readyHousehold.invite_code,message_body:'Synthetic ready invitation',
-  recipient_snapshot:{contact_name:'Example',contact_type:'manual',contact_value:'Example'},
+  recipient_snapshot:{contact_name:'Alex Linden',contact_type:'phone',contact_value:'+12025550111'},
  });
 `;
 
@@ -291,13 +291,13 @@ async function groupingChoices(page) {
  const before=await state();
  await button.press('Enter');
  assert.equal(await grouping.getByRole('radio',{name:'Relational',exact:true}).isChecked(),true);
- await grouping.getByRole('radio',{name:'Service',exact:true}).click();
+ await grouping.getByRole('radio',{name:'Format',exact:true}).click();
  await closed();
- assert.equal(await button.locator('strong').textContent(),'Service');
+ assert.equal(await button.locator('strong').textContent(),'Format');
  assert.ok(await rows.locator('[data-invite-service]').count()>0,'choosing Service groups the visible households immediately');
  assert.equal(await selected.count(),1,'grouping preserves the selected household');
  await button.press('Enter');
- await grouping.getByRole('radio',{name:'Service',exact:true}).press('ArrowRight');
+ await grouping.getByRole('radio',{name:'Format',exact:true}).press('ArrowRight');
  await closed();
  assert.equal(await grouping.locator('input:checked').inputValue(),'none');
  assert.equal(await button.locator('strong').textContent(),'None','keyboard selection updates the closed summary');
@@ -330,6 +330,7 @@ async function groupingChoices(page) {
 async function rowsGeometry(page) {
  const rows=page.locator('#inviteRows');
  const screen=await rows.getAttribute('data-screen'), phone=screen==='phone';
+ const expandedFood=page.viewportSize().width<=1024;
  assert.equal(await rows.getAttribute('data-rows'),'1','fixture selects the one-row presentation');
  // Live guest counts can refresh independently of these layout controls.
  const state=()=>page.evaluate(()=>({
@@ -341,47 +342,50 @@ async function rowsGeometry(page) {
  const toggle=async key=>{if(!await fields.isVisible())await options.click();await fields.locator('[data-value="'+key+'"]').click();await page.keyboard.press('Escape');};
  const optionalColumns=['reply'];
  const availableColumns=phone?['householdInfo','serviceInfo','reply']:optionalColumns;
- if(!phone) await toggle('recipient');
  const before=await state();
  await setFixtureInviteRows(page,2);
  assert.equal(await rows.getAttribute('data-rows'),'2','the selected screen preference changes the rendered row layout');
  const result=await page.locator('#inviteRows').evaluate(host=>{
-  const row=host.querySelector('.invite-household > summary'),primary=row.querySelector('.invite-overview-identity'),name=primary.querySelector('.invite-compact-name'),meta=primary.querySelector('.invite-household-meta'),serviceCell=row.querySelector('.invite-overview-service-info'),recipient=serviceCell?.querySelector('.invite-overview-recipient'),service=serviceCell?.querySelector('.invite-copy-pill');
+  const row=host.querySelector('.invite-household > summary'),primary=row.querySelector('.invite-overview-identity'),name=primary.querySelector('.invite-compact-name'),meta=primary.querySelector('.invite-household-meta'),contact=row.querySelector('.invite-overview-service-info .invite-copy-recipient');
   const labels=[...host.querySelectorAll('.invite-overview-heading > span')].map(n=>n.textContent);
-  return {inline:!!meta&&!!service&&!!recipient,below:!!meta&&meta.getBoundingClientRect().top>=name.getBoundingClientRect().bottom-1,
+  return {inline:!!meta&&!!contact,below:!!meta&&meta.getBoundingClientRect().top>=name.getBoundingClientRect().bottom-1,
    extraColumns:[...row.children].filter(n=>n.matches('.invite-overview-household-info,.invite-overview-recipient')).length,
-   headings:labels,service:service?.textContent,pageFits:document.documentElement.scrollWidth<=innerWidth+1,
+   headings:labels,pageFits:document.documentElement.scrollWidth<=innerWidth+1,
    fontMatches:getComputedStyle(row.querySelector('.invite-overview-reply')).fontSize===getComputedStyle(name).fontSize};
  });
- assert.equal(result.inline,!phone,'two-row Tablet and Desktop nest household and service details');
+ assert.equal(result.inline,!phone,'two-row Tablet and Desktop show household details and a Contact control');
  assert.equal(result.below,!phone,'household information sits beneath its name on larger screens');
  assert.equal(result.extraColumns,0,'two rows has no separate secondary detail cells');
- assert.ok(!result.headings.includes('Household info')&&!result.headings.includes('Service info'),'nested details do not retain column headings');
- if(!phone) assert.match(result.service,/^(Messages|Email|WhatsApp|SMS|None)$/,'service detail contains only the service');
+ assert.ok(!result.headings.some(label=>['Household info','Recipient','Format'].includes(label)),'no duplicate name or format column');
+ assert.equal(result.headings.includes('Contact'),!phone);
  assert.equal(result.pageFits,true,'two-row presentation remains within the viewport');
  assert.equal(result.fontMatches,true,'RSVP font size matches the household row text');
  const twoState=await state();
  assert.deepEqual(twoState.shown,optionalColumns,'choosing two rows enables the saved RSVP column');
  assert.deepEqual(await fields.locator('button[data-value]').evaluateAll(nodes=>nodes.map(node=>node.dataset.value)),availableColumns,'two-row View offers the allowed columns for its screen');
  assert.deepEqual({...twoState,shown:before.shown},before,'two rows preserves selection and backend call history');
- assert.equal(await rows.locator('.invite-rsvp-food-answer:visible').count(),1,'saved food interest supplies the lower RSVP line');
+ const food=rows.locator(expandedFood?'[data-invite-field=food] .invite-food-interest':'summary .invite-food-interest');
+ assert.equal((await food.allTextContents()).filter(value=>value==='Yes').length,1,'the saved food answer appears once in its own field');
  await assertRightmostSelection(page);
- const activity=rows.locator('.invite-delivery-time[datetime="2026-11-14T18:00:00Z"]');
- assert.equal(await activity.count(),1,'the newest recorded send supplies the invitation timestamp');
- assert.doesNotMatch(await activity.innerText(),/Last sent|Last visit/,'the timestamp displays only the date and time');
- assert.match(await activity.getAttribute('aria-label'),/^Last sent · /,'assistive technology can distinguish a send timestamp');
+ const ready=rows.locator('[data-invite-household="22222222-2222-4222-8222-222222222222"] > summary');
+ const format=ready.locator('.invite-overview-delivery .invite-delivery-format');
+ assert.equal(await format.innerText(),'Photo & Text','a newer ready invitation replaces the prior send date with its format');
+ assert.equal(await ready.locator('.invite-delivery-time:visible').count(),0);
+ assert.ok(await format.evaluate(node=>node.getBoundingClientRect().top>=node.parentElement.querySelector('.invite-copy-options').getBoundingClientRect().bottom-1),
+  'the format sits below the Invitation and Text actions');
+ if(!phone) assert.equal(await ready.locator('.invite-copy-recipient').innerText(),'Alex Linden');
  if(phone) {
   await toggle('householdInfo');
   await toggle('serviceInfo');
   assert.ok(await rows.locator('.invite-overview-identity .invite-household-meta').count()>0,'Phone can opt into Household info below the household name');
-  assert.ok(await rows.locator('.invite-phone-extras .invite-overview-service-info .invite-overview-recipient').count()>0,'Phone can opt into the paired Service and Recipient column');
+  assert.equal(await ready.locator('.invite-phone-extras .invite-copy-recipient').innerText(),'Alex Linden','Phone can opt into the Contact column');
   await assertRightmostSelection(page);
   await toggle('householdInfo');
   await toggle('serviceInfo');
  }
  await toggle('reply');
- assert.equal(await page.locator('#inviteRows .invite-household > summary > .invite-overview-reply').count(),0,'RSVP and its food line disappear together as one optional column');
- assert.equal(await rows.locator('.invite-overview-interest,.invite-rsvp-food-answer:visible').count(),0,'Food does not reappear as an independent two-row column');
+ assert.equal(await page.locator('#inviteRows .invite-household > summary > .invite-overview-reply').count(),0,'RSVP disappears when hidden');
+ assert.equal((await food.allTextContents()).filter(value=>value==='Yes').length,1,'hiding RSVP keeps the separate Food status');
  const required=phone?['.invite-overview-identity','.invite-overview-delivery .invite-copy-invitation']:['.invite-overview-identity .invite-household-meta','.invite-overview-service-info .invite-copy-recipient','.invite-overview-delivery .invite-copy-invitation'];
  for(const selector of required)assert.ok(await page.locator('#inviteRows '+selector).count()>0,'required fields remain visible: '+selector);
  await refresh(page);assert.equal(await rows.getAttribute('data-rows'),'2','ordinary data refresh preserves the chosen row presentation');
@@ -394,7 +398,7 @@ async function rowsGeometry(page) {
  assert.deepEqual((await state()).shown,optionalColumns,'each transition to two rows restores its saved optional columns');
  await setFixtureInviteRows(page,1);
  assert.deepEqual((await state()).shown,before.shown,'repeated layout switches retain the one-row choices');
- if(!phone) await toggle('recipient');
+ assert.equal(await format.isVisible(),false,'a single row omits the second line');
  const copy = page.locator('#inviteRows .invite-copy-options').filter({ has: page.locator('.invite-copy-text') }).first();
  assert.ok(await copy.evaluate(cell => {
   const a = cell.querySelector('.invite-copy-invitation .invite-copy-pill').getBoundingClientRect();
@@ -438,7 +442,7 @@ async function mergedInvitesGeometry(page) {
     return touch ? b.width>=43.5 && b.height>=43.5 && b.width>=pill.width && b.height>=pill.height :
      b.width>=27.5&&b.height>=27.5&&['left','top','width','height'].every(key=>Math.abs(b[key]-pill[key])<=1);
    })),
-   serviceOutsideCopy:rows.every(row=>!row.querySelector('.invite-copy-recipient .invite-overview-recipient')),
+   singleContact:rows.every(row=>row.querySelectorAll('.invite-copy-recipient').length<=1&&!row.querySelector('.invite-copy-recipient .invite-delivery-format')),
    contained:rows.every(row=>{const a=row.getBoundingClientRect();return [...row.children].every(child=>{const b=child.getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1;});}),
    duplicate:host.querySelectorAll('.bulk-invite-row,.bulk-invite-list').length,
    outlines:[...host.querySelectorAll('#inviteRows .invite-overview-group')].every(group=>{const style=getComputedStyle(group);return parseFloat(style.borderTopWidth)>0&&parseFloat(style.borderBottomLeftRadius)>0;}),
@@ -450,7 +454,7 @@ async function mergedInvitesGeometry(page) {
  assert.equal(result.independent,true,'copy buttons remain outside selection labels');assert.equal(result.selected,true,'each row has one shared selection control');
  assert.equal(result.touch,true,'selection controls retain 44px targets');
  assert.equal(result.compactCopies,true,'copy hit areas follow visible chips and retain 44px touch targets');
- assert.equal(result.serviceOutsideCopy,true,'plain contact details remain outside Service copy hit areas');assert.equal(result.contained,true,'shared rows stay contained');
+ assert.equal(result.singleContact,true,'the contact copy action is unique and separate from the format');assert.equal(result.contained,true,'shared rows stay contained');
  assert.equal(result.outlines,true,'relational groups use their own outlined boxes');
  assert.equal(result.duplicate,0,'there is no second household list');assert.equal(result.pageFits,true,'merged Invites does not overflow');
 }
@@ -468,23 +472,24 @@ async function mergedInvitesGeometry(page) {
    await page.waitForFunction(()=>document.querySelector('#inviteOverviewCounts .invite-stat-row'));
    const screen=width>=1024?'desktop':width>=512?'tablet':'phone';
    assert.equal(await page.locator('#inviteRows').getAttribute('data-screen'),screen,'the exact breakpoint chooses the screen profile');
-   const initialRows=screen==='phone'?1:2;
+   const initialRows=2;
    const rows=page.locator('#inviteRows'), first=rows.locator('.invite-household').first();
    assert.equal(await rows.getAttribute('data-rows'),String(initialRows),'a fresh account uses the starting row count for its screen');
    assert.equal(await first.locator(':scope > summary').locator(compactActionSelector).count(),0,'fresh profiles leave actions out of compact rows');
    assert.equal(await first.locator('.invite-expanded-popup-actions').isVisible(),false);
    if([320,820,1366].includes(width))await expandedHouseholdGeometry(page,initialRows);
    if(width===1024){
-    for(const [size,screen,layout] of [[1023,'tablet',2],[511,'phone',1],[512,'tablet',2],[1024,'desktop',2]]){
+    for(const [size,screen,layout] of [[1023,'tablet',2],[511,'phone',2],[512,'tablet',2],[1024,'desktop',2]]){
      await page.setViewportSize({width:size,height:1050});
      await page.waitForFunction(expected=>document.getElementById('inviteRows').dataset.screen===expected,screen);
      assert.equal(await rows.getAttribute('data-rows'),String(layout),'resizing uses the saved '+screen+' row layout');
     }
    }
-   // The remaining layout checks exercise an account with Recipient enabled.
+   // A legacy account that selected both fields should see one copyable Contact.
    await page.evaluate(()=>{
     const shownFields=['recipient','serviceInfo','delivery','reply','food'];
     window.__fixtureInviteProfiles={
+     phone:{shownFields:['delivery','reply'],twoRowColumns:['delivery','reply']},
      tablet:{shownFields},
      desktop:{shownFields},
     };
@@ -512,24 +517,25 @@ async function mergedInvitesGeometry(page) {
    };
    if(screen==='phone') {
     await geometry(page);
-    assert.deepEqual(await fields.locator('button[data-value]').evaluateAll(nodes=>nodes.map(node=>node.dataset.value)),['householdInfo','recipient','serviceInfo','reply','food']);
+    assert.deepEqual(await fields.locator('button[data-value]').evaluateAll(nodes=>nodes.map(node=>node.dataset.value)),['householdInfo','serviceInfo','reply','food']);
     assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Invitation','RSVP']);
     assert.equal(await page.locator('#inviteRows .invite-phone-extras').count(),0,'Phone defaults to its compact fields');
-    for(const key of ['householdInfo','recipient','serviceInfo','food'])await toggleField(key,true);
-    assert.deepEqual(await page.locator('#inviteRows .invite-phone-extras').first().locator('.invite-phone-field-label').allTextContents(),['Household info','Recipient','Service']);
+    for(const key of ['householdInfo','serviceInfo','food'])await toggleField(key,true);
+    assert.deepEqual(await page.locator('#inviteRows .invite-phone-extras').first().locator('.invite-phone-field-label').allTextContents(),['Household info','Contact']);
     await toggleField('reply',false);
     assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Invitation']);
-    assert.ok(await page.locator('#inviteRows .invite-phone-extras .invite-overview-interest').count()>0,'Phone can show Food in 1 Row');
+    assert.ok(await page.locator('#inviteRows .invite-expanded-fields [data-invite-field=food]').count()>0,'one-row phones show Food inside the expanded household');
+    assert.equal(await rows.locator('summary .invite-food-interest').count(),0);
     await assertRightmostSelection(page);
-    for(const key of ['householdInfo','recipient','serviceInfo','food'])await toggleField(key,false);
+    for(const key of ['householdInfo','serviceInfo','food'])await toggleField(key,false);
     await toggleField('reply',true);
     await rowsGeometry(page);
    } else {
    assert.doesNotMatch(await options.innerText(),/Household info/);
    assert.equal(await page.locator('#inviteRows .invite-overview-household-info').count(),0,'household detail starts hidden');
-   assert.ok(await page.locator('#inviteRows .invite-overview-service-info .invite-copy-recipient').count()>0,'Service is always present as the contact-value copy chip');
-   assert.equal(await field('serviceInfo').count()+await field('delivery').count(),0,'required Service and Invitation are absent from optional Shown choices');
-   assert.equal(await field('lastSent').count()+await field('replyInfo').count(),0,'retired details are absent from View');
+   assert.ok(await page.locator('#inviteRows .invite-overview-service-info .invite-copy-recipient').count()>0,'Contact is always available as the copy chip');
+   assert.equal(await field('serviceInfo').count()+await field('delivery').count(),0,'required Contact and Invitation are absent from optional Shown choices');
+   assert.equal(await field('lastSent').count()+await field('replyInfo').count()+await field('recipient').count(),0,'retired details are absent from View');
    assert.equal(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta,#inviteRows .invite-overview-recipient small').count(),0,'primary lines no longer contain secondary details');
    await options.press('Enter');
    assert.equal(await fields.isVisible(),true);
@@ -543,25 +549,25 @@ async function mergedInvitesGeometry(page) {
    assert.equal(await field('food').getAttribute('aria-pressed'),'false','refresh retains the temporary one-row Food setting');
    await toggleField('food',true);await geometry(page);
    const foodHeading=page.locator('#inviteRows .invite-overview-heading').getByText('Food',{exact:true});
-   assert.equal(await foodHeading.count(),0,'food interest is included with visible RSVP');
-   assert.match(await page.locator('#inviteRows .invite-overview-reply').allTextContents().then(text=>text.join(' ')),/F: Y/);
-   for(const key of ['recipient','reply']){
-    await toggleField(key,false);await geometry(page);
-    if(key==='reply')assert.equal(await foodHeading.count(),1,'saved food interest has a fallback column');
-    await toggleField(key,true);await geometry(page);
-   }
-   for(const key of ['recipient','reply','food'])await toggleField(key,false);
+   const inlineFood=width>1024;
+   assert.equal(await foodHeading.count(),Number(inlineFood),'Food has its own column when there is space');
+   const foodStatus=rows.locator(inlineFood?'summary .invite-food-interest':'[data-invite-field=food] .invite-food-interest');
+   assert.ok((await foodStatus.allTextContents()).includes('Yes'));
+   assert.doesNotMatch((await rows.locator('.invite-overview-reply').allTextContents()).join(' '),/F: Y/);
+   await toggleField('reply',false);await geometry(page);
+   assert.equal(await foodHeading.count(),Number(inlineFood),'hiding RSVP leaves Food in place');
+   await toggleField('food',false);
    assert.equal(await fields.locator('button[aria-pressed=true]').count(),0);
-   assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Service','Invitation']);
-   assert.equal(await page.locator('#inviteRows .invite-overview-heading > span').count(),4,'required Household, Service, Invitation and selection remain');
-   for(const key of ['recipient','reply','food'])await toggleField(key,true);
+   assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Contact','Invitation']);
+   assert.equal(await page.locator('#inviteRows .invite-overview-heading > span').count(),4,'required Household, Contact, Invitation and selection remain');
+   for(const key of ['reply','food'])await toggleField(key,true);
    assert.doesNotMatch(await options.innerText(),/Household info/);
    await toggleField('householdInfo',true);
    assert.equal(await fields.locator('button[aria-pressed=false]').count(),0);
-   assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Household info','Recipient','Service','Invitation','RSVP']);
+   assert.deepEqual(await page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents(),['Household','Household info','Contact','Invitation','RSVP',...(inlineFood?['Food']:[])]);
    const detailCells=await page.locator('#inviteRows .invite-household > summary').first().evaluate(row=>({household:row.querySelector('.invite-overview-household-info')?.textContent,service:row.querySelector('.invite-overview-service-info')?.textContent,order:[...row.children].map(node=>node.className)}));
    assert.match(detailCells.household,/guests?.*[A-Z]{2}/,'household details moved into their own cell');
-   assert.ok(detailCells.service,'service details are represented independently');
+   assert.ok(detailCells.service,'contact details are represented independently');
    assert.ok(detailCells.order.findIndex(value=>value.split(' ').includes('invite-overview-household-info'))>detailCells.order.findIndex(value=>value.split(' ').includes('invite-overview-identity')));
    await geometry(page);
    await rowsGeometry(page);
@@ -570,12 +576,12 @@ async function mergedInvitesGeometry(page) {
    assert.equal(await fields.isVisible(),false);
    await page.evaluate(()=>{
     fixtures.event_settings[0].food_stage='selection';
+    fixtures.households.find(h=>h.id===h2).food=true;
     fixtures.food_claims.push({household_id:h2,food_item_id:fixtures.food_items[0].id,quantity:2});
    });
    await refresh(page);await geometry(page);
-   assert.equal(await foodHeading.count(),1,'food selection retains its quantity column');
-   assert.equal(await page.locator('#inviteRows .invite-overview-interest .invite-food-interest').getByText('2',{exact:true}).count(),1);
-   assert.match(await page.locator('#inviteRows .invite-overview-reply').allTextContents().then(text=>text.join(' ')),/F: Y/,'a saved answer still appears with RSVP after food choices open');
+   assert.equal(await foodHeading.count(),Number(inlineFood),'food selection retains its quantity field');
+   assert.ok((await foodStatus.allTextContents()).includes('2 items'),'the claimed quantity replaces the interest answer');
    await toggleField('food',false);await geometry(page);await toggleField('food',true);await geometry(page);
    await options.click();
    }

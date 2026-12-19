@@ -5,6 +5,7 @@ const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public
 const { refreshFixture, selectInterfaceSettingsTab } = require("./helpers/admin-toolbar.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("review-interface-status");
 const behavior = `
+Object.assign(fixtures.event_settings[0], { food_enabled: true, food_stage: 'interest', accommodation_enabled: true });
 fixtures.invitation_send_queue.push({
  id:'interface-ready-invitation',household_id:h2,channel:'manual',status:'ready',revision:1,
  created_at:'2026-11-15T12:00:00Z',updated_at:'2026-11-15T12:00:00Z',invitation_code_snapshot:'EFGHJKLM',
@@ -69,7 +70,7 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    await selectInterfaceSettingsTab(page,'invites');
    assert.equal(await page.locator('#invitesAppearanceForm').isVisible(),true);
    assert.equal(await page.locator('[data-settings-card="invites-appearance"] [data-local-edit]').count(),0);
-   assert.deepEqual(await page.locator('#inviteGroupBy label').allTextContents(),['None','Relational','Service']);
+   assert.deepEqual(await page.locator('#inviteGroupBy label').allTextContents(),['None','Relational','Format']);
    const screens=['phone','tablet','desktop'];
    const savedProfiles=()=>page.evaluate(keys=>Object.fromEntries(keys.map(key=>[key,window.RSVP_ADMIN_PREFERENCES.getInvitesProfile(key)])),screens);
    const startingDefaults={grouped:'service',showText:true,invitesProfiles:await savedProfiles()};
@@ -125,12 +126,12 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.ok(await page.locator('#inviteRows .invite-overview-group[data-invite-service]').count()>0,'saved service grouping renders service boxes');
    await page.reload();await page.waitForFunction(()=>Boolean(document.querySelector('#inviteOverviewCounts .invite-stat-row')));
    assert.equal(await page.evaluate(()=>window.RSVP_ADMIN_PREFERENCES.invitesGrouping),'service','saved service grouping survives reload');
-   assert.equal(await activeGrouping.innerText(),'Service','the toolbar reflects the saved grouping after reload');
+   assert.equal(await activeGrouping.innerText(),'Format','the toolbar reflects the saved grouping after reload');
    await page.locator('#settingsToggle').click();await selectInterfaceSettingsTab(page,'invites');
    await page.locator('#inviteGroupBy [data-invite-grouping="relational"]').check();await page.locator('#saveInvitesAppearance').click();await page.locator('#invitesAppearanceStatus[data-state=saved]').waitFor({state:'attached'});
    const requiredKeys=['serviceInfo','delivery'];
-   const defaultKeys=['recipient','serviceInfo','delivery','reply','food'];
-   const expandedKeys=['householdInfo','recipient','reply','food'];
+   const defaultKeys=['serviceInfo','delivery','reply','food'];
+   const expandedKeys=['householdInfo','recipient','reply'];
    const choice=key=>page.locator('#inviteDefaultFields input[data-invite-default-field="'+key+'"]');
    const expanded=key=>page.locator('#inviteExpandedPreferences input[data-invite-expanded-field="'+key+'"]');
    const preview=page.locator('.invite-appearance-preview');
@@ -147,16 +148,17 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    const saveInvites=async()=>{await page.locator('#saveInvitesAppearance').click();await page.locator('#invitesAppearanceStatus[data-state=saved]').waitFor({state:'attached'});};
    const initialProfiles=await savedProfiles();
    assert.deepEqual(Object.values(initialProfiles).map(profile=>profile.rows),[2,1,2]);
-   assert.deepEqual(initialProfiles.phone.shownFields,['delivery','reply']);
+   assert.deepEqual(initialProfiles.phone.shownFields,['delivery','reply','food']);
    assert.deepEqual(initialProfiles.phone.twoRowColumns,['delivery','reply']);
    assert.deepEqual(initialProfiles.tablet.shownFields,defaultKeys);
+   assert.deepEqual(initialProfiles.desktop.shownFields,['householdInfo',...defaultKeys],'legacy Recipient and Format merge into one Contact column');
    assert.deepEqual(initialProfiles.desktop.twoRowColumns,[...requiredKeys,'reply']);
    assert.deepEqual(initialProfiles.phone.expandedFields,expandedKeys);
    assert.deepEqual(initialProfiles.tablet.expandedFields,expandedKeys);
    assert.deepEqual(initialProfiles.desktop.expandedFields,[]);
    assert.equal(await tab('phone').getAttribute('aria-selected'),'true');
    assert.deepEqual(await checkedFields(),['household','householdInfo','serviceInfo','delivery','reply']);
-   assert.equal(await choice('serviceInfo').isDisabled(),false,'Phone can opt into Service');
+   assert.equal(await choice('serviceInfo').isDisabled(),false,'Phone can opt into Contact');
    assert.equal(await choice('serviceInfo').isChecked(),false,'Phone keeps the compact default');
    assert.equal(await preview.evaluate(node=>node.open),true,'Preview starts expanded');
    await preview.locator(':scope > summary').click();
@@ -172,29 +174,35 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(await expanded('showActions').count(),0,'expanded actions no longer need a layout switch');
    assert.equal(await choice('household').isDisabled(),true);
    assert.equal(await choice('delivery').isDisabled(),true);
-   assert.match(await choice('delivery').locator('..').innerText(),/Last sent \/ last visit/);
-   assert.match(await choice('reply').locator('..').innerText(),/Food/);
+   assert.equal(await choice('delivery').locator('..').locator('small').innerText(),'Format');
+   assert.equal(await sampleField('delivery').locator('small').innerText(),'Photo & Text');
+   assert.equal(await sampleField('delivery').locator('time').count(),0,'a ready invitation has no sent timestamp');
+   assert.match(await choice('reply').locator('..').innerText(),/Last sent \/ last visit/);
+   const expandedSample=sample.locator('#inviteAppearanceSampleFields');
+   for(const label of ['Food','Accommodation']) assert.equal(await expandedSample.getByText(label,{exact:true}).count(),1);
+   assert.equal(await sample.locator('#inviteAppearanceSampleFields').getByText('Contact',{exact:true}).count(),1);
    await expanded('recipient').uncheck();
    await page.locator('#cancelInvitesAppearance').click();
    assert.equal(await expanded('recipient').isChecked(),true);
 
    await expanded('recipient').uncheck();
    assert.deepEqual(await sampleActions.locator('.invite-copy-pill').allTextContents(),expandedActions);
-   assert.equal(await sample.locator('#inviteAppearanceSampleFields').getByText('Recipient',{exact:true}).count(),0);
+   assert.equal(await sample.locator('#inviteAppearanceSampleFields').getByText('Contact',{exact:true}).count(),0);
    await choice('householdInfo').check();
    await choice('serviceInfo').check();
-   assert.equal(await sampleField('serviceInfo').isVisible(),true);
+   assert.equal(await sampleField('serviceInfo').locator('strong').innerText(),'Contact');
+   assert.equal(await sampleField('serviceInfo').locator('.invite-copy-pill').innerText(),'Alex Linden');
    assert.match(await sampleField('household').locator('small').innerText(),/3 guests/);
-   assert.equal(await sampleField('delivery').locator('time').getAttribute('datetime'),'2026-11-24T18:20:00Z');
-   assert.match(await sampleField('delivery').locator('time').getAttribute('aria-label'),/^Last sent/);
-   assert.doesNotMatch(await sampleField('delivery').locator('time').innerText(),/Last sent/);
-   assert.equal(await sampleField('reply').locator('small').innerText(),'Food: 2');
+   assert.equal(await sampleField('reply').locator('small').count(),0,'the ready sample has no delivery timestamp yet');
    await rowChoice(1).check();
-   assert.deepEqual(await checkedFields(),['household','householdInfo','recipient','serviceInfo','delivery','reply','food']);
+   assert.deepEqual(await checkedFields(),['household','householdInfo',...defaultKeys]);
    await choice('serviceInfo').check();
-   await choice('recipient').check();
    await choice('reply').uncheck();
-   assert.equal(await sampleField('recipient').isVisible(),true);
+   await choice('food').uncheck();
+   assert.equal(await expandedSample.getByText('Food',{exact:true}).count(),0,'compact one-row field controls the expanded food answer');
+   assert.equal(await sampleField('serviceInfo').isVisible(),true);
+   assert.equal(await sampleField('delivery').locator('small').count(),0);
+   assert.equal(await sampleField('delivery').locator('.invite-appearance-sample-chips').getAttribute('title'),'Photo & Text');
    assert.equal(await sampleField('reply').count(),0);
    await tab('phone').press('ArrowRight');
    assert.equal(await tab('tablet').getAttribute('aria-selected'),'true');
@@ -205,8 +213,10 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(await choice('showInlineActions').count(),0);
    await choice('food').uncheck();
    await rowChoice(2).check();
-   assert.equal(await choice('food').count(),0,'Rows 2 places Food under RSVP');
-   assert.match(await choice('reply').locator('..').innerText(),/Food/);
+   assert.equal(await choice('food').count(),0,'the two-row profile includes food automatically when enabled');
+   assert.match(await choice('reply').locator('..').innerText(),/Last sent \/ last visit/);
+   for(const key of ['food','accommodation']) assert.equal(await sampleField(key).count(),width > 1000 ? 1 : 0,
+     'tablet sample follows the preview orientation');
    const inlineSampleActions=sample.locator('#inviteAppearanceSampleRow [data-invite-sample-actions]');
    assert.equal(await choice('showInlineActions').count(),0,'the tablet 2 Row layout also omits the obsolete switch');
    assert.equal(await inlineSampleActions.count(),0);
@@ -214,13 +224,13 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(await inlineSampleActions.count(),0);
    await rowChoice(2).check();
    assert.deepEqual(await sampleActions.locator('.invite-copy-pill').allTextContents(),expandedActions);
-   await expanded('food').uncheck();
+   assert.equal(await expanded('food').count(),0,'food and accommodation move together on rotating tablets');
    await selectScreen('desktop');
    assert.equal(await page.locator('#inviteExpandedPreferences').isHidden(),true);
    assert.deepEqual(await checkedFields(),['household','serviceInfo','delivery','reply']);
    assert.deepEqual(await sampleActions.locator('.invite-copy-pill').allTextContents(),expandedActions);
    await rowChoice(1).check();
-   await choice('recipient').uncheck();
+   await choice('householdInfo').uncheck();
    await selectScreen('phone');
    assert.equal(await rowChoice(1).isChecked(),true);
    assert.equal(await choice('reply').isChecked(),false);
@@ -239,7 +249,7 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(await expanded('recipient').isChecked(),false,'a failed save retains the draft');
    await selectScreen('tablet');
    assert.equal(await rowChoice(2).isChecked(),true);
-   assert.equal(await expanded('food').isChecked(),false);
+   assert.equal(await expanded('recipient').isChecked(),true);
    // Another device can update a different profile property while this draft is open.
    profile.user_metadata.rsvp_invites_profiles=structuredClone(initialProfiles);
    profile.user_metadata.rsvp_invites_profiles.tablet.showActions=false;
@@ -247,9 +257,9 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    partialPreference=true;
    await saveInvites();
    const expected=structuredClone(initialProfiles);
-   Object.assign(expected.phone,{rows:1,shownFields:['recipient','serviceInfo','delivery'],twoRowColumns:['householdInfo','serviceInfo','delivery','reply'],expandedFields:['householdInfo','reply','food']});
-   Object.assign(expected.tablet,{rows:2,shownFields:['recipient',...requiredKeys,'reply'],showActions:false,showInlineActions:true,expandedFields:['householdInfo','recipient','reply']});
-   Object.assign(expected.desktop,{rows:1,shownFields:['householdInfo',...requiredKeys,'reply','food']});
+   Object.assign(expected.phone,{rows:1,shownFields:requiredKeys,twoRowColumns:['householdInfo','serviceInfo','delivery','reply'],expandedFields:['householdInfo','reply']});
+   Object.assign(expected.tablet,{rows:2,shownFields:[...requiredKeys,'reply'],showActions:false,showInlineActions:true,expandedFields:['householdInfo','recipient','reply']});
+   Object.assign(expected.desktop,{rows:1,shownFields:defaultKeys});
    assert.deepEqual(writes.at(-1),{rsvp_invites_profiles:expected},'all edited screen profiles share one normalized metadata key');
    assert.deepEqual(await savedProfiles(),expected,'same-property changes save while unrelated device changes are retained');
    assert.equal(await page.evaluate(()=>window.RSVP_ADMIN_PREFERENCES.invitesGrouping),'relational','partial auth replies retain grouping');
@@ -270,7 +280,8 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    await page.reload();
    await page.waitForFunction(()=>Boolean(document.querySelector('#inviteOverviewCounts .invite-stat-row')));
    assert.deepEqual(await savedProfiles(),expected,'all screen and row choices survive reload');
-   assert.equal(await page.locator('#inviteRows .invite-overview-recipient').count(),0,'desktop saved field choice applies to Invites');
+   assert.equal(await page.locator('#inviteRows .invite-overview-household-info').count(),0,'desktop saved field choice applies to Invites');
+   assert.equal(await page.locator('#inviteRows .invite-overview-heading').getByText('Contact',{exact:true}).count(),1);
 
    const readyRow=page.locator('#inviteRows [data-invite-household="22222222-2222-4222-8222-222222222222"]');
    const textButton=readyRow.locator('.invite-copy-text');
@@ -300,19 +311,25 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    const legacy=await savedProfiles();
    assert.deepEqual(Object.values(legacy).map(profile=>profile.rows),[1,1,2],'explicit legacy width choices seed all three profiles');
    assert.deepEqual(legacy.phone.shownFields,['delivery'],'legacy fields are scoped to the phone fields');
-   assert.deepEqual(legacy.tablet.shownFields,['recipient',...requiredKeys]);
-   assert.deepEqual(legacy.desktop.twoRowColumns,[...requiredKeys,'reply'],'a previously selected Food column maps to RSVP with Food');
+   assert.deepEqual(legacy.tablet.shownFields,requiredKeys);
+   assert.deepEqual(legacy.desktop.twoRowColumns,[...requiredKeys,'reply'],'legacy profiles preserve their paired RSVP column');
    assert.deepEqual(legacy.phone.expandedFields,expandedKeys);
    assert.equal(await textButton.isVisible(),true,'another account gets its own default Text visibility');
    assert.equal(writes.length,beforeLegacy,'reading old preferences does not write metadata');
    assert.deepEqual(profile.user_metadata,legacyMetadata);
+   const savedPhone={...profile,user_metadata:{...legacyMetadata,
+    rsvp_invites_profiles:{phone:{shownFields:['recipient','delivery'],expandedFields:[]}},
+   }};
+   await page.evaluate(user=>window.RSVP_ADMIN_PREFERENCES.load(user),savedPhone);
+   assert.deepEqual((await savedProfiles()).phone.shownFields,requiredKeys,'a previously enabled Recipient field on phone shows Contact');
+   assert.deepEqual((await savedProfiles()).phone.expandedFields,[],'expanded preferences remain independent');
    const malformed={...profile,user_metadata:{
     ...legacyMetadata,rsvp_invites_shown_fields:['recipient','recipient'],rsvp_invites_two_row_columns:{reply:true},
     rsvp_invites_profiles:{phone:{rows:3, shownFields:['unknown','reply','reply'], expandedFields:['food','unknown'], showActions:'yes'}},
    }};
    await page.evaluate(user=>window.RSVP_ADMIN_PREFERENCES.load(user),malformed);
    const normalized=await savedProfiles();
-   assert.deepEqual(normalized.phone,{rows:1,shownFields:['delivery','reply'],twoRowColumns:['delivery','reply'],showActions:true,expandedFields:['food']});
+   assert.deepEqual(normalized.phone,{rows:1,shownFields:['delivery','reply'],twoRowColumns:['delivery','reply'],showActions:true,expandedFields:[]});
    assert.deepEqual(normalized.tablet.shownFields,defaultKeys,'malformed legacy field metadata uses the original defaults');
    profile.id=firstAccountId;profile.user_metadata=firstMetadata;
    await page.reload();await page.waitForFunction(()=>Boolean(document.querySelector('#inviteOverviewCounts .invite-stat-row')));
@@ -340,13 +357,13 @@ const noticeRpc=client.rpc;client.rpc=async(name,args)=>{
    assert.equal(await rowChoice(2).isChecked(),true);
    await rowChoice(1).check();
    assert.equal(await choice('householdInfo').isChecked(),true,'reset restores a custom field from the account’s starting point');
-   assert.equal(await choice('recipient').isChecked(),true);
+   assert.equal(await choice('serviceInfo').isChecked(),true);
    await rowChoice(2).check();
    assert.deepEqual(await savedProfiles(),expected,'reset stages changes without applying them to Invites');
    assert.equal(writes.length,beforeReset,'reset does not write on its own');
    await page.locator('#cancelInvitesAppearance').click();
    assert.equal(await rowChoice(1).isChecked(),true,'Cancel restores the latest saved layout');
-   assert.equal(await choice('recipient').isChecked(),false);
+   assert.equal(await choice('householdInfo').isChecked(),false);
    assert.equal(await showText.isChecked(),false);
    assert.equal(writes.length,beforeReset,'Cancel does not write');
    await resetInvites.click();

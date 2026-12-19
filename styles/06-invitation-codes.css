@@ -1,0 +1,101 @@
+/* Invitation code history shares the Activity filters and expandable rows. */
+#codeFilters .log-filter-toolbar {
+  align-items: end;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) repeat(2, minmax(10rem, 1fr)) auto;
+}
+#codeFilters .log-choice-field > :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+}
+#codeRows .code-grid-heading,
+#codeRows .log-entry > summary {
+  display: grid;
+  grid-template-columns: .75rem 7.4rem minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)) 6rem;
+  grid-template-areas: "arrow code household issued retired status";
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px;
+}
+#codeRows .code-grid-heading {
+  border-bottom: 1px solid var(--line);
+  font-size: .75rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+#codeRows .code-grid-heading::before { content: ""; }
+#codeRows .code-grid-heading > :last-child,
+#codeRows .code-status { text-align: end; }
+#codeRows .code-value { grid-area: code; }
+#codeRows .code-value code {
+  white-space: nowrap;
+  font-size: .87rem;
+  letter-spacing: .06em;
+}
+#codeRows .code-household { grid-area: household; }
+#codeRows .code-issued { grid-area: issued; }
+#codeRows .code-retired { grid-area: retired; }
+#codeRows .code-status { grid-area: status; }
+#codeRows .code-status .tag { white-space: normal; }
+#codeRows .code-status:not([data-state="active"]) .tag { background: var(--light); color: var(--muted); }
+#codeRows .code-status[data-state="replaced"] .tag { background: var(--warning); color: var(--ink); }
+#codeRows .code-status[data-state="deleted"] .tag { color: var(--danger); }
+#codeRows .code-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#codeRows .code-timeline li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding-block: 4px;
+  gap: 2px 12px;
+}
+#codeRows .code-timeline time { flex: 0 1 11rem; grid-area: auto; }
+#codeRows .code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+#codeRows .code-actions .btn { min-height: 44px; }
+#codeRows .code-actions .micro:empty { display: none; }
+@media (min-width: 801px) {
+  #codeRows .code-date-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 1100px) {
+  #codeFilters .log-filter-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #codeFilters .log-filter-actions { grid-column: 1 / -1; margin-top: 0; }
+}
+@media (max-width: 800px) {
+  #codeRows .code-grid-heading { display: none; }
+  #codeRows .log-entry > summary {
+    grid-template-columns: .75rem minmax(0, 1fr) fit-content(42%);
+    grid-template-areas:
+      "arrow household status"
+      "arrow code code"
+      "arrow issued issued"
+      "arrow retired retired";
+    gap: 3px 8px;
+  }
+  #codeRows .code-date-label {
+    display: inline-block;
+    min-width: 6rem;
+    font-size: .73rem;
+    color: var(--muted);
+  }
+  #codeFilters .log-choice-field { grid-column: 1 / -1; }
+  #codeRows .code-timeline li { display: grid; }
+}
+@media (max-width: 440px) {
+  #codeFilters .log-date-field { grid-column: 1 / -1; }
+}

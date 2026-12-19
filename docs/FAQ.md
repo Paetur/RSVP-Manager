@@ -10,7 +10,15 @@ An existing record normally needs a change first. Required fields must also be c
 
 **Why does Make draft show a choice of templates?**
 
-Several templates match the household’s delivery service and language. Compare the previews and select one to create the draft. A single match creates a draft immediately. If no template matches, check the service and language tags in **Settings → Templates**. Bulk drafting skips households with multiple matches. [Prepare one invitation](HouseholdsAndInvites.md#prepare-one-invitation)
+Several templates match the selected invitation format and household language. Older Messages and WhatsApp templates both match **Photo & Text**. Compare the previews and select one to create the draft. A single match creates a draft immediately. If no template matches, check **Invitation format** and **Language tags** in **Settings → Templates**. Bulk drafting skips households with multiple matches. [Prepare one invitation](HouseholdsAndInvites.md#prepare-one-invitation)
+
+**Why does an invitation show Needs contact?**
+
+Check the household’s primary contact and **Preferred invitation format**. **Photo & Text** and **Text-Only** need a mobile number. **Email** needs an email address. For an existing draft, check the saved recipient under **Edit delivery**. [Guest and household contact details](HouseholdsAndInvites.md#guest-and-household-contact-details)
+
+**Why is a Photo & Text invitation missing from iPhone Shortcuts?**
+
+Only Ready invitations saved with **Use WhatsApp** can appear in a batch. You can use the same **Photo & Text** template for other apps. [Choose WhatsApp](ShortcutOrganizer.md#choose-whatsapp)
 
 **Why is a household marked Partially confirmed?**
 
@@ -19,6 +27,18 @@ The household has submitted some replies and still has another session to answer
 **Did opening WhatsApp or Messages send the invitation?**
 
 No. Review and send it in that app, then return to record the sending.
+
+**Why can’t a household see Accommodation?**
+
+Check **Events → Features**, then enable assistance for the venue. Under [Accommodation → Manage](HouseholdsAndInvites.md#accommodation-assistance), select the household for that venue and save. Guests can ask before they reply. The question disappears if everyone declines all sessions at that venue. Look under **Requests → Inactive** for earlier answers.
+
+**How can I reuse a guest list for a different event?**
+
+Use [Households → Import/Export](HouseholdsAndInvites.md#import-and-export-households). Review the file and choose the households to add. The new event keeps its settings. Previous invitation codes, replies and commitments stay with the original event.
+
+**Why is the Photos tab missing?**
+
+Check **Home → Events → Features → Photo Sharing** and your administrator access. Turning the feature off hides Photos for organizers and guests. Existing albums and files stay in storage. [Guest access settings](PhotoSharing.md#guest-access)
 
 **Why has a food item disappeared for guests?**
 
@@ -50,7 +70,7 @@ No. It saves willingness immediately. Eligible households can then select items 
 
 **Why do confirmed replies remain visible?**
 
-Under **Personal invitation**, open **RSVP** or **Food** to review each saved answer. If the organizer turns off **Collapse completed responses**, your answers stay expanded. Contact the organizer if you need a correction. [Review your invitation](Guests.md#your-responses)
+Under **Personal invitation**, open **RSVP** or **Food** to review your saved answers. Once all visible venues have answers, **Accommodation** also appears there. Otherwise, look for its separate box below. You can change those answers and choose **Review responses** to check and save them. If the organizer turns off **Collapse completed responses**, your answers stay expanded. Contact the organizer if you need a correction. [Review your invitation](Guests.md#your-responses)
 
 **Why can I see the album but no longer choose photos?**
 

@@ -132,19 +132,9 @@ const titleRpc=client.rpc;client.rpc=async(name,args)=>{
         color: getComputedStyle(n).backgroundColor,
       }));
       assert.match(before.tick, /✓/);
-      const introductionOffset = await page
-        .locator(".venue-welcome")
-        .first()
-        .evaluate((n) => {
-          const venue = n
-              .closest(".rsvp-session")
-              .querySelector(".venue-name")
-              .getBoundingClientRect(),
-            r = n.getBoundingClientRect(),
-            s = getComputedStyle(n);
-          return Math.abs(r.left + parseFloat(s.paddingLeft) - venue.left);
-        });
-      assert.ok(introductionOffset < 2, JSON.stringify({ width, introductionOffset }));
+      assert.equal(await page.locator("#householdName + #invitationDescription").innerText(),
+        "We look forward to celebrating our day with you.");
+      assert.doesNotMatch(await page.locator("#rsvpRows").innerText(), /celebrating our day/);
       if (process.env.RSVP_GUEST_ALBUM_PREVIEW_DIR) {
         fs.mkdirSync(process.env.RSVP_GUEST_ALBUM_PREVIEW_DIR, {
           recursive: true,
@@ -168,7 +158,7 @@ const titleRpc=client.rpc;client.rpc=async(name,args)=>{
         .fill("deadline");
       assert.equal(await page.locator(".placeholder-reference-row").count(), 4);
       await page.locator("#contentLanguagesToggle").click();
-      assert.deepEqual(await page.locator("#contentTranslationTabs [data-translation-tab]").evaluateAll(nodes => nodes.map(n => n.dataset.translationTab)), ["welcome","venue","session","guests","food"]);
+      assert.deepEqual(await page.locator("#contentTranslationTabs [data-translation-tab]").evaluateAll(nodes => nodes.map(n => n.dataset.translationTab)), ["welcome","household","venue","session","guests","food"]);
       assert.equal(await page.locator('[data-translation-record="welcome"]').evaluate(n => n.open), true, "welcome expanded by default");
       for (const category of ["venue","session"]) {
         await page.locator(`#contentTranslationTabs [data-translation-tab="${category}"]`).click();
@@ -224,7 +214,7 @@ const titleRpc=client.rpc;client.rpc=async(name,args)=>{
       await page.close();
     }
     console.log(
-      "PASS guest titles/placeholders: EN/DE/FO, phone hiding, aligned session introduction, selected tick, reference search and failed-save/retry without publication.",
+      "PASS guest titles/placeholders: EN/DE/FO, phone hiding, single household introduction, selected tick, reference search and failed-save/retry without publication.",
     );
   } finally {
     await browser.close();

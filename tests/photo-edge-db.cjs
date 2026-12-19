@@ -470,6 +470,23 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     assert.equal((await call("finish", { id: oakPhoto.id, guest: true })).status, "pending");
     const inFlight = await reserveNamed({ householdId: oak });
     const organizerRecovery = await reserveNamed({ householdId: river });
+    // The master event setting wins over both per-stage switches. Existing
+    // files, pending reservations and detailed settings remain unchanged.
+    const unchangedSettings = await call("settings");
+    await db.exec("RESET ROLE; UPDATE public.event_settings SET photos_enabled=false; SET ROLE service_role");
+    for (const [id, guest] of [[oak, true], [oak, false], [null, false]]) {
+      assert.equal(await albumAccess(id, guest), false);
+      assert.equal(await uploadAccess(id, guest), false);
+    }
+    await assert.rejects(call("guest_photographers", { householdId: oak, guest: true }), { code: "PT403" });
+    await assert.rejects(reserveNamed({ householdId: oak }), { code: "PT403" });
+    await assert.rejects(call("finish", { id: inFlight.id, guest: true }), { code: "PT403" });
+    assert.deepEqual(await call("row", { id: inFlight.id }), inFlight);
+    assert.deepEqual(await call("row", { id: organizerPhoto.id }), organizerPhoto);
+    assert.deepEqual(await call("settings"), unchangedSettings);
+    await db.exec("RESET ROLE; UPDATE public.event_settings SET photos_enabled=true; SET ROLE service_role");
+    assert.equal(await albumAccess(oak), true);
+    assert.equal(await uploadAccess(oak), true);
     await db.exec("RESET ROLE");
     await db.query(`INSERT INTO public.rsvp_submissions
       (household_id, submission_number, request_id, submission_snapshot, source)

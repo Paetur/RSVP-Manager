@@ -1,4 +1,4 @@
-// Generated Studio entrypoint for RSVP Manager 0.17.0.
+// Generated Studio entrypoint for RSVP Manager 0.18.0.
 // Paste the COMPLETE file into index.ts for photo-sharing.
 // Set the function JWT verification toggle to OFF; this handler validates requests itself.
 // Source hashes and version are recorded in manifest.json. Do not edit generated files.
@@ -1623,7 +1623,7 @@ export function photoSharingHandler({ createClient, url: configuredUrl, serviceK
     if (limit.data !== true) throw new PhotoError(429, "rate_limited");
     const { data, error } = await client.rpc("get_invitation_v2", { p_code: code });
     if (error) throw unavailable();
-    if (!uuid.test(data?.household?.id || "")) throw forbidden();
+    if (data?.eventData?.event?.photos_enabled === false || !uuid.test(data?.household?.id || "")) throw forbidden();
     return data.household.id;
   }
 
@@ -2606,7 +2606,8 @@ export function photoSharingHandler({ createClient, url: configuredUrl, serviceK
       p_household_id: household, p_sample: household === null,
     });
     const previewHousehold = data?.invitation?.household;
-    if (error || !previewHousehold || (household !== null && previewHousehold.id !== household)) throw forbidden();
+    if (error || data?.eventData?.event?.photos_enabled === false ||
+        !previewHousehold || (household !== null && previewHousehold.id !== household)) throw forbidden();
     return guestState(household, "preview");
   }
 

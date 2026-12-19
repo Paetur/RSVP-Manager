@@ -6,23 +6,23 @@ Open the invitation link your organizer sent you. You do not need an administrat
 
 The invitation opens in your household’s language. If you choose another language, this browser remembers it for this invitation.
 
-1. Check each session’s local time and **RSVP by** deadline, if shown. If your sessions fall on one day or consecutive days, you’ll see the date or range under the headline. For dates farther apart, check each session.
+1. Check each session’s local time. The **RSVP by** deadline appears beside **Can you attend?** or underneath it on phones. It uses the venue’s time zone. If your sessions fall on one day or consecutive days, you’ll see the date or range under the headline. For dates farther apart, check each session.
 2. Choose **Attending** or **Not attending** for each invited person. Adults appear before children. If you can reply in stages, leave a session blank to answer it later. **Reply later** clears the choices for that session.
 
-   ![Ceremony and Sunday brunch with different RSVP deadlines, Reply later buttons and Review responses at the bottom](images/ipad-guest-invitation.png)
+   ![One household greeting above two sessions. The ceremony has an RSVP deadline of 3 May and Sunday brunch has a deadline of 10 May. Each session has a Reply later button.](images/ipad-guest-invitation.png)
 3. Use the down arrow after RSVP to check for missing attendance answers and move to the next section. If **Food coordination** is part of the RSVP, its down arrow checks your food answer too.
 4. Open **RSVP comment** below the questions if you want to share dietary requirements or another message.
-5. If your invitation combines RSVP and food, choose **Review responses** at the bottom of the screen. The button stays visible as you scroll. Check both answers, then choose **Submit responses** to save and lock them together. Use **Edit answers** to return to your choices. On phones, these two actions also stay at the bottom of the screen.
+5. If you’re answering Food or Accommodation alongside RSVP, choose **Review responses** at the bottom of the screen. The button stays visible as you scroll. Check each answer, then choose **Submit responses** to save them together. This locks RSVP and any included Food answer. You can still change Accommodation. Use **Edit answers** to return to your choices. On phones, these two actions also stay at the bottom of the screen.
 
    ![Review of two session answers and the food answer, with Submit responses and Edit answers](images/ipad-rsvp-review.png)
 
-If food is separate or only RSVP needs an answer, choose **Review RSVP** at the bottom of the screen, then **Confirm RSVP**. Your household comment is visible to your household and authorized administrators.
+If you’re submitting only RSVP, choose **Review RSVP** at the bottom of the screen, then **Confirm RSVP**. Your household comment is visible to your household and authorized administrators.
 
 Before your first submission, **Add person** lets you add someone to your household while the response window is open. You can indicate whether they are a child. They follow the household’s session invitations, so review their replies too. Contact the organizer if the response window has closed.
 
 ### Replying in stages
 
-If your invitation says you can reply to one or more sessions now, answer for everyone invited to each session you choose. Check the review before submitting. Only the sessions listed there will be confirmed. Return through the same link to answer the others before their deadlines.
+If your invitation says you can reply to one or more sessions now, answer for everyone invited to each session you choose. Check the review before submitting. Only the sessions listed there will be confirmed. On your invitation, **RSVP confirmed** replaces the question and deadline for those sessions. Return through the same link to answer the others before their deadlines.
 
 If the organizer invites you to another session after you reply, open the same private link again. Your earlier replies and food selections are saved. Answer the new questions and confirm them. A session without an RSVP question needs no action.
 
@@ -33,6 +33,23 @@ Confirmed answers stay locked. Missing a deadline leaves that session unanswered
 Once you’ve finished replying, **Venue** under **Personal invitation** lists each session’s date and local time. It includes sessions someone in your household is attending and sessions that need no reply. If everyone declined every session, open **RSVP** to see the dates with your saved answers.
 
 Open **Venue** for addresses and maps. If the organizer keeps responses expanded, you’ll find the dates, times and addresses in the session details. Tap the map thumbnail or **Map & directions** to open directions. Maps need an internet connection.
+
+## Accommodation
+
+If the organizers offer your household help finding somewhere to stay, look for the **Accommodation** box after Food, or just below your invitation if Food is folded or unavailable. You can ask before starting your RSVP. If the box says **Required**, answer for each venue where someone in your household is attending before you confirm your RSVP. **No, thanks** and **Not sure yet** both count. You can skip optional questions and return later.
+
+Each venue has one question, even if you are invited there on several dates. The question disappears when everyone in your household declines all sessions at that venue.
+
+1. Choose **Yes, please**, **No, thanks** or **Not sure yet**.
+2. For **Yes, please**, enter the **Number of people**. You can also add arrival and departure dates and any accommodation needs. Asking for help does not reserve a room.
+3. Answer for any other venues you want to include. Choose **Review responses** and check the venues, dates and details.
+4. Choose **Submit responses** to save your changes with RSVP and any included Food answer. If you haven’t started your RSVP or have already submitted it, choose **Save** to send just your Accommodation answers.
+
+Use **Edit answers** at the bottom of the review to change an Accommodation answer. Your other venue answers, RSVP and Food choices stay in place. Nothing is sent until you confirm.
+
+![One Accommodation request covers two dates at Garden Hall. RSVP and Food are confirmed and folded above the form.](images/phone-guest-accommodation.png)
+
+Once you save answers for every visible venue, **Accommodation** shows **Saved** and folds into **Personal invitation** alongside RSVP and Food. Open it there to change an answer. If the organizer keeps completed responses expanded, the separate box stays open.
 
 ## Food
 
@@ -58,7 +75,7 @@ Choosing No cannot remove existing commitments. If your attendance or food choic
 
 ## Your responses
 
-When the organizer enables **Collapse completed responses**, return to **Personal invitation** after confirming your RSVP. Open **Venue** for the times, addresses and maps for your sessions, **RSVP** for attendance and **Food** for your saved food answer. Each section opens independently. If you still need to answer a food question, the form stays open below the invitation.
+When the organizer enables **Collapse completed responses**, return to **Personal invitation** after confirming your RSVP. Open **Venue** for times, addresses and maps, **RSVP** for attendance, and **Food** for your saved food answer. Open [Accommodation](#accommodation) to check or edit saved requests. If a venue still needs an answer, look for the separate box below the invitation. Each section opens independently. If you still need to answer a food question, the form stays open below the invitation.
 
 ## Appearance and access
 
@@ -70,7 +87,7 @@ If your link fails, check that it is complete. The event may be unpublished or y
 
 **Photo Sharing** opens on **Albums** or **All photos**, depending on your hosts’ settings. If only uploads are available, you’ll see the upload form straight away.
 
-![Two session dates under Venue, confirmed RSVP and Food answers, and the album covers in Photo Sharing](images/phone-guest-responses-photos.png)
+![The Albums tab shows Ceremony and Sunday brunch below the confirmed RSVP and Food answers and the saved Accommodation request.](images/phone-guest-responses-photos.png)
 
 Choose **Upload photos** to check how many photos your household can still share.
 

@@ -11,7 +11,7 @@
   const compact = { combined: ["seen", "awaiting"], delivery: ["sent", "seen"], responses: ["awaiting", "replied"] };
   const categories = { delivery: "Invitation", visits: "Visits", reply: "RSVP", food: "Food" };
   const fields = {
-    delivery: [["recipient", "Recipient"], ["serviceInfo", "Service"], ["delivery", "Invitation"],
+    delivery: [["serviceInfo", "Contact"], ["delivery", "Invitation"],
       ["visits", "Visits"], ["activity", "Last activity"]],
     responses: [["reply", "RSVP"], ["attending", "Attending"], ["declined", "Declined"],
       ["pending", "Pending"], ["food", "Food"], ["notes", "Notes"]],
@@ -49,7 +49,7 @@
       return menu;
     }
     const groupMenu = orderMenu("inviteQuickGrouping", "Group by", [
-      ["none", "Alphabetic"], ["relational", "Relational"], ["service", "Service"],
+      ["none", "Alphabetic"], ["relational", "Relational"], ["service", "Format"],
     ], value => { grouping = value; });
     const sortMenu = orderMenu("inviteSort", "Sort by", [
       ["default", "Default"], ["az", "A to Z"], ["za", "Z to A"], ["recent", "Last activity"],

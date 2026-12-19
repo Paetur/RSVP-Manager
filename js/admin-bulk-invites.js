@@ -1,7 +1,7 @@
 // Invites selection uses the ordinary snapshots and guarded preparation paths.
 (function () {
   "use strict";
-  const deliveries = { email: "email", whatsapp: "whatsapp", sms: "sms", messages: "sms", none: "manual" };
+  const deliveries = { email: "email", whatsapp: "whatsapp", sms: "sms", messages: "messages", none: "manual" };
   const progressMessages = {
     draft: "Please wait while drafts are updated…",
     invitation: "Please wait while invitations are prepared…",
@@ -10,7 +10,7 @@
   function create({ R, T, getStore, getActor, can, managementRpc, reload,
     primaryContact, primaryGuest, invitationDraft, saveReady, getVisibleHouseholdIds,
     readManualSend, applyManualSend, onManualSendChange, onQueueChange = () => {},
-    getListContext = () => ({}), followUp, foodAccessForSelection, exportResponses,
+    getListContext = () => ({}), followUp, foodAccessForSelection, accommodationForSelection, exportResponses,
     onSelectionChange = () => {} }) {
     const $ = R.byId;
     const host = () => $("bulkInvitesHost");
@@ -30,11 +30,7 @@
     const canSend = () => !!getActor() && can("invites") && can("sendInvites") && getStore().settings?.is_published === true;
     const canPrepare = () => canDraft() && canSend();
 
-    function resolveGroup(contact, guest, delivery) {
-      return window.RSVP_ADMIN_OVERVIEW.invitationService(contact, guest, delivery);
-    }
-
-    function rows(householdId) {
+    function rows(householdId, override) {
       const store = getStore();
       const active = new Set(store.guests.filter(guest => !guest.archived_at).map(guest => guest.household_id));
       const latest = new Map();
@@ -50,12 +46,12 @@
         !household.archived_at && active.has(household.id)).map(household => {
         const queue = latest.get(household.id);
         const contact = primaryContact(household), guest = primaryGuest(household);
-        let group = resolveGroup(contact, guest, queue?.channel);
-        const type = group === "email" ? "email" : "phone";
-        const recipient = contact?.contact_type === type ? contact.contact_value :
-          type === "email" ? guest?.email : guest?.mobile;
-        if (!(queue?.status === "ready" ? queue.recipient_snapshot?.contact_value : recipient)) group = "none";
-        return { household, queue, group, name: R.householdName(household) };
+        const { invitationService, invitationRecipient } = window.RSVP_ADMIN_OVERVIEW;
+        const route = queue?.channel || override || household.invitation_method;
+        const method = invitationService(contact, guest, route);
+        const recipient = queue?.recipient_snapshot?.contact_value || invitationRecipient(contact, guest, method);
+        const group = recipient ? method : "none";
+        return { household, queue, group, override, recipient, method, name: R.householdName(household) };
       }).sort((a, b) => a.name.localeCompare(b.name) || a.household.id.localeCompare(b.household.id));
     }
 
@@ -232,9 +228,11 @@
     const canMakeDraft = row => !row.queue || draftable(row);
 
     function matchingTemplates(row) {
+      if (row.group === "none" && row.method !== "none") return [];
       const service = row.group === "none" ? "manual" : row.group;
       return (getStore().invitationTemplates || []).filter(template =>
-        template.channels.includes(service) && template.language_tags?.includes(row.household.language));
+        window.RSVP_ADMIN_OVERVIEW.templateMatches(template.channels, service) &&
+          template.language_tags?.includes(row.household.language));
     }
 
     function draftFor({ household, group }, template) {
@@ -251,19 +249,20 @@
         p_id: null, p_household_id: row.household.id, p_expected_revision: null,
         p_values: { channel: deliveries[row.group], contact_id: null, message_subject: draft.subject || "", message_body: draft.body,
           message_image: draft.image, status: "draft", only_if_missing: true,
+          ...(row.override && { format_override: true }),
           ...(selected && { template_selected: true }),
           template_id: template.id, template_revision: template.revision },
       });
     }
 
     // The popup captures one household independently of the visible selection.
-    function householdActions(id) {
-      const [row] = rows(id);
+    function householdActions(id, override) {
+      const [row] = rows(id, override);
       if (!row || !getActor() || !can("invites")) return null;
       const owner = getActor(), language = row.household.language, matches = row.queue ? [] : matchingTemplates(row);
       const available = () => getActor() === owner && !busy && !sends.has(id) && can("invites");
       return {
-        group: row.group, matches,
+        group: row.group, method: row.method, recipient: row.recipient, matches,
         canCreate: available() && canDraft() && matches.length > 0,
         preview: template => draftFor(row, template).body,
         canRecord: available() && canSend() && eligible(row) && sendable(row),
@@ -310,9 +309,9 @@
     }
 
     function current(row) {
-      const [active] = rows(row.household.id);
+      const [active] = rows(row.household.id, row.override);
       return active && active.queue?.id === row.queue?.id && active.queue?.revision === row.queue?.revision
-        && active.group === row.group ? active : null;
+        && active.group === row.group && active.recipient === row.recipient ? active : null;
     }
 
     async function writes(items, save, allowed, pending, summary,
@@ -614,6 +613,10 @@
       if (can("food") && can("households") && getStore().settings?.food_enabled)
         actions.append(button("food.messages.food_access", event => {
           if (current() && can("food") && can("households")) foodAccessForSelection(ids, event.currentTarget);
+        }, busy));
+      if (can("venues") && can("households") && can("invites") && getStore().settings?.accommodation_enabled)
+        actions.append(button("Accommodation access", event => {
+          if (current()) accommodationForSelection(ids, event.currentTarget);
         }, busy));
       const download = button("Export CSV", () => {
         if (current()) exportResponses(ids);

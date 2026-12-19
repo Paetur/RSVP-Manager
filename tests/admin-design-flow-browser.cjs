@@ -56,7 +56,9 @@ async function checkGuestSalutation(page, household, householdId) {
   const guestId = "55555555-5555-4555-8555-555555555555";
   const guest = household.locator(`[data-guest-id="${guestId}"]`);
   const pencil = guest.getByRole("button", { name: "Edit guest: Ms. Example Guest", exact: true });
-  const form = guest.locator(`[data-form-key="guest:${guestId}"]`);
+  const dialog = page.locator('dialog[data-popup-key="household-guest-editor"]');
+  const form = dialog.locator("form.guest-edit-form");
+  const footer = dialog.locator(":scope > .guest-edit-actions");
   const salutation = form.locator("fieldset.guest-salutation");
   const nickname = form.getByLabel("Salutation or nickname", { exact: true });
   const display = form.locator("details.guest-name-display");
@@ -67,13 +69,24 @@ async function checkGuestSalutation(page, household, householdId) {
   const chips = format.locator('.token-text-chip[draggable="true"]');
   const language = form.locator('label:has(> span:text-is("Language")) > select');
   const preview = salutation.locator("output");
-  const save = form.getByRole("button", { name: "Save", exact: true });
+  const save = footer.getByRole("button", { name: "Save", exact: true });
+  const cancel = footer.getByRole("button", { name: "Cancel", exact: true });
   const defaultFormat = "{titles} {firstname} {lastname}";
   async function openDisplay() {
     if (!await display.evaluate(node => node.open)) await display.locator("summary").click();
   }
 
   await pencil.click();
+  assert.ok(await dialog.evaluate(node => node.matches(":modal") && node.scrollWidth <= node.clientWidth + 1));
+  assert.ok(await save.evaluate(button => button.form === button.closest("dialog").querySelector("form")));
+  const details = form.locator('[data-guest-section="details"]');
+  assert.equal(await details.evaluate(node => node.open), false);
+  await details.locator(":scope > summary").click();
+  await form.getByLabel("First name", { exact: true }).scrollIntoViewIfNeeded();
+  const initialSave = await save.boundingBox();
+  await form.getByLabel("Notes", { exact: true }).scrollIntoViewIfNeeded();
+  assert.deepEqual(await save.boundingBox(), initialSave, "Save stays in place while guest details scroll");
+  await details.locator(":scope > summary").click();
   assert.equal(await form.getByRole("group", { name: "Invitation salutation", exact: true }).count(), 1);
   assert.equal(await salutation.getByLabel("Salutation or nickname", { exact: true }).count(), 0);
   assert.equal(await nickname.isVisible(), true);
@@ -96,7 +109,9 @@ async function checkGuestSalutation(page, household, householdId) {
   await chips.nth(2).dragTo(chips.nth(1), { targetPosition: { x: 2, y: 8 } });
   assert.match(await formatValue.inputValue(), /\{titles\}\s*\{lastname\}\s*\{firstname\}/);
   assert.equal(await preview.textContent(), "Ms. Guest Example");
-  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  await cancel.click();
+  await dialog.waitFor({ state: "detached" });
+  assert.ok(await pencil.evaluate(node => node === document.activeElement));
   assert.equal(await page.evaluate(() => window.__designGuestWrites.length), 0);
 
   await pencil.click();
@@ -121,10 +136,10 @@ async function checkGuestSalutation(page, household, householdId) {
   await surname.selectOption("true");
   await page.evaluate(() => { window.__designGuestFail = true; });
   await save.click();
-  await form.locator('.form-feedback[data-state="error"]').waitFor();
+  await footer.locator('.form-feedback[data-state="error"]').waitFor();
   assert.equal(await preview.textContent(), "Mom");
   await save.click();
-  await form.waitFor({ state: "hidden" });
+  await dialog.waitFor({ state: "detached" });
   assert.deepEqual(await page.evaluate(() => window.__designGuestWrites.at(-1).p_values.invitation_salutation),
     { pattern: "{nickname}", nickname: "Mom", show_titles: false, show_repeated_surname: true });
   await pencil.click();
@@ -139,22 +154,26 @@ async function checkGuestSalutation(page, household, householdId) {
   await language.selectOption("en");
   assert.equal(await preview.textContent(), "Ms. Example Guest");
   assert.equal(await nickname.inputValue(), "Mom");
-  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  await cancel.click();
+  await dialog.waitFor({ state: "detached" });
 
-  const add = household.locator(`[data-form-key="guest:${householdId}:new"]`);
-  const addSalutation = add.locator("fieldset.guest-salutation");
-  await add.locator("xpath=..").locator(":scope > summary").click();
-  await add.getByLabel("First name", { exact: true }).fill("Sample guest");
-  assert.equal(await addSalutation.locator(".token-text-value").inputValue(), defaultFormat);
-  assert.equal(await addSalutation.locator("output").textContent(), "Sample guest");
-  await add.getByLabel("Salutation or nickname", { exact: true }).fill("Sam");
-  assert.equal(await addSalutation.locator("output").textContent(), "Sample guest");
-  await addSalutation.locator(".token-text-editor").fill("");
-  await addSalutation.getByRole("button", { name: "Available placeholders · Salutation format", exact: true }).click();
-  await addSalutation.getByRole("button", { name: "Insert {nickname}", exact: true }).click();
-  assert.equal(await addSalutation.locator("output").textContent(), "Sam");
-  await add.getByRole("button", { name: "Save", exact: true }).click();
-  await page.waitForFunction(id => document.querySelector(`[data-tree-key="household:${id}"] .household-guest-list`)?.textContent.includes("Sample guest"), householdId);
+  const guests = household.locator(":scope > .household-expanded > .household-guests");
+  if (await guests.evaluate(node => node.open)) await guests.locator(":scope > summary").click();
+  await guests.locator("[data-add-guest]").click();
+  assert.equal(await guests.evaluate(node => node.open), false);
+  assert.equal(await footer.locator(".editor-lifecycle-actions").count(), 0);
+  await form.getByLabel("First name", { exact: true }).fill("Sample guest");
+  assert.equal(await formatValue.inputValue(), defaultFormat);
+  assert.equal(await preview.textContent(), "Sample guest");
+  await nickname.fill("Sam");
+  assert.equal(await preview.textContent(), "Sample guest");
+  await format.fill("");
+  await salutation.getByRole("button", { name: "Available placeholders · Salutation format", exact: true }).click();
+  await salutation.getByRole("button", { name: "Insert {nickname}", exact: true }).click();
+  assert.equal(await preview.textContent(), "Sam");
+  await save.click();
+  await dialog.waitFor({ state: "detached" });
+  await guests.locator(".household-guest-list").getByText("Sample guest", { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => {
     const { p_guest_id, p_household_id, p_values } = window.__designGuestWrites.at(-1);
     return [p_guest_id, p_household_id, p_values.invitation_salutation];
@@ -278,7 +297,8 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       await body.fill("Discard this override {invitation_link}");
       await form.getByRole("button", { name: "Cancel", exact: true }).click();
       assert.match(await body.inputValue(), /^Hello/);
-      await form.getByLabel("Delivery channel", { exact: true }).selectOption("whatsapp");
+      await form.getByLabel("Invitation format", { exact: true }).selectOption("messages");
+      await form.getByLabel("Use WhatsApp", { exact: true }).check();
       await body.fill("A household-specific message {invitation_link}");
       await page.evaluate(() => { window.__designFail = true; });
       await form.getByRole("button", { name: "Save", exact: true }).click();
@@ -287,6 +307,7 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       await form.getByRole("button", { name: "Save", exact: true }).click();
       await page.waitForFunction(() => fixtures.invitation_send_queue.some(q => q.id === "design-draft" && q.revision === 2));
       assert.equal(await page.evaluate(() => window.__designWrites.at(-1).p_values.status), "draft");
+      assert.equal(await page.evaluate(() => window.__designWrites.at(-1).p_values.channel), "whatsapp");
       assert.equal(await page.evaluate(() => window.__designTemplates[0].versions.en.body), "Hello {household_name} {invitation_link}");
       assert.equal(await page.evaluate(() => window.__calls.some(c => c.name === "admin_record_delivery_sent")), false);
       await closeHouseholdPopup(invitationPopup);

@@ -15,7 +15,7 @@ async function checkMobileNavigation(browser, base, language) {
   await page.keyboard.press("Enter");
   const tabs = page.locator("#contentTranslationTabs");
   await tabs.locator('[role="tab"][aria-selected="true"]').focus();
-  for (const [key, target] of [["ArrowRight", "venue"], ["Home", "welcome"]]) {
+  for (const [key, target] of [["ArrowRight", "household"], ["ArrowRight", "venue"], ["Home", "welcome"]]) {
     await page.keyboard.press(key);
     await tabs.locator(`[data-translation-tab="${target}"][aria-selected="true"]:focus`).waitFor({ timeout: 3000 });
   }

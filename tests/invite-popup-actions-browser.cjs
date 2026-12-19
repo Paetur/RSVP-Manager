@@ -41,7 +41,7 @@ client.rpc = async (name, args) => {
   }
   if (name === "admin_save_delivery") {
     const q = fixtures.invitation_send_queue.find(row => row.id === result.data);
-    if (!args.p_id) q.recipient_snapshot = q.channel === "whatsapp"
+    if (!args.p_id) q.recipient_snapshot = ["messages", "whatsapp", "sms"].includes(q.channel)
       ? { contact_name: "Alex", contact_type: "phone", contact_value: contact.mobile }
       : { contact_name: "Alex", contact_type: "email", contact_value: contact.email };
     if (q.status === "ready") q.invitation_code_snapshot = target.invite_code;
@@ -148,6 +148,43 @@ async function exercisePicker(browser, width) {
   assert.equal(records.length, 1);
   assert.match(records[0].message_body, /^Updated invitation for Example child /);
   assert.equal(await page.evaluate(() => window.__attempts.length), 0, "choosing a template never records a send");
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function exerciseFormats(browser, width) {
+  const { page, errors } = await setup(browser, width, `
+    Object.assign(contact, { mobile: "+12025550123", preferred_contact_method: "whatsapp" });
+    target.invitation_method = "sms";
+    template.channels = ["whatsapp", "messages", "sms"];
+    Object.assign(template.versions.en, {
+      options: ["message", "shortMessage"], body: "Full {invitation_link}", short_body: "Short {invitation_link}"
+    });
+  `);
+  const id = await page.evaluate(() => h2);
+  const row = page.locator('[data-invite-household="' + id + '"]');
+  const popup = await openHouseholdPopup(page, row, "invitation");
+  const formats = popup.locator(".invitation-formats");
+  assert.deepEqual(await formats.locator("strong").allTextContents(), ["Photo & Text", "Text-Only", "Email"]);
+  assert.equal(await formats.locator("input:checked").inputValue(), "sms");
+  const draft = popup.locator('[data-invite-action="draft"]');
+  await formats.getByRole("radio", { name: /Email/ }).check();
+  assert.ok(await draft.isDisabled(), "no Email template");
+  await formats.getByRole("radio", { name: /Photo & Text/ }).check();
+  assert.equal(await formats.getByLabel("Use WhatsApp").isChecked(), false);
+  assert.ok(await popup.getByText(/12025550123/).isVisible());
+  await draft.click();
+  await popup.locator('[data-invite-action-state]').filter({hasText:/^Draft$/}).waitFor();
+  const result = await page.evaluate(() => ({
+    saved: window.__calls.find(c => c.name === "admin_save_delivery").args.p_values,
+    household: target.invitation_method, guest: contact.preferred_contact_method,
+  }));
+  assert.equal(result.household, "sms");
+  assert.equal(result.guest, "whatsapp");
+  assert.equal(result.saved.format_override, true);
+  assert.equal(result.saved.channel, "messages");
+  assert.match(result.saved.message_body, /^Full /);
+  assert.equal(result.saved.template_selected, undefined, "two matching tags still mean one template");
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -273,8 +310,16 @@ async function exercise(browser, width) {
   await enabled("reminder").waitFor();
   await unavailable("sent");
   await checkLayout("sent");
+  await reloadWith(() => {
+    contact.mobile = "+12025550143";
+    target.invitation_method = "messages";
+  });
   await action("reminder").click();
-  const message = popup.locator('form[data-form-key*=":reminder:"]').getByLabel("Message text", { exact: true });
+  const reminder = popup.locator('form[data-form-key*=":reminder:"]');
+  assert.equal(await reminder.getByLabel("Invitation format", { exact: true }).inputValue(), "messages");
+  assert.equal(await reminder.getByLabel("Use WhatsApp").isChecked(), false);
+  assert.ok(await reminder.getByText(/12025550143/).isVisible());
+  const message = reminder.getByLabel("Message text", { exact: true });
   await message.waitFor();
   assert.match(await message.inputValue(), /EFGHJKLM/);
   await checkLayout("reminder");
@@ -300,6 +345,7 @@ async function exercise(browser, width) {
       const browser = await engine.launch();
       try {
         await exercisePicker(browser, width);
+        await exerciseFormats(browser, width);
         await exercise(browser, width);
       } finally { await browser.close(); }
       console.log("PASS", engine.name(), width, "template selection, stale draft recovery, single invitation, unsaved edits, copy, background retry, reminder and permissions.");

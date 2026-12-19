@@ -186,8 +186,65 @@ const assert = require("node:assert/strict");
         ).status,
         400,
       );
+    const stay = {
+      p_code: "ABCDEFGH", p_venue_id: person.p_guest_id,
+      p_values: { interest: "yes", expected_revision: null, people: 2,
+        arrival: "2028-02-29", departure: "2028-03-01", notes: "Ground floor" },
+    };
+    for (const p_values of [
+      stay.p_values, { interest: "no", expected_revision: person.p_guest_id },
+      { interest: "maybe", expected_revision: null }, { interest: "yes", people: 1, expected_revision: null },
+    ]) {
+      const args = { ...stay, p_values };
+      assert.equal((await send("save_accommodation", args)).status, 200);
+      assert.equal(calls.at(-2).args.p_action, "save_accommodation");
+      assert.equal(calls.at(-1).url, "https://synthetic.invalid/rest/v1/rpc/save_accommodation");
+      assert.deepEqual(calls.at(-1).args, args);
+    }
+    const draft = { venue_id: stay.p_venue_id, ...stay.p_values };
+    const batch = { p_code: stay.p_code, p_accommodation: [draft] };
+    for (const args of [batch, { ...batch, ...response }, { ...batch, ...combined }]) {
+      assert.equal((await send("submit_guest_review", args)).status, 200);
+      assert.equal(calls.at(-2).args.p_action, "submit_guest_review");
+      assert.deepEqual(calls.at(-1).args, args);
+    }
+    const stayEnd = calls.length;
+    for (const args of [{ ...batch, p_accommodation: [] }, { ...batch, p_accommodation: [draft, draft] },
+      { ...batch, p_accommodation: [{...draft, people: 0}] }, { ...batch, p_food_interest: true },
+      { ...batch, ...combined, p_responses: [] }, { ...batch, p_household_id: "forged" }])
+      assert.equal((await send("submit_guest_review", args)).status, 400);
+    for (const args of [
+      { ...stay, p_household_id: person.p_guest_id }, { ...stay, p_venue_id: "bad" },
+      { ...stay, p_values: null }, { ...stay, p_values: { interest: "no" } },
+      { ...stay, p_values: { interest: "yes", expected_revision: null } },
+      ...[{ interest: "unknown" }, { interest: "no" }, { status: "arranged" }, { expected_revision: "stale" },
+        { people: 1.2 }, { people: 101 }, { people: 0 }, { people: "2" }, { notes: "x".repeat(1001) },
+        { arrival: "2027-02-29" }, { departure: "2028-02-29" }, { departure: "2028-02-28" },
+      ].map(changes => ({ ...stay, p_values: { ...stay.p_values, ...changes } })),
+    ]) assert.equal((await send("save_accommodation", args)).status, 400);
+    assert.equal(calls.length, stayEnd, "Invalid accommodation requests never reach the service adapter");
+    const required = "An accommodation answer is required. Refresh your invitation and try again.";
+    global.fetch = async url => url.endsWith("guest_gateway_allow_request") ? Response.json(true)
+      : Response.json({ code: "P0001", message: required }, { status: 400 });
+    for (const [action, args] of [["submit_household_rsvp",response], ["submit_household_response",combined],
+      ["submit_guest_review",{...batch,...combined}]]) {
+      const result = await send(action, args);
+      assert.equal(result.status, 409);
+      assert.equal((await result.json()).error, required);
+    }
+    for (const [message, status] of [
+      ["This record changed since you opened it. Refresh to review the latest version.", 409],
+      ["Accommodation is not available.", 400],
+      ["internal database error", 400],
+    ]) {
+      global.fetch = async url => url.endsWith("guest_gateway_allow_request") ? Response.json(true)
+        : Response.json({ code: "P0001", message }, { status: 400 });
+      const result = await send("save_accommodation", stay);
+      assert.equal(result.status, status);
+      assert.equal((await result.json()).error, message.startsWith("internal") ? "Request could not be completed" : message);
+    }
     console.log(
-      "PASS gateway: one validated combined response call, scoped RSVP comments and quantity bounds, companions and Food Groups, forged targets and exact origins",
+      "PASS gateway: combined responses, guest and food writes, scoped accommodation requests, stale records, forged targets and exact origins",
     );
   } finally {
     global.fetch = originalFetch;

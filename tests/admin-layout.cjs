@@ -8,14 +8,15 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const root = process.cwd();
+const siteRoot = process.cwd();
+const root = process.env.RSVP_TEST_OUTPUT_ROOT || siteRoot;
 const types = {'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8'};
 const server = http.createServer((req,res)=>{
   try {
     let u = decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);
     if(u.endsWith('/'))u += 'index.html';
-    const filename=path.resolve(root,'.'+u);
-    if(!filename.startsWith(root+path.sep)) {res.writeHead(403);res.end();return;}
+    const filename=path.resolve(siteRoot,'.'+u);
+    if(!filename.startsWith(siteRoot+path.sep)) {res.writeHead(403);res.end();return;}
     if(!fs.existsSync(filename) || !fs.statSync(filename).isFile()){res.writeHead(404);res.end();return;}
     res.writeHead(200,{'Content-Type':types[path.extname(filename)]||'text/plain'});
     if(path.extname(filename) === '.html')
@@ -29,9 +30,11 @@ const sessionHouseholdMock = `;const combinedHouseholdRpc=client.rpc;client.rpc=
 async function waitForApp(page,...args){await page.waitForFunction(...args);await page.waitForFunction(()=>!document.querySelector('form[aria-busy="true"]'));}
 async function openSection(scope,label){if(label==='Household details')return scope.locator('.household-inline-editor').first().evaluate(el=>el.open=true);const summary=scope.locator('summary').filter({hasText:new RegExp('^(?:[+＋]\\s*)?'+label+'$')});if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();}
 async function editHousehold(row){
- const form=row.locator(':scope > .household-expanded > .household-inline-editor .household-details-form');
- if(!await form.isVisible())await row.locator(':scope > summary').getByRole('button',{name:/^Edit household:/}).click();
- await form.waitFor();
+ const id=await row.getAttribute('data-household-id');
+ const dialog=row.page().locator('dialog[data-popup-key="household-details"][data-household-id="'+id+'"]');
+ await row.locator(':scope > .household-expanded > .household-inline-editor > summary').getByRole('button',{name:/^Edit household:/}).click();
+ await dialog.locator('.household-details-form').waitFor();
+ return dialog;
 }
 async function run(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -111,19 +114,27 @@ async function run(){
    assert.equal(await page.locator('#householdRows details[data-tree-key][open]').count(),0,'all groups collapsed');
    await page.locator('#expandHouseholds').click();
    assert.equal(await page.locator('#householdRows details[data-tree-key]:not([open])').count(),0,'all groups expanded');
-   assert.equal(await page.locator('.household-actions .edit-only').first().isVisible(),true,'per-record actions available without global editing');
+   assert.equal(await page.locator('.household-inline-editor .household-pencil').first().isVisible(),true,'household editing is available without order mode');
 
    assert.equal(await page.locator('#editModeButton').count(),0);
-   await page.locator('.household-actions button[title^="Edit household"]').first().click();
-   assert.equal(await page.locator('.household-inline-editor').first().isVisible(),true,'inline edit expands');
+   const overview=page.locator('.household-inline-editor').first();
+   assert.equal(await overview.locator('.household-compact-reading').isVisible(),true,'Expand all shows the household overview');
+   assert.equal(await overview.locator('.household-details-form').count(),0,'overview has no household edit form');
+   const firstDialog=await editHousehold(page.locator('#householdRows .household-tree-node').first());
+   await firstDialog.locator('.household-form-footer [data-discard]').click();
+   await firstDialog.waitFor({state:'detached'});
    assert.equal(await page.locator('.household-guest-row').count(),2,'guest rows appear inside parent and child households');
    const guestEditorButton=page.locator('.household-guest-row button[title^="Edit guest"]').first();
    await guestEditorButton.click();
-   const guestForm=page.locator('.household-guest-entry .guest-edit-form').first();
-   assert.equal(await guestForm.isVisible(),true,'individual guest editor is visible');
-   await guestForm.locator('input[type="text"]').first().fill('Edited');
-   await guestForm.locator('textarea').last().fill('New example note');
-   await guestForm.locator('button[type="submit"]').click();
+   const guestDialog=page.locator('dialog[data-popup-key="household-guest-editor"]');
+   const guestForm=guestDialog.locator('form.guest-edit-form');
+   const saveGuest=guestDialog.locator('.guest-edit-actions button[type="submit"]');
+   assert.ok(await saveGuest.evaluate(button=>button.form?.matches('form.guest-edit-form')&&!button.form.contains(button)));
+   await guestForm.getByLabel('First name',{exact:true}).fill('Edited');
+   await guestForm.locator('[data-guest-section="details"] > summary').click();
+   await guestForm.getByLabel('Notes',{exact:true}).fill('New example note');
+   await saveGuest.click();
+   await guestDialog.waitFor({state:'detached'});
    await waitForApp(page,() => document.querySelector('.household-guest-row strong')?.textContent.includes('Edited'));
    const saved=await page.evaluate(()=>window.__lastGuestUpdate);
    assert.equal(saved.p_first_name,'Edited','guest first name submitted');
@@ -142,17 +153,27 @@ async function run(){
 
 
    // Create/edit a household, add/move a guest, manage contacts, archive/restore.
-   await page.locator('#householdRows .hierarchy-group').first().locator(':scope>summary').getByRole('button',{name:'Add household',exact:true}).click();
-   const newForm=page.locator('.hierarchy-create-household');
+   await page.locator('#householdTools').getByRole('button',{name:'Add household',exact:true}).click();
+   const newDialog=page.locator('dialog.household-details-dialog');
+   const newForm=newDialog.locator('form.hierarchy-create-household');
    await newForm.getByLabel('Name',{exact:true}).fill('New test family');
    await newForm.getByLabel('Top-level group',{exact:true}).selectOption('group_b');
-   await newForm.getByRole('button',{name:'Create household'}).click();
+   const relationId=await page.evaluate(()=>window.__fixtures.households.find(h=>h.planning_group_id==='group_b').relation_group_id);
+   await newForm.getByLabel('Relation group',{exact:true}).selectOption(relationId);
+   const createHousehold=newDialog.locator('button[type="submit"]');
+   await page.evaluate(()=>window.__failNext=true);
+   await createHousehold.click();
+   await newDialog.locator('.form-feedback[data-state="error"]').waitFor();
+   assert.equal(await newForm.getByLabel('Name',{exact:true}).inputValue(),'New test family');
+   assert.equal(await newForm.getByLabel('Relation group',{exact:true}).inputValue(),relationId);
+   await createHousehold.click();
+   await newDialog.waitFor({state:'detached'});
    await waitForApp(page,()=>window.__fixtures.households.some(h=>h.household_name==='New test family'));
    const createdId=await page.evaluate(()=>window.__fixtures.households.find(h=>h.household_name==='New test family').id);
-   const created=page.locator(`[data-tree-key="household:${createdId}"]`);
+   const created=page.locator(`[data-tree-key="group:group_b:${relationId}"] [data-tree-key="household:${createdId}"]`);
    await page.locator('#expandHouseholds').click();
-   await created.getByRole('button',{name:'Edit household: New test family',exact:true}).click();
-   const profile=created.locator(':scope > .household-expanded > .household-inline-editor');
+   const profile=await editHousehold(created);
+   await profile.locator('[data-household-section="details"] > summary').click();
    await profile.getByLabel('Landline',{exact:true}).fill('+298 123456');
    await profile.getByLabel('Household language').selectOption('de');
    await page.evaluate(()=>window.__permissionOnce=true);
@@ -160,37 +181,50 @@ async function run(){
    await waitForApp(page,id=>window.__fixtures.households.find(h=>h.id===id).phone==='+298 123456',createdId);
    assert.equal(await page.evaluate(()=>window.__refreshCount),1,'permission errors refresh the session once before retry');
    await page.locator('#expandHouseholds').click();
-   await openSection(created,'Add guest');
-   const newGuest=created.locator('.guest-edit-form');
-   await newGuest.getByLabel('First name',{exact:true}).fill('New guest');
-   await newGuest.getByRole('button',{name:'Save',exact:true}).click();
-   await waitForApp(page,()=>window.__fixtures.guests.some(g=>g.first_name==='New guest'));
+   const guestPanel=created.locator(':scope > .household-expanded > .household-guests');
+   await guestPanel.locator(':scope > summary').press('Enter');
+   assert.equal(await guestPanel.evaluate(node=>node.open),false);
+   const addGuest=guestPanel.getByRole('button',{name:'Add guest',exact:true});
+   await addGuest.click();
+   assert.equal(await guestPanel.evaluate(node=>node.open),false,'the guest editor leaves the list collapsed');
+   const newGuestName=guestForm.getByLabel('First name',{exact:true});
+   await newGuestName.fill('New guest');
+   await page.evaluate(()=>window.__failNext=true);
+   await saveGuest.click();
+   await guestDialog.locator('.form-feedback[data-state="error"]').waitFor();
+   assert.equal(await newGuestName.inputValue(),'New guest','failed creation retains the draft for retry');
+   await saveGuest.click();
+   await guestDialog.waitFor({state:'detached'});
+   assert.deepEqual(await page.evaluate(()=>window.__fixtures.guests.filter(g=>g.first_name==='New guest').map(g=>g.household_id)),[createdId]);
+   assert.ok(await addGuest.evaluate(button=>document.activeElement===button));
+   assert.ok(await guestPanel.locator('.household-guest-info').getByText('New guest',{exact:true}).isVisible(),'saving reveals the new guest');
    await page.locator('#expandHouseholds').click();
-   await editHousehold(created);await created.getByRole('button',{name:'Add Contact',exact:true}).click();
-   const picker=created.locator('.household-primary-picker');
+   await editHousehold(created);await profile.getByRole('button',{name:'Add Contact',exact:true}).click();
+   const picker=profile.locator('.household-primary-picker');
    const contact=picker.locator('form');
    await openSection(picker,'New contact');
    async function applyPrimaryContact(){
      await contact.getByRole('button',{name:'Use contact',exact:true}).click();
-     await created.getByRole('button',{name:'Save',exact:true}).click();
+     await profile.getByRole('button',{name:'Save',exact:true}).click();
    }
    await contact.getByLabel('Contact name',{exact:true}).fill('Family contact');
    await contact.getByLabel('Contact type').selectOption('phone');
    await contact.getByLabel('Contact details').fill('+298 123456');
-   await contact.getByLabel('Preferred delivery method').selectOption('whatsapp');
+   await contact.getByLabel('Invitation format',{exact:true}).selectOption('messages');
+   await contact.getByLabel('Use WhatsApp').check();
    await applyPrimaryContact();
    await waitForApp(page,()=>window.__fixtures.household_contacts.length===1);
    await page.locator('#expandHouseholds').click();
    await openSection(created,'Household details');
    assert.equal(await picker.isVisible(),false,'contact editors stay closed until requested');
    await editHousehold(created);
-   await created.getByRole('button',{name:'Edit primary contact',exact:true}).click();
+   await profile.getByRole('button',{name:'Edit primary contact',exact:true}).click();
    await openSection(picker,'New contact');
    const contactEdit=contact;
    await contactEdit.getByLabel('Contact name',{exact:true}).fill('Unsaved contact');
    await contactEdit.getByRole('button',{name:'Cancel',exact:true}).click();
    assert.equal(await picker.isVisible(),false);
-   await created.getByRole('button',{name:'Edit primary contact',exact:true}).click();
+   await profile.getByRole('button',{name:'Edit primary contact',exact:true}).click();
    await openSection(picker,'New contact');
    assert.equal(await contactEdit.getByLabel('Contact name',{exact:true}).inputValue(),'Family contact','cancel discards the previous edit when reopened');
    await contactEdit.getByLabel('Contact name',{exact:true}).fill('Updated contact');
@@ -200,14 +234,14 @@ async function run(){
    const contactSection=created.locator(':scope > .household-expanded > .household-inline-editor');
    await contactSection.screenshot({path:path.join(root,'artifacts','contacts-card-preview.png')});
    await editHousehold(created);
-   await created.getByRole('button',{name:'Edit primary contact',exact:true}).click();
+   await profile.getByRole('button',{name:'Edit primary contact',exact:true}).click();
    await openSection(picker,'New contact');
    const fieldHeights=await contactEdit.locator('input:not([type=checkbox]),select').evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().height>0).map(n=>Math.round(n.getBoundingClientRect().height)));assert.ok(fieldHeights.every(h=>h===44),'contact fields have consistent heights');
-   await contactSection.screenshot({path:path.join(root,'artifacts','contacts-edit-desktop.png')});
+   await profile.screenshot({path:path.join(root,'artifacts','contacts-edit-desktop.png')});
    await page.setViewportSize({width:390,height:844});const contactDims=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));assert.ok(contactDims.scroll<=contactDims.client+3);
-   await contactSection.screenshot({path:path.join(root,'artifacts','contacts-edit-mobile.png')});
+   await profile.screenshot({path:path.join(root,'artifacts','contacts-edit-mobile.png')});
    await contactEdit.getByRole('button',{name:'Cancel',exact:true}).click();await page.setViewportSize({width:1100,height:750});
-   await page.setViewportSize({width:1250,height:950});await created.getByRole('button',{name:'Edit primary contact',exact:true}).click();
+   await page.setViewportSize({width:1250,height:950});await profile.getByRole('button',{name:'Edit primary contact',exact:true}).click();
    const guestCountBefore=await page.evaluate(()=>window.__fixtures.guests.length);
    await openSection(picker,'From guest list');
    const guestSearch=picker.locator('.contact-guest-search');
@@ -222,7 +256,7 @@ async function run(){
    await guestSearch.screenshot({path:path.join(root,'artifacts','contact-guest-search-mobile.png')});
    await guestSearch.getByRole('button',{name:'Select guest: Edited Guest — Example child',exact:true}).click();
    assert.equal(await page.evaluate(()=>window.__fixtures.household_contacts.length),1,'choosing a guest only stages the primary contact');
-   await created.getByRole('button',{name:'Save',exact:true}).click();
+   await profile.getByRole('button',{name:'Save',exact:true}).click();
    await waitForApp(page,id=>window.__fixtures.households.find(h=>h.id===id).primary_guest_id==='55555555-5555-4555-8555-555555555555',createdId);
    assert.equal(await page.evaluate(()=>window.__fixtures.household_contacts.length),1,'choosing an outside guest creates no copied contact');
    assert.equal(await page.evaluate(()=>window.__fixtures.guests.length),guestCountBefore,'choosing a contact never adds or moves a guest');
@@ -234,17 +268,23 @@ async function run(){
    await created.locator('.guest-move-panel').getByRole('button',{name:'Move guest',exact:true}).click();
    await waitForApp(page,()=>window.__fixtures.guests.find(g=>g.first_name==='New guest').household_id==='33333333-3333-4333-8333-333333333333');
    await editHousehold(created);
-   await created.getByRole('button',{name:'Archive household',exact:true}).click();
+   await profile.getByRole('button',{name:'Archive household',exact:true}).click();
    await waitForApp(page,id=>!document.querySelector(`[data-tree-key="household:${id}"]`),createdId);
-   await page.locator('#showArchived').check();
-   await page.locator('#expandHouseholds').click();
-   assert.equal(await created.getByRole('button',{name:'Copy private invitation link'}).count(),0);
-   await editHousehold(created);assert.equal(await created.getByRole('button',{name:'Delete archived household',exact:true}).isVisible(),true);
-   await created.getByRole('button',{name:'Restore household',exact:true}).click();
+   await profile.waitFor({state:'detached'});
+   await page.locator('#householdsArchived').click();
+   const archived=page.locator('#archivedRows [data-household-id="'+createdId+'"]');
+   await archived.locator(':scope > summary').click();
+   assert.equal(await archived.getByRole('button',{name:'Copy private invitation link'}).count(),0);
+   assert.equal(await archived.locator('.household-details-form').count(),0);
+   assert.equal(await archived.getByRole('button',{name:'Delete archived household',exact:true}).isVisible(),true);
+   await archived.getByRole('button',{name:'Restore household',exact:true}).click();
    await waitForApp(page,id=>!window.__fixtures.households.find(h=>h.id===id).archived_at,createdId);
+   await archived.waitFor({state:'detached'});
+   await page.locator('#householdsActive').click();
    // Server errors retain the edited form and its values.
    await page.locator('#expandHouseholds').click();
    await editHousehold(created);
+   await profile.locator('[data-household-section="details"] > summary').click();
    await profile.getByLabel('Landline',{exact:true}).fill('Unsaved phone');
    await page.evaluate(()=>window.__failNext=true);
    await profile.getByRole('button',{name:'Save',exact:true}).click();
@@ -254,7 +294,10 @@ async function run(){
    await page.setViewportSize({width:390,height:844});
    const householdDimensions=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
    assert.ok(householdDimensions.scroll<=householdDimensions.client+3,'household forms fit mobile');
+   assert.ok(await profile.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'household editor fits mobile');
    await page.screenshot({path:path.join(root,'artifacts','household-management-mobile.png'),fullPage:true});
+   await profile.locator('.household-form-footer [data-discard]').click();
+   await profile.waitFor({state:'detached'});
 
 
 
@@ -304,7 +347,7 @@ async function run(){
    assert.equal(await inviteActions.count(),0,'published rows do not expose create/share icons');
    assert.equal(await compactInviteRow.locator('.invite-create,.invite-share').count(),0);
    const serviceCopy=compactInviteRow.locator(':scope > summary .invite-copy-recipient');
-   assert.equal(await serviceCopy.isVisible(),false,'the Phone profile hides the Service copy chip by default');
+   assert.equal(await serviceCopy.isVisible(),false,'the Phone profile hides the Contact copy chip by default');
    assert.equal(await compactInviteRow.locator(':scope > summary .invite-copy-invitation').isVisible(),true,'the Phone profile keeps the Invitation copy chip visible');
    assert.ok(await page.locator('.invite-compact-list').evaluate(list=>list.scrollWidth<=list.clientWidth+1),'Invites rows wrap without horizontal scrolling');
    await page.setViewportSize({width:1250,height:950});
@@ -331,6 +374,7 @@ async function run(){
    const sessionHouseholdForm=page.locator('#household-form-22222222-2222-4222-8222-222222222222');
    await sessionHouseholdForm.getByRole('checkbox',{name:'Faroe celebration',exact:true}).check();
    await sessionHouseholdForm.getByRole('checkbox',{name:'German celebration',exact:true}).uncheck();
+   await openSection(sessionHouseholdForm,'Individual guest exceptions');
    await sessionHouseholdForm.getByLabel('Edited Guest — German celebration',{exact:true}).selectOption('true');
    await page.locator('button[type=submit][form="household-form-22222222-2222-4222-8222-222222222222"]').click();
    await waitForApp(page,()=>!!window.__lastAssignments);
@@ -361,9 +405,11 @@ async function run(){
    await page.evaluate(()=>window.__fixtures.guests.push({id:'preview-parent-guest',household_id:'11111111-1111-4111-8111-111111111111',first_name:'Parent',last_name:'Guest',rsvp_status:'pending'}));
    await refreshFixture(page);await waitForApp(page,()=>document.querySelector('#adminMessage').textContent.includes('refreshed')||!document.querySelector('#refreshButton').disabled);
    await selectWorkTab(page,'households');await page.locator('#expandHouseholds').click();
-   assert.ok((await page.locator('[data-tree-key="household:11111111-1111-4111-8111-111111111111"] > summary').innerText()).includes('1 guest · 1 sub-household'));
+   const familyHeading=page.locator('[data-tree-key="household:11111111-1111-4111-8111-111111111111"] > summary');
+   assert.match(await familyHeading.innerText(),/1 guest · [A-Z]{2}/);
+   assert.doesNotMatch(await familyHeading.innerText(),/sub-household/);
    assert.equal(await page.locator('.admin-heading .eyebrow').count(),0);assert.equal(await page.locator('body>footer').count(),0);
-   assert.equal(await page.locator('#newHousehold').count(),0,'standalone creation was replaced by contextual Add household');
+   assert.equal(await page.locator('#householdRows').getByRole('button',{name:'Add household',exact:true}).count(),0,'only the toolbar adds a household');
    await page.locator('[data-tree-key="planning-group:group_a"]').evaluate(el=>el.open=false);
    await page.locator('[data-tree-key="group:group_b:"]').evaluateAll(nodes=>nodes.forEach(el=>el.open=false));
    await toggleFixtureTheme(page);
@@ -395,10 +441,11 @@ async function run(){
    }
    await closeHouseholdPopup(rsvp);
    await selectWorkTab(page,'households');
-   await page.locator('#expandHouseholds').click();await editHousehold(childNode);
+   await page.locator('#expandHouseholds').click();
+   const childDialog=await editHousehold(childNode);
    const details=childNode.locator(':scope > .household-expanded > .household-inline-editor');
-   await details.getByLabel('Food access · Faroe celebration',{exact:true}).check();
-   await details.getByRole('button',{name:'Save',exact:true}).click();
+   await childDialog.getByLabel('Food access · Faroe celebration',{exact:true}).check();
+   await childDialog.getByRole('button',{name:'Save',exact:true}).click();
    await waitForApp(page,id=>window.__fixtures.households.find(h=>h.id===id).food,childId);
    await page.locator('#expandHouseholds').click();await openSection(childNode,'Household details');
    await details.screenshot({path:path.join(root,'artifacts','food-access-preview.png')});
@@ -495,7 +542,9 @@ async function run(){
    await page.locator('#invitationCard:not(.hidden)').waitFor();
    assert.equal(await page.locator('.session-venue').count(),2);
    assert.equal(await page.locator('#adminLink').isVisible(),false);assert.equal(await page.locator('#languageSwitcher').isVisible(),true);
-   assert.ok((await page.locator('.venue-welcome').innerText()).includes('A special welcome'));
+   assert.equal(await page.locator('#householdName + #invitationDescription').innerText(),'We look forward to celebrating our day with you.');
+   assert.equal(await page.getByText('We look forward to celebrating our day with you.',{exact:true}).count(),1);
+   assert.doesNotMatch(await page.locator('#invitationCard').innerText(),/A special welcome/);
    assert.equal(await page.locator('#eventDate').isHidden(),true,'separate weekends have no single headline date');
    assert.deepEqual(await page.locator('#rsvpRows .guest-session-time').allTextContents(),['18:00','18:00']);
    assert.equal(await page.locator('#rsvpRows input[type=radio]').count(),4);

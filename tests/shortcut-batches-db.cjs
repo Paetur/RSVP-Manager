@@ -45,6 +45,7 @@ const { createShortcutFixture, hash } = require('./helpers/shortcut-fixture.cjs'
       for (const [sql, args] of [
         ["UPDATE public.invitation_send_queue SET status='draft' WHERE id=$1", [deliveries[0].queue_id]],
         ["UPDATE public.invitation_send_queue SET channel='sms' WHERE id=$1", [deliveries[0].queue_id]],
+        ["UPDATE public.invitation_send_queue SET channel='messages' WHERE id=$1", [deliveries[0].queue_id]],
         ["UPDATE public.invitation_send_queue SET recipient_snapshot=jsonb_build_object('contact_value','bad') WHERE id=$1", [deliveries[0].queue_id]],
         ["UPDATE public.invitation_send_queue SET message_body='unresolved {invitation_link}' WHERE id=$1", [deliveries[0].queue_id]],
         ["UPDATE public.invitation_send_queue SET message_body='https://example.invalid/?=STALECODE' WHERE id=$1", [deliveries[0].queue_id]],

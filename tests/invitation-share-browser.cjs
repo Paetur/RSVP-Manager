@@ -12,9 +12,13 @@ async function openHouseholdDelivery(page, household) {
       if (parent.matches("details")) parent.open = true;
     }
   });
-  const delivery = profile.locator(":scope > .household-expanded > .feature-section")
+  const details = profile.locator(":scope > .household-expanded > .household-inline-editor");
+  if (!await details.evaluate(node => node.open)) await details.locator(":scope > summary").click();
+  const delivery = details.locator(":scope > .feature-section")
     .filter({ has: page.locator(".invitation-delivery-sections") });
-  await delivery.evaluate(node => node.open = true);
+  if (await details.locator(":scope > .household-contact-list").count())
+    assert.ok(await delivery.evaluate(node => node.previousElementSibling.classList.contains("household-contact-list")));
+  if (!await delivery.evaluate(node => node.open)) await delivery.locator(":scope > summary").click();
   return delivery;
 }
 (async () => {

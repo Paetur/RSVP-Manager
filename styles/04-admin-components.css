@@ -2267,13 +2267,6 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
   font-size: 0.7rem;
   font-weight: 400;
 }
-#adminApp .household-inline-editor > summary .primary-contact-summary {
-  display: inline;
-  margin-inline-start: 8px;
-  font-size: 0.7rem;
-  font-weight: 400;
-  overflow-wrap: anywhere;
-}
 #adminApp
   .household-inline-editor:has(.reading-editor.record-open)
   > summary
@@ -2543,8 +2536,9 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
   }
   #adminApp .household-node-name {
     min-width: 0;
-    flex-basis: 100%;
+    flex-basis: 100px;
   }
+  #adminApp .household-node-name small { flex-basis: 100%; }
 }
 
 #adminApp .food-compact-item .food-item-title {
@@ -2897,12 +2891,9 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
 #adminApp #householdRows .household-inline-editor {
   background: transparent;
   border: 0;
-  border-top: 1px solid var(--line);
   border-radius: 0;
   padding: 0;
-}
-#adminApp #householdRows .household-inline-editor[open] {
-  padding: 12px 0;
+  margin: 0;
 }
 #adminApp #householdRows .tree-children .tree-children {
   border-left: 0;
@@ -2916,7 +2907,7 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
 }
 #adminApp #adminFoodList .food-edit-form { padding-inline: 0; }
 @media (max-width: 700px) {
-  #adminApp :is(.household-node-name small, .household-guests, .food-item-info small) { font-size: .82rem; }
+  #adminApp :is(.household-node-name small, .food-item-info small) { font-size: .82rem; }
 }
 
 /* Record dates stay quiet and separate from editable venue/session details. */
@@ -2929,13 +2920,13 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
 #adminApp .household-details-form {
   align-items: start;
 }
-#adminApp .household-details-form > label:not(.checkbox-label) {
+#adminApp .household-details-form .household-edit-section > .form-grid > label:not(.checkbox-label) {
   display: flex;
   flex-direction: column;
   min-width: 0;
   align-self: start;
 }
-#adminApp .household-details-form > label > :is(input:not([type=checkbox]), select) {
+#adminApp .household-details-form .household-edit-section > .form-grid > label > :is(input:not([type=checkbox]), select) {
   box-sizing: border-box;
   width: 100%;
   height: 44px;
@@ -2943,7 +2934,7 @@ html[data-theme] #adminApp .food-item-links button.food-inline-link:hover {
   padding: 10px 12px;
   border-radius: 10px;
 }
-#adminApp .household-details-form > label > textarea {
+#adminApp .household-details-form .household-edit-section > .form-grid > label > textarea {
   box-sizing: border-box;
   width: 100%;
   height: 88px;

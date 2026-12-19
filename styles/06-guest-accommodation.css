@@ -1,0 +1,100 @@
+#guestAccommodation {
+  overflow-wrap: anywhere;
+}
+#guestAccommodation .guest-completed-label {
+  max-width: none;
+  flex-shrink: 1;
+}
+#guestAccommodation .guest-completed-status {
+  text-align: end;
+}
+#guestAccommodation .guest-completed-check.hidden + .guest-completed-status {
+  color: var(--muted);
+  font-weight: 500;
+}
+.guest-stay { padding: 3px 2px 16px 31px; }
+.guest-stay[hidden] { display: none; }
+.guest-stay:not([hidden]) ~ .guest-stay {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.guest-stay-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 9px;
+  font-size: .84rem;
+  color: var(--action-text);
+}
+.guest-stay-heading span:empty { display: none; }
+.guest-stay-heading [role=status] { margin-inline-start: auto; }
+.guest-stay h3 { margin: 6px 0 4px; font-size: 1rem; line-height: 1.45; }
+.guest-stay-options > .muted { margin: 0; }
+.guest-stay .food-interest-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 13px 0 0;
+}
+.guest-stay-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.guest-stay-fields[hidden] { display: none; }
+.guest-stay-fields label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  font-size: .86rem;
+  font-weight: 600;
+}
+.guest-stay-fields label:last-child { grid-column: 1 / -1; }
+.guest-stay-fields :is(input,textarea) {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  min-height: 44px;
+  font-weight: 400;
+}
+html[data-theme] body.guest-customized .guest-stay-fields :is(input,textarea) {
+  background-color: var(--guest-box);
+  color: var(--guest-text);
+  border-color: var(--line);
+}
+@container (max-width: 520px) {
+  .guest-stay { padding-inline-start: 2px; }
+  .guest-stay-fields, .guest-stay .food-interest-choices { grid-template-columns: minmax(0, 1fr); }
+  .guest-stay .food-interest-choice { min-height: 44px; padding-block: 10px; }
+}
+@container (max-width: 288px) {
+  #guestAccommodation > summary { flex-wrap: wrap; }
+  #guestAccommodation .guest-completed-label { width: calc(100% - 52px); }
+  #guestAccommodation .guest-completed-check,
+  #guestAccommodation .guest-completed-status { order: 1; }
+  #guestAccommodation .guest-completed-check,
+  #guestAccommodation .guest-completed-check.hidden + .guest-completed-status { margin-inline-start: 23px; }
+}
+
+#accommodationStep > #guestAccommodation { border-top: 0; }
+#accommodationStep > #guestAccommodation > summary { padding-block: 0; }
+#accommodationStep > #guestAccommodation[open] > summary { margin-bottom: 12px; }
+#accommodationStep .guest-stay { padding-inline-start: 0; padding-bottom: 0; }
+#accommodationStep .guest-stay + .guest-stay { margin-top: 16px; }
+#accommodationPreview { margin-top: 12px; overflow-wrap: anywhere; }
+.guest-stay-review, .guest-stay-review > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+#accommodationPreviewTitle { margin: 0; }
+.guest-stay-review { padding-block-start: 10px; }
+.guest-stay-review + .guest-stay-review { margin-block-start: 12px; border-top: 1px solid var(--line); }
+.guest-stay-review > div { flex: 0 0 100%; min-width: 0; white-space: pre-wrap; }

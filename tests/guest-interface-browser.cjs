@@ -66,7 +66,11 @@ await phoneTitles.check();
 assert.equal(await phone.getByRole('checkbox',{name:'Phone · de',exact:true}).isChecked(),false);
 assert.equal(await phone.getByRole('checkbox',{name:'Show repeated surname beside each guest',exact:true}).isChecked(),true);
 await phone.getByRole('button',{name:'Cancel',exact:true}).click();
-await page.locator('#mainSectionToggle').click();await page.locator('[data-tab="households"]').click();assert.ok(await page.getByLabel('Last name',{exact:true}).count()>0);assert.equal(await page.locator('#household-form-' + firstHousehold.id).getByLabel('Name',{exact:true}).inputValue(),firstHousehold.household_name);
+await page.locator('#mainSectionToggle').click();await page.locator('[data-tab="households"]').click();
+await page.locator('#expandHouseholds').click();
+await page.locator('[data-household-id="'+firstHousehold.id+'"] > .household-expanded > .household-inline-editor > summary .household-pencil').click();
+assert.equal(await page.locator('dialog.household-details-dialog').getByLabel('Last name',{exact:true}).inputValue(),'Family');assert.equal(await page.locator('#household-form-' + firstHousehold.id).getByLabel('Name',{exact:true}).inputValue(),firstHousehold.household_name);
+await page.locator('dialog.household-details-dialog [data-discard]').click();
 await page.locator('#contentLanguagesToggle').click();await page.locator('[data-translation-tab="guests"]').click();assert.equal(await page.locator('[data-translation-record="guest-titles"]').count(),0);
 assert.deepEqual(errors,[]);await page.close();}
 console.log('PASS Settings relocation, separate Show titles master and saved language choices, save/failure/retry, household surname input, removed Languages titles at phone/desktop sizes.');

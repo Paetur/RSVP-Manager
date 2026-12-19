@@ -2,7 +2,7 @@
   "use strict";
 
   function create({ R, T, can, iconAction, photoSharing, settingsHost, guestOptionsHost, reviewHost, activityHost, getHouseholdName, getActor,
-    onQueueChange = () => {} }) {
+    reviewEnabled = () => true, onQueueChange = () => {} }) {
     const tr = (key, params) => T(`interface.messages.photo_sharing_${key}`, params);
     const editable = () => can("settings", "edit");
     const currentActor = getActor || (() => true);
@@ -1688,7 +1688,7 @@
     }
 
     function canWork(view) {
-      return reviewView === view && editable() && Boolean(view.actor) && currentActor() === view.actor;
+      return reviewView === view && reviewEnabled() && editable() && Boolean(view.actor) && currentActor() === view.actor;
     }
 
     function releaseUpload(view, keepCompleted = false) {
@@ -2037,21 +2037,26 @@
       if (next.length) void buildThumbnails(view, next);
     }
 
-    function clear() {
-      stopPolling();
+    function clearReview() {
       if (reviewView) {
         releaseUpload(reviewView);
         pruneCompletedUploads(reviewView);
         reviewView.browser.clear();
       }
+      reviewHost.replaceChildren();
+      reviewView = null;
+      onQueueChange({ pending: 0, failed: 0 });
+    }
+
+    function clear() {
+      stopPolling();
+      clearReview();
       settingsHost.replaceChildren();
       guestOptionsHost?.replaceChildren();
-      reviewHost.replaceChildren();
       settingsTabs = settingsCard = activeSettingsTab = storageEditor = providerActor = guestEditor = null;
       unavailableGuestOptions = uploadsEditor = galleryEditor = null;
       guestOptionsMounted = false;
-      driveCard = driveQuotaCard = driveScanCard = driveManagement = driveScan = driveContext = driveStatus = folderSelect = reviewView = null;
-      onQueueChange({ pending: 0, failed: 0 });
+      driveCard = driveQuotaCard = driveScanCard = driveManagement = driveScan = driveContext = driveStatus = folderSelect = null;
     }
 
     function syncProviders(refreshed = false) {
@@ -2075,7 +2080,8 @@
       if (!can("settings")) return clear();
       if (settings && !settingsTabs) mountSettings();
       if (guestOptions && guestOptionsHost) guestOptionsMounted = true;
-      if (review && !reviewView) reviewView = buildReview();
+      if (!reviewEnabled()) clearReview();
+      else if (review && !reviewView) reviewView = buildReview();
       syncProviders();
       renderStoragePlan();
       renderGuestOptions();
@@ -2086,6 +2092,7 @@
       syncProviders(true);
       renderStoragePlan();
       renderGuestOptions();
+      if (!reviewEnabled()) return clearReview();
       if (!reviewView && editable() && photoSharing.isReady()) reviewView = buildReview();
       renderReview();
     });

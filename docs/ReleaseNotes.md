@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.18.0
+
+- **Households** now has compact expandable details, popup editors for households and guests, and separate Active, Archived and Deleted views. [Import/Export](HouseholdsAndInvites.md#import-and-export-households) lets you transfer selected households to another event by CSV or JSON. Full administrators can review [invitation code history](Administrators.md#invitation-codes).
+- **Invitations** use [Photo & Text, Text-Only or Email](HouseholdsAndInvites.md#choose-an-invitation-format) with matching template presets. Copy the contact from Invites and check delivery activity under RSVP. Food and Accommodation move into the expanded household on narrow screens.
+- **Events → Features** groups Food and Accommodation options under their own checkboxes. Each summary stays visible when you collapse the options.
+- **Accommodation** answers are optional by default. In **Events → Features**, you can require a reply for each venue where someone will attend. [Select households by venue](HouseholdsAndInvites.md#accommodation-assistance) and follow up under Requests. Guests can [ask for help](Guests.md#accommodation) in a separate box and review all venues with RSVP and Food or save requests on their own. Use **Edit answers** to change a response and keep the other drafts. Completed answers fold into Personal invitation when collapsing is enabled.
+- **Guest invitations** show one translated household greeting and each session’s own reply deadline. Events with several sessions show the date range and keep shared deadlines under Default deadlines.
+- **Photo Sharing** can be switched off in [Events → Features](GettingStarted.md#feature-and-guest-appearance-settings). Photos, albums and settings are retained.
+
+The [Full backup](Backups.md#current-format-and-infrastructure-recovery) now covers 46 tables. Keep 0.17.0 backups with the matching 45-table build. [Existing installations](../INSTALL.md#existing-installations) need the corresponding database and Edge Function updates.
+
 ## 0.17.0
 
 - **Session deadlines** let you keep the event RSVP deadline, set a cutoff in the venue’s time zone or leave a session open. Guests can [reply in stages](Guests.md#replying-in-stages) when sessions have separate deadlines. After confirmation, **Venue** shows each session’s local date and time.

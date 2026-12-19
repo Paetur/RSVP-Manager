@@ -98,6 +98,11 @@ jobs:
           node tests/normalized-translations.cjs && node tests/languages-backup-db.cjs && node tests/food-choice-db.cjs && node tests/other-db.cjs
           node tests/household-management-db.cjs
           node tests/guest-contacts-db.cjs
+          node tests/accommodation-db.cjs
+          node tests/household-deletion-db.cjs
+          node tests/household-transfer.cjs
+          node tests/household-import-db.cjs
+          node tests/invitation-code-history-db.cjs
           node tests/guest-order-db.cjs
           node tests/share-handoff-db.cjs
       - name: Test current database controls and Shortcuts permissions
@@ -212,7 +217,16 @@ jobs:
       - name: Test Food recipe links and editor translation globes
         run: node tests/food-popups-browser.cjs
       - name: Test guest contacts, primary contact validation and ordering
-        run: node tests/guest-contacts-browser.cjs
+        run: |
+          node tests/guest-contacts-browser.cjs
+          node tests/household-records-browser.cjs
+          node tests/household-transfer-browser.cjs
+          node tests/invitation-codes-browser.cjs
+          node tests/admin-accommodation-browser.cjs
+          node tests/admin-accommodation-manage-browser.cjs
+          node tests/guest-accommodation-browser.cjs
+          node tests/guest-photo-feature-browser.cjs
+          node tests/event-dates-browser.cjs
       - name: Test administrator consistency and language CSV export
         run: node tests/admin-consistency-browser.cjs && node tests/admin-venue-map-browser.cjs
       - name: Test real administrator permissions and revoked-session UI

@@ -69,6 +69,15 @@ if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
           const box = await control.boundingBox(); assert.ok(box.width >= 43.5 && box.height >= 43.5, "search actions retain 44px touch targets");
         }
         if (screenshots) await page.screenshot({ path: path.join(screenshots, id + "-open-" + width + ".png") });
+        if (id === "householdSearch") {
+          const match = page.locator("#householdRows .household-children .household-guests .household-guest-info")
+            .getByText("Nested Guest", { exact: true });
+          assert.equal(await match.isVisible(), false);
+          await input.fill("nested guest");
+          await match.waitFor();
+          await input.fill("");
+          assert.equal(await match.isVisible(), false, "clearing a guest search restores the previous collapsed view");
+        }
         await input.fill(noMatch);
         assert.equal(await page.locator(rows).count(), 0, tab + " retains its actual existing filter handler");
         const events = await page.evaluate(key => window.__searchInputs[key], id);
@@ -93,7 +102,8 @@ if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
         await close.click();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "openable search fits the current viewport");
       }
-      assert.equal(await page.evaluate(start => window.__calls.slice(start).some(call => /save|delete|record|publish|create|send|claim/i.test(call.name)), before), false,
+      assert.equal(await page.evaluate(start => window.__calls.slice(start).some(call =>
+        call.name !== "admin_deleted_households" && /save|delete|record|publish|create|send|claim/i.test(call.name)), before), false,
         "search/open/clear never performs data or delivery writes");
 
       await page.evaluate(({ submissionId, submissionTime }) => {
@@ -145,7 +155,7 @@ if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
       } else {
         assert.ok(from.top >= category.bottom && layout.apply.top >= through.bottom, "phone layout stacks filter pairs and actions");
       }
-      const help = page.locator('[data-settings-panel="logs"] .log-help');
+      const help = page.locator("#logActivityPanel .log-help");
       assert.equal(await help.evaluate(node => node.open), false, "log reference notes start collapsed");
       assert.equal(await page.locator("#logRows .log-entry").count(), 50, "the initial page still loads real fixture results");
       const logs = page.locator("#logRows .log-entry");

@@ -11,9 +11,18 @@ Use a separate test installation for the six-household pilot. Start with the
 [native runner and upload instructions](ShortcutsNativeRunner.md).
 Verify the native actions on the intended iPhone before any live use.
 
-The integration extends existing household delivery drafts. It does not send
-WhatsApp Business API messages or change administrator account invitations.
-Email, SMS, ordinary WhatsApp, postal and Manual workflows remain available.
+The integration uses the WhatsApp delivery method on household invitations.
+In **Main → Invites → Invitation**, select **Photo & Text** and check
+**Use WhatsApp** before creating a draft. See [Choose WhatsApp](ShortcutOrganizer.md#choose-whatsapp).
+The integration does not send WhatsApp Business API messages or change
+administrator account invitations.
+
+**Photo & Text** groups both `messages` and `whatsapp` in the invitation list.
+Only a Ready delivery saved with `channel = 'whatsapp'` can qualify for a batch.
+Sharing a template with a WhatsApp invitation does not qualify a `messages`
+delivery. **Text-Only** (`sms`), **Email** (`email`) and older postal or manual
+records also stay outside the batch. Changing a contact preference leaves
+the stored method on earlier deliveries intact.
 
 ## Experimental application setting
 
@@ -284,7 +293,7 @@ guest-facing errors.
 ### Recover a backup
 
 Current application backups use **format 3**, schema `20261114034908` and
-a **45-table manifest**. The 0.16.0 release used 44 tables. Restore checks the
+a **46-table manifest**. The 0.17.0 release used 45 tables. Restore checks the
 table list and exact column definitions, even when the format number matches.
 The opened JSON and the compressed file must each fit within 20 MiB.
 Recover older exports on a matching installation. Download a fresh Full

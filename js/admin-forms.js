@@ -124,6 +124,7 @@
             (form.dataset.initialDraft !== "true" && !changedValues());
         for (const cancel of actions.querySelectorAll("[data-discard]"))
           cancel.disabled = form.getAttribute("aria-busy") === "true";
+        form.updateLifecycleActions?.();
       };
       if (!form.cleanSaveUpdate) {
         const changed = () => {

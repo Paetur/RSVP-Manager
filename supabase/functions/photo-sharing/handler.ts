@@ -516,7 +516,7 @@ export function photoSharingHandler({ createClient, url: configuredUrl, serviceK
     if (limit.data !== true) throw new PhotoError(429, "rate_limited");
     const { data, error } = await client.rpc("get_invitation_v2", { p_code: code });
     if (error) throw unavailable();
-    if (!uuid.test(data?.household?.id || "")) throw forbidden();
+    if (data?.eventData?.event?.photos_enabled === false || !uuid.test(data?.household?.id || "")) throw forbidden();
     return data.household.id;
   }
 
@@ -1499,7 +1499,8 @@ export function photoSharingHandler({ createClient, url: configuredUrl, serviceK
       p_household_id: household, p_sample: household === null,
     });
     const previewHousehold = data?.invitation?.household;
-    if (error || !previewHousehold || (household !== null && previewHousehold.id !== household)) throw forbidden();
+    if (error || data?.eventData?.event?.photos_enabled === false ||
+        !previewHousehold || (household !== null && previewHousehold.id !== household)) throw forbidden();
     return guestState(household, "preview");
   }
 

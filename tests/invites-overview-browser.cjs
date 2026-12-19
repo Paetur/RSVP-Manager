@@ -91,7 +91,7 @@ client.rpc=async(name,a)=>{
       const channel=a.p_values.channel;
       const hasPrimaryPhone=fixtures.household_contacts.some(c=>c.household_id===a.p_household_id&&c.is_household_primary&&!c.archived_at&&c.contact_type==='phone');
       // The production RPC stores the delivery channel as the snapshot type when it falls back to guest mobile.
-      const recipient=!a.p_values.contact_id&&!hasPrimaryPhone&&guest?.mobile&&['sms','whatsapp'].includes(channel)
+      const recipient=!a.p_values.contact_id&&!hasPrimaryPhone&&guest?.mobile&&['messages','sms','whatsapp'].includes(channel)
         ? {contact_name:[guest.first_name,guest.last_name].filter(Boolean).join(' '),contact_type:channel,contact_value:guest.mobile}
         : channel==='manual'
           ? {contact_name:household.household_name,contact_type:'manual',contact_value:household.household_name}
@@ -216,7 +216,8 @@ async function checkLiveGuestOverview(page) {
   assert.ok(await page.evaluate(([button, row, editor, seenHousehold]) => button.isConnected && document.activeElement === button &&
     row.isConnected && row.open && editor.isConnected && seenHousehold.isConnected, nodes));
   assert.equal(await seenRow.locator(".invite-copy-invitation").innerText(), "Seen");
-  assert.equal(await seenRow.locator(".invite-overview-reply").innerText(), `Replied (1/${ids.replies + 1}) · F: Y`);
+  assert.equal(await seenRow.locator(".invite-overview-reply").innerText(), `Replied (1/${ids.replies + 1})`);
+  assert.equal(await seenRow.locator(".invite-food-interest").innerText(), "Yes", "the live answer updates its own column");
   assert.equal(await draftMessage.inputValue(), unsaved);
   assert.ok(await draft.locator("[data-bulk-select]").isChecked());
   assert.equal(await page.locator('#inviteLanguageFilter [aria-pressed="true"]').count(), 2);
@@ -436,12 +437,12 @@ async function checkBulkDraftGeneration(page) {
     window.__bulkTemplates = [
       template("Messages invitation", ["messages"], ["en", "de"], ["shortMessage"]),
       template("WhatsApp one", ["whatsapp"], ["en"]),
-      template("WhatsApp two", ["whatsapp"], ["en", "de"]),
+      template("WhatsApp two", ["whatsapp"], ["en"]),
       template("English SMS only", ["sms"], ["en"]),
       template("Untagged", ["email", "sms"], []),
     ];
     const households = [
-      ["email", "en"], ["messages", "en"], ["whatsapp", "en"], ["sms", "de"], ["email", "fo"],
+      ["email", "en"], ["messages", "de"], ["whatsapp", "en"], ["sms", "de"], ["email", "fo"],
     ].map(([service, language], index) => {
       const id = crypto.randomUUID();
       const guest = crypto.randomUUID();
@@ -528,7 +529,7 @@ async function checkBulkDraftGeneration(page) {
   await needsDraft.click();
   assert.match(await needsDraft.innerText(), /No drafts/);
   assert.equal(await householdRow(ids[0]).count(), 0, "an existing Draft is outside Needs draft");
-  await chooseInviteFilter(page, "inviteChannelFilter", ["messages", "whatsapp", "sms"]);
+  await chooseInviteFilter(page, "inviteChannelFilter", ["messages", "sms"]);
   assert.equal(await householdRow(ids[4]).count(), 0, "Services hides an unselected Email household");
   await list.locator("[data-bulk-select-all]").check();
   assert.deepEqual(await list.locator("[data-bulk-select]:checked").evaluateAll(nodes => nodes.map(node => node.dataset.bulkSelect).sort()), ids.slice(1, 4).sort());
@@ -538,16 +539,16 @@ async function checkBulkDraftGeneration(page) {
   assert.equal(await householdRow(ids[1]).count(), 0, "a generated Draft leaves the missing view");
   assert.equal(await householdRow(ids[2]).isVisible(), true, "ambiguous match stays in Needs draft");
   assert.equal(await householdRow(ids[3]).isVisible(), true, "missing template match stays in Needs draft");
-  assert.equal(await page.locator('#inviteChannelFilter [data-value="whatsapp"]').getAttribute('aria-pressed'),'true','Services selection survives generation reload');
+  assert.equal(await page.locator('#inviteChannelFilter [data-value="messages"]').getAttribute('aria-pressed'),'true','Services selection survives generation reload');
   const writes = await page.evaluate(() => window.__draftWrites);
   assert.deepEqual(writes.map(write => write.p_household_id).sort(), [ids[0], ids[1]].sort(),
     "Generation queues only selected visible households with one exact service-language match");
   assert.ok(writes.every(write => write.p_id === null && write.p_expected_revision === null && write.p_values.status === "draft" && write.p_values.only_if_missing === true));
   assert.deepEqual(writes.find(write => write.p_household_id === ids[1]).p_values, {
-    channel: "sms", contact_id: null, message_subject: "", message_body: "Short text {invitation_link}",
+    channel: "messages", contact_id: null, message_subject: "", message_body: "Short text {invitation_link}",
     message_image: null, status: "draft", only_if_missing: true, template_id: "Messages invitation",
     template_revision: "Messages invitation-revision",
-  }, "Messages uses its own template service, selected content options, and SMS transport");
+  }, "Photo & Text respects a short-only template while retaining its own delivery route");
   await clearSelection();
   await chooseInviteFilter(page, "inviteChannelFilter");
   await householdInput(ids[4]).check();
@@ -639,7 +640,7 @@ async function checkMobileDraftSelection(page, published) {
   await setInvitesGrouping(page, "service");
   const activeStatus = page.locator('[data-invite-filter][aria-pressed="true"]');
   if (await activeStatus.count()) await activeStatus.click();
-  await chooseInviteFilter(page, "inviteChannelFilter", ["messages", "sms", "whatsapp"]);
+  await chooseInviteFilter(page, "inviteChannelFilter", ["messages", "sms"]);
   const list = page.locator("#inviteRows");
   const selectAll = list.getByRole("checkbox", { name: "Select all", exact: true });
   const row = id => list.locator('[data-invite-household="' + id + '"]');
@@ -650,7 +651,7 @@ async function checkMobileDraftSelection(page, published) {
   const makeInvitation = action.getByRole("button", { name: "Make invitation(s)", exact: true });
   const markSent = action.getByRole("button", { name: "Mark sent", exact: true });
   const allPhones = phones.map(phone => phone.id).sort();
-  const serviceNames = { messages: "Messages", sms: "SMS", whatsapp: "WhatsApp" };
+  const serviceNames = { messages: "Photo & Text", sms: "Text-Only", whatsapp: "Photo & Text" };
   assert.equal(await selectAll.isVisible(), true, "the shared header checkbox is reachable at this width");
   assert.equal(await row(hidden.id).count(), 0);
   assert.equal(await row(sent.id).isVisible(), true);
@@ -686,7 +687,7 @@ async function checkMobileDraftSelection(page, published) {
     queue.recipient_snapshot.contact_value, queue.status, queue.revision, queue.message_body,
   ]));
   assert.deepEqual(snapshots.sort(), phones.map(phone => {
-    const channel = phone.service === "messages" ? "sms" : phone.service;
+    const channel = phone.service;
     return [phone.id, channel, channel, phone.phone, "draft", 1,
       "Mobile invitation " + (phone.link || "{invitation_link}")];
   }).sort(), "selected mobile rows generate Draft snapshots");
@@ -698,13 +699,17 @@ async function checkMobileDraftSelection(page, published) {
     assert.equal(await makeInvitation.isDisabled(), true, "unpublished drafts cannot become invitations");
   }
   for (const phone of phones) {
-    const group = list.locator('[data-invite-service="' + phone.service + '"]');
+    const group = list.locator('[data-invite-service="' + (phone.service === "whatsapp" ? "messages" : phone.service) + '"]');
     assert.equal(await group.locator('[data-invite-household="' + phone.id + '"]').count(), 1, "the row stays in its original Service group");
     const current = row(phone.id);
     if (page.viewportSize().width < 1024 && !await current.evaluate(node => node.open)) {
       await current.locator(':scope > summary .invite-compact-name').click();
     }
-    assert.equal(await current.locator(".invite-copy-recipient:visible").innerText(), serviceNames[phone.service]);
+    const recipient = current.locator(".invite-copy-recipient:visible");
+    assert.equal(await recipient.locator(".invite-recipient-name").innerText(), "Synthetic Primary");
+    assert.equal(await recipient.getAttribute("aria-label"), "Copy contact · Synthetic Primary");
+    if (await list.getAttribute("data-rows") === "2")
+      assert.equal(await current.locator(".invite-delivery-format").innerText(), serviceNames[phone.service]);
     if (published) assert.equal(await row(phone.id).locator(".invite-copy-invitation").innerText(), "Invitation");
     else {
       assert.equal(await row(phone.id).getByRole("button", { name: /^Review/ }).count(), 1);
@@ -729,7 +734,7 @@ async function checkMobileDraftSelection(page, published) {
   assert.deepEqual(await checked(), [], "restoring visibility does not restore discarded selections");
 
   if (published) {
-    await chooseInviteFilter(page, "inviteChannelFilter", ["messages", "sms", "whatsapp"]);
+    await chooseInviteFilter(page, "inviteChannelFilter", ["messages", "sms"]);
     await selectAll.check();
     assert.deepEqual(await checked(), allPhones);
     const readyWrites = await page.evaluate(() => window.__draftWrites.filter(w => w.p_values.status === "ready"));
@@ -838,7 +843,7 @@ async function checkScreenProfiles(page) {
     await page.locator(`#inviteRows[data-screen="${screen}"][data-rows="${rowLayout}"] .invite-household`).first().waitFor();
     const fields = await summaryFields.allTextContents();
     if (screen === 'phone') assert.deepEqual(fields, ['Household', 'Invitation', 'RSVP']);
-    else assert.ok(fields.includes('Service'));
+    else assert.ok(fields.includes('Contact'));
   }
   await page.setViewportSize(start);
   await page.locator('#inviteRows[data-screen="phone"] .invite-household').first().waitFor();
@@ -857,7 +862,7 @@ async function checkScreenProfiles(page) {
     window.__invitesTestView.render();
   });
   assert.deepEqual(await actions.locator('[data-expanded-popup-action]').allTextContents(), ['Household','Invitation','RSVP','Preview']);
-  assert.deepEqual(await first.locator('.invite-expanded-fields dt').allTextContents(), ['Recipient']);
+  assert.deepEqual(await first.locator('.invite-expanded-fields dt').allTextContents(), ['Contact', 'Food']);
   await page.evaluate(() => {
     window.RSVP_ADMIN_PREFERENCES.getInvitesProfile = window.__defaultInviteProfile;
     delete window.__defaultInviteProfile;
@@ -1079,7 +1084,7 @@ async function checkOverviewFilters(page) {
   assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Invites · Ready'}).count(),1);
   assert.equal(await readyStatus.getAttribute('aria-pressed'),'true');
   await chooseInviteFilter(page,'inviteLanguageFilter',['de']);
-  await chooseInviteFilter(page,'inviteChannelFilter',['whatsapp','email']);
+  await chooseInviteFilter(page,'inviteChannelFilter',['messages','email']);
   await second.click();
   await attend.click();
   await top.click();
@@ -1091,14 +1096,14 @@ async function checkOverviewFilters(page) {
   await search.fill('Example Hill');
   const chips=activeFilters.locator('[data-invite-remove]');
   assert.deepEqual(await chips.evaluateAll(nodes=>nodes.map(node=>node.title.split(' · ')[0]).sort()),[
-    'Sessions','Search','Invites','RSVP','Top-level groups','Relational groups','Language','Services','Services','Food interest',
+    'Sessions','Search','Invites','RSVP','Top-level groups','Relational groups','Language','Invitation formats','Invitation formats','Food interest',
   ].sort());
   assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Search · Example Hill'}).count(),1);
   assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Relational groups · Shared relationship'}).count(),1);
-  await activeFilters.getByRole('button',{name:'Remove filter · Services · WhatsApp'}).click();
-  assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Services · Email'}).isVisible(),true,
+  await activeFilters.getByRole('button',{name:'Remove filter · Invitation formats · Photo & Text'}).click();
+  assert.equal(await activeFilters.getByRole('button',{name:'Remove filter · Invitation formats · Email'}).isVisible(),true,
     'each chosen service can be removed independently');
-  assert.equal(await page.locator('#inviteChannelFilter [data-value=whatsapp]').getAttribute('aria-pressed'),'false');
+  assert.equal(await page.locator('#inviteChannelFilter [data-value=messages]').getAttribute('aria-pressed'),'false');
   assert.deepEqual(await rows(),[],'the clear action stays available on an empty result');
   const groupChoice=page.locator('#inviteQuickGrouping input:checked');
   const rowChoice=page.locator('#inviteRows');
@@ -1206,9 +1211,12 @@ async function checkSeenPresentation(page) {
     const visitTimestamp = row(seed.readySeen).locator('.invite-delivery-time');
     if (layout === 1) assert.equal(await visitTimestamp.count(), 0);
     else {
-      assert.ok(await visitTimestamp.getAttribute('datetime'));
-      assert.match(await visitTimestamp.innerText(), /\d/);
-      assert.doesNotMatch(await visitTimestamp.innerText(), /Last (visit|seen|sent)/i);
+      assert.equal(await visitTimestamp.isVisible(), false, "seeing a ready invitation does not replace the format");
+      assert.equal(await row(seed.readySeen).locator(".invite-delivery-format").innerText(), "Text-Only");
+      assert.equal(await row(seed.sentUnseen).locator(".invite-delivery-format").isVisible(), false);
+      assert.equal(await row(seed.sentUnseen).locator(".invite-overview-reply .invite-delivery-time").getAttribute("datetime"), "2026-11-10T12:00:00Z");
+      assert.equal(await visitTimestamp.getAttribute('datetime'), null);
+
     }
     assert.doesNotMatch((await page.locator("#inviteRows .invite-overview-delivery").allInnerTexts()).join(" "), /Not seen/);
   }
@@ -1266,30 +1274,24 @@ async function checkRsvpFoodPresentation(page) {
     return { prior: { households, guests, defaults, overrides, responses }, declined, yes, unanswered };
   });
   const reply = id => page.locator('#inviteRows [data-invite-household="' + id + '"] .invite-overview-reply');
-  assert.equal(await reply(seed.declined).innerText(), "Replied (0/4) · F: N",
-    "four declines produce zero attendees and the saved No answer");
-  assert.match(await reply(seed.yes).innerText(), / · F: Y$/);
-  assert.doesNotMatch(await reply(seed.unanswered).innerText(), /F: [YN]/,
-    "an unanswered food question does not become No");
-
-  await setFixtureInviteRows(page, 2);
-  const answer = id => reply(id).locator(".invite-rsvp-food-answer:visible");
-  assert.equal((await reply(seed.declined).innerText()).split("\n")[0], "Replied (0/4)");
-  for (const [id, text] of [[seed.declined, "Food: No"], [seed.yes, "Food: Yes"]]) {
-    assert.equal(await answer(id).innerText(), text);
-    assert.ok(await answer(id).evaluate(node => {
-      const primary = node.parentElement.firstElementChild;
-      return primary !== node && primary.getBoundingClientRect().bottom <= node.getBoundingClientRect().top + 1;
-    }), "Food answer is below the RSVP status in two rows");
+  const answer = id => page.locator('#inviteRows [data-invite-household="' + id + '"] > summary .invite-food-interest');
+  for (const layout of [1, 2]) {
+    await setFixtureInviteRows(page, layout);
+    assert.equal(await reply(seed.declined).innerText(), "Replied (0/4)", "declines produce zero attendees");
+    for (const [id, text] of [[seed.declined, "No"], [seed.yes, "Yes"]]) {
+      assert.equal(await answer(id).innerText(), text);
+      assert.equal(await answer(id).getAttribute("data-state"), "answered");
+    }
+    assert.doesNotMatch(await answer(seed.unanswered).innerText(), /Yes|No/, "unanswered food is never a No");
   }
-  assert.equal(await answer(seed.unanswered).count(), 0);
 
   const fields = page.locator("#inviteShownFieldsHost");
   if (!await fields.isVisible()) await page.locator("#inviteViewOptions").click();
   assert.equal(await fields.locator('button[data-value="food"]').count(), 0);
   await fields.locator('button[data-value="reply"]').click();
   await page.keyboard.press("Escape");
-  assert.equal(await reply(seed.declined).count(), 0, "hiding the RSVP column also hides its Food detail");
+  assert.equal(await reply(seed.declined).count(), 0);
+  assert.equal(await answer(seed.declined).innerText(), "No", "Food stays available when RSVP is hidden");
   await setFixtureInviteRows(page, 1);
   await page.evaluate(prior => {
     Object.assign(window.__invitesStore, prior);
@@ -1321,18 +1323,20 @@ async function checkRowsPresentation(page) {
   const before=await state();
   const heading=()=>page.locator('#inviteRows .invite-overview-heading > span:not(.invite-overview-select)').allTextContents();
   assert.equal(await page.locator('#inviteRows').getAttribute('data-rows'),'1');
-  assert.deepEqual(await heading(),['Household','Household info','Recipient','Service','Invitation','RSVP'],'one row shows its remaining optional detail columns');
+  assert.deepEqual(await heading(),['Household','Household info','Contact','Invitation','RSVP','Food'],'one row shows its remaining optional detail columns');
   assert.equal(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta,#inviteRows .invite-overview-recipient small').count(),0,'one row keeps optional household and contact details separate');
   assert.equal(await fields.locator('button[data-value="lastSent"],button[data-value="replyInfo"]').count(),0,'retired detail fields are absent from View');
-  for(const text of await page.locator('#inviteRows .invite-copy-recipient .invite-copy-pill').allTextContents())assert.match(text,/^(Messages|Email|WhatsApp|SMS|None)$/,'one-row service info omits numbers and email addresses');
+  assert.equal(await page.locator('#inviteRows .invite-delivery-format').count(),0,'one-row profiles remain compact');
+  assert.equal(await page.locator('#inviteRows .invite-copy-recipient .invite-recipient-name').first().isVisible(),true);
   // Keep a distinct one-row choice so two-row defaults cannot silently replace it.
-  await toggle('recipient');await page.keyboard.press('Escape');
+  await toggle('reply');await page.keyboard.press('Escape');
   const oneRowBefore=await state();
   await setFixtureInviteRows(page,2);
-  assert.deepEqual(await heading(),['Household','Service','Invitation','RSVP'],'two rows nests secondary details and food interest under primary headings');
+  assert.deepEqual(await heading(),['Household','Contact','Invitation','RSVP','Food'],'two rows shows Food independently');
   assert.equal(await page.locator('#inviteRows .invite-household > summary > .invite-overview-household-info,#inviteRows .invite-household > summary > .invite-overview-recipient').count(),0,'secondary details move beneath their primary cells');
   assert.ok(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta').count()>0);
-  for(const text of await page.locator('#inviteRows .invite-copy-recipient .invite-copy-pill').allTextContents())assert.match(text,/^(Messages|Email|WhatsApp|SMS|None)$/,'two-row service detail also omits number/email');
+  assert.ok(await page.locator('#inviteRows .invite-delivery-format:visible').count()>0);
+  for(const text of await page.locator('#inviteRows .invite-delivery-format:visible').allTextContents())assert.match(text,/^(Photo & Text|Email|Text-Only|Needs contact)$/);
   const activityTimes = await page.locator('#inviteRows .invite-delivery-time:visible').allInnerTexts();
   assert.ok(activityTimes.length > 0);
   for (const date of activityTimes) {
@@ -1341,18 +1345,18 @@ async function checkRowsPresentation(page) {
   }
   assert.doesNotMatch((await page.locator('#inviteRows .invite-overview-reply').allInnerTexts()).join(' '),/responses/);
   const twoState=await state();
-  assert.deepEqual(twoState.shown,['reply'],'two rows starts with RSVP and its Food detail');
+  assert.deepEqual(twoState.shown,['reply'],'two rows starts with RSVP and its delivery activity');
   assert.deepEqual(await fields.locator('button[data-value]').evaluateAll(nodes=>nodes.map(node=>node.dataset.value)),['reply'],'two-row View controls the RSVP column and its details together');
   assert.deepEqual({...twoState,shown:before.shown},before,'two rows preserves selected households, RPC history and delivery data');
   await toggle('reply');await page.keyboard.press('Escape');
-  assert.deepEqual(await heading(),['Household','Service','Invitation'],'Food follows RSVP visibility in two rows');
-  assert.equal(await page.locator('#inviteRows .invite-overview-reply,#inviteRows .invite-overview-interest').count(),0,'two-row choices hide each optional primary/detail pair');
+  assert.deepEqual(await heading(),['Household','Contact','Invitation','Food'],'Food stays independent of RSVP visibility');
+  assert.equal(await page.locator('#inviteRows .invite-overview-reply,#inviteRows .invite-delivery-time:visible').count(),0,'hiding RSVP hides both its lines');
   assert.ok(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta').count()>0,'Household and its details stay mandatory when optional columns are hidden');
   await setFixtureInviteRows(page,1);assert.deepEqual(await state(),oneRowBefore,'returning to one row restores its previous fields and operational state');
   await setFixtureInviteRows(page,2);
   assert.deepEqual([...(await state()).shown].sort(),[...twoState.shown].sort(),'re-entering two rows resets its temporary columns to saved defaults');
   await setFixtureInviteRows(page,1);assert.deepEqual(await state(),oneRowBefore,'temporary two-row field changes never replace one-row choices');
-  await toggle('recipient');await page.keyboard.press('Escape');
+  await toggle('reply');await page.keyboard.press('Escape');
   await select.uncheck();
   await page.evaluate(()=>{window.__invitesStore.defaults=window.__rowsDefaultsBefore;delete window.__rowsDefaultsBefore;window.__invitesTestView.render();});
   await toggle('householdInfo');
@@ -1367,7 +1371,7 @@ async function checkRowsPresentation(page) {
   });
   assert.deepEqual(await state(),rowTwoTemporary,'changed one-row defaults preserve active two-row temporary choices');
   await setFixtureInviteRows(page,1);
-  assert.deepEqual((await state()).shown,['recipient'],'changed saved defaults replace earlier one-row overrides while required fields stay visible');
+  assert.deepEqual((await state()).shown,[],'retired recipient choices never duplicate the required Contact field');
   await page.evaluate(()=>{delete window.__fixtureInviteProfiles;window.__invitesTestView.render();});
   assert.deepEqual(await state(),defaultsBefore,'restoring one-row defaults preserves operational data and restores those fields');
   await toggle('householdInfo');await page.keyboard.press('Escape');
@@ -1380,7 +1384,7 @@ async function checkRowsPresentation(page) {
   await setFixtureInviteRows(page,2);
   assert.deepEqual((await state()).shown,[],'two rows uses its own saved optional column defaults');
   assert.equal(await page.locator('#inviteRows .invite-overview-reply').count(),0,'saved two-row choices omit both lines of unselected RSVP');
-  assert.ok(await page.locator('#inviteRows .invite-overview-service-info .invite-copy-recipient,#inviteRows .invite-overview-delivery .invite-copy-invitation').count()>0,'Service and Invitation stay mandatory with custom two-row defaults');
+  assert.ok(await page.locator('#inviteRows .invite-overview-service-info .invite-copy-recipient,#inviteRows .invite-overview-delivery .invite-copy-invitation').count()>0,'Contact and Invitation stay mandatory with custom two-row defaults');
   assert.ok(await page.locator('#inviteRows .invite-overview-identity .invite-household-meta').count()>0,'saved two-row choices cannot hide Household details');
   await setFixtureInviteRows(page,1);assert.deepEqual(await state(),oneRowTemporary,'two-row saved defaults never replace one-row temporary fields');
   await page.evaluate(()=>{delete window.__fixtureInviteProfiles;window.__invitesTestView.render();});
@@ -1449,9 +1453,9 @@ async function checkCompactCopyTargets(page, row) {
   await setFixtureInviteRows(page,2);
   await row.evaluate(node=>{node.open=false;});
   const beforeContact=await snapshot();
-  await row.locator('.invite-overview-service-info > .invite-overview-recipient').click();
-  assert.deepEqual(await snapshot(),beforeContact,'plain contact detail is outside the Service copy action');
-  assert.equal(await row.locator('.invite-copy-recipient .invite-overview-recipient').count(),0,'the Service copy button contains only its service chip');
+  await row.locator('.invite-copy-recipient .invite-recipient-name').click();
+  assert.deepEqual(await snapshot(),{...beforeContact,copies:beforeContact.copies+1},'clicking the contact name copies once without changing a record');
+  assert.equal(await row.evaluate(node=>node.open),false,'copying a contact keeps the row closed');
   await setFixtureInviteRows(page,1);
   await row.evaluate(node=>{node.open=false;});
   const beforeKeyboard=await page.evaluate(()=>window.__invitesCopied.length);
@@ -1473,6 +1477,7 @@ async function checkInvitesPictureCopy(page, prepared) {
       return new Promise((resolve,reject)=>{window.__completeImageCopy=fail=>{call.currentAtCompletion=isCurrent();delete window.__completeImageCopy;fail?reject(Error('Synthetic image clipboard failure')):resolve();};});
     }};
     const q=window.__invitesStore.queue.find(q=>q.id==='queue-ready');
+    q.channel='messages';
     q.message_image={image:'data:image/jpeg;base64,c3ludGhldGlj'};
     q.message_body='Saved Føroyskt — 🧪\r\n{invitation_link}';q.invitation_code_snapshot=code;
     window.__invitesTestView.render();
@@ -1517,6 +1522,7 @@ async function checkInvitesPictureCopy(page, prepared) {
       delete window.__invitesActorOverride;delete window.__invitesPermission;
       window.__invitesStore.queue=structuredClone(window.__imageCopyBefore.queue);
       const q=window.__invitesStore.queue.find(q=>q.id==='queue-ready');
+      q.channel='messages';
       q.message_image={image:'data:image/jpeg;base64,c3ludGhldGlj'};q.message_body='Saved Føroyskt — 🧪\r\n{invitation_link}';
       window.__invitesTestView.render();
     });
@@ -1543,6 +1549,7 @@ async function checkInvitesPictureCopy(page, prepared) {
     delete window.__invitesActorOverride;delete window.__invitesPermission;
     window.__invitesStore.queue=structuredClone(window.__imageCopyBefore.queue);
     const q=window.__invitesStore.queue.find(q=>q.id==='queue-ready');
+    q.channel='messages';
     q.message_image={image:'data:image/jpeg;base64,c3ludGhldGlj'};q.message_body='Saved Føroyskt — 🧪\r\n{invitation_link}';
     q.status='draft';window.__invitesTestView.render();
   });
@@ -1665,8 +1672,8 @@ async function checkInvitesCopyAndFilters(page) {
   assert.equal(await page.locator('#inviteRows .invite-household').count(),1,'explicit disabled-language choice still works');
   const mobile=page.locator('[data-invite-household="invites-default-mobile"] .invite-copy-recipient');
   assert.equal(await mobile.locator('small').count(),0,'the primary contact copy pill omits service details');
-  assert.equal(await page.locator('[data-invite-household="invites-default-mobile"] .invite-copy-recipient .invite-copy-pill').innerText(),'Messages','mandatory Service displays its label while copying the actual number');
-  assert.equal(await page.locator('[data-invite-household="invites-default-mobile"] .invite-overview-recipient button').count(),0,'contact person stays plain text');
+  assert.equal(await mobile.locator('.invite-recipient-name').innerText(),'Default mobile fixture','Contact displays the selected guest name');
+  assert.equal(await mobile.getAttribute('aria-label'),'Copy contact · Default mobile fixture');
   await mobile.click();
   assert.equal(await page.evaluate(()=>window.__invitesCopied.at(-1)),'+1 (202) 555-0134','default Messages uses the actual mobile number');
   await page.locator('#inviteChannelFilter [data-value="messages"]').click();
@@ -1735,7 +1742,7 @@ async function checkOverviewFilterFeedback(page, touch) {
     assert.equal(await filter.getAttribute("aria-pressed"), "false");
     assert.equal(await mark.isVisible(), false);
   }
-  const service = page.locator('#inviteChannelFilter [data-value="whatsapp"]');
+  const service = page.locator('#inviteChannelFilter [data-value="messages"]');
   const serviceMark = service.locator(".invite-stat-check");
   await service.click();
   assert.equal(await serviceMark.isVisible(), true);
@@ -1908,12 +1915,14 @@ async function checkManualInvitations(page) {
     window.__manualSendMarker = "manual-send-start";
   }, [first, failed, next]);
   await refresh();
+  await setFixtureInviteRows(page,2);
   const beforeBackgroundLoads = await page.evaluate(() => window.__fetchCount);
   await select([first, failed]);
   await mark.click();
   await page.waitForFunction(() => typeof window.__resumeSent === "function");
   await row(first.id).locator('[data-invite-send-state="pending"]').waitFor();
   assert.match(await row(first.id).locator('[data-invite-send-state="pending"]').innerText(), /Recording/);
+  assert.equal(await row(first.id).locator(".invite-delivery-format").innerText(), "Photo & Text");
   await row(failed.id).locator('[data-invite-send-state="pending"]').waitFor();
   await message("2 recording");
   const search = page.locator("#inviteSearch");
@@ -1976,6 +1985,8 @@ async function checkManualInvitations(page) {
   await search.focus();
   await page.evaluate(() => window.__resumeSent());
   await row(next.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
+  assert.equal(await row(next.id).locator(".invite-delivery-format").isVisible(),false);
+  assert.ok(await row(next.id).locator(".invite-delivery-time").getAttribute("datetime"));
   await message("1 needs retry");
   await activityCount("1 working · 1 needs retry").waitFor();
   assert.equal(await search.inputValue(), "Manual 12");
@@ -2003,6 +2014,7 @@ async function checkManualInvitations(page) {
   const readsBeforeReconcile = await page.evaluate(() => window.__sentReads.length);
   await page.locator("#inviteSearchClose").click();
   await row(failed.id).locator('[data-invite-send-state="retry"]').waitFor();
+  assert.equal(await row(failed.id).locator(".invite-delivery-format").innerText(), "Photo & Text");
   await row(failed.id).locator("[data-retry-mark-sent]").click();
   await row(failed.id).locator(".invite-overview-delivery").getByText("Marked sent", { exact: true }).waitFor();
   // Finish the photo only after the invitation retry so the countdown never races the retry checks.
@@ -2206,9 +2218,10 @@ async function checkManualInvitations(page) {
       });
       assert.ok(['none','normal','""'].includes(geometry.extraArrow),'identity must not add a second arrow');
       assert.match(geometry.nameArrow,/›/);
-      assert.equal(geometry.detailCells,phone ? 0 : 1,'Service is shown in the summary on tablet and desktop');
+      assert.equal(geometry.detailCells,phone ? 0 : 1,'Contact is shown in the summary on tablet and desktop');
       assert.equal(geometry.overflow,false,'summary stays within its width');
-      assert.deepEqual(await page.locator('.invite-overview-heading > span:not(.invite-overview-select)').allTextContents(), phone ? ['Household','Invitation','RSVP'] : ['Household','Recipient','Service','Invitation','RSVP']);
+      assert.deepEqual(await page.locator('.invite-overview-heading > span:not(.invite-overview-select)').allTextContents(), phone ?
+        ['Household','Invitation','RSVP'] : ['Household','Contact','Invitation','RSVP',...(width > 1024 ? ['Food'] : [])]);
       if (width > 1000) {
         assert.equal(await page.evaluate(() => {
           const heading = document.querySelector('.invite-overview-heading');
@@ -2434,7 +2447,7 @@ async function checkManualInvitations(page) {
       await refreshFixture(page);
       await page.waitForFunction(() => !document.querySelector('#refreshButton').disabled);
       assert.equal(await page.locator('.invite-overview-interest').count(),0,'food column follows Food permission');
-      assert.deepEqual(await page.locator('.invite-overview-heading > span:not(.invite-overview-select)').allTextContents(), phone ? ['Household','Invitation','RSVP'] : ['Household','Recipient','Service','Invitation','RSVP'],'Food permission leaves the unrelated columns visible');
+      assert.deepEqual(await page.locator('.invite-overview-heading > span:not(.invite-overview-select)').allTextContents(), phone ? ['Household','Invitation','RSVP'] : ['Household','Contact','Invitation','RSVP'],'Food permission leaves the unrelated columns visible');
       assert.equal(await page.locator('#inviteRows .invite-preview').count(),0,'a household preview requires Food access when the feature is enabled');
       if (width === 320 || width === 1440) await checkBulkDraftGeneration(page);
       if (width === 1440) { await checkInvitesCopyAndFilters(page); await checkManualInvitations(page); await checkReadyGenerationBoundaries(page); }

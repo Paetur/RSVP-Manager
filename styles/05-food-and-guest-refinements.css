@@ -19,6 +19,7 @@
   font-size: clamp(0.875rem, 2.1vw, 1rem);
   margin-bottom: 18px;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 #rsvpRows {
   margin-top: 0;
@@ -606,14 +607,8 @@ body.guest-customized .guest-completed-responses {
 }
 
 /* Compact per-person attendance choices; native radio behavior is retained. */
-.rsvp-inline {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
 .rsvp-inline + .rsvp-inline {
   margin-top: 8px;
-  border-top: 0;
-  padding-top: 0;
 }
 .rsvp-person-row {
   display: grid;
@@ -746,7 +741,7 @@ html[data-theme="dark"] body:not(.guest-photo, .guest-customized) :is(.rsvp-sess
   margin: 10px 0 0;
   white-space: pre-line;
 }
-.guest-session-details ~ :is(.venue-welcome, .session-description, .micro) {
+.guest-session-details ~ :is(.session-description, .micro) {
   padding-inline-start: 25px;
 }
 .guest-session-heading,
@@ -759,9 +754,52 @@ html[data-theme="dark"] body:not(.guest-photo, .guest-customized) :is(.rsvp-sess
   line-height: 1.25;
   letter-spacing: -0.02em;
 }
+.guest-session-answer {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.guest-session-answer h4 {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+.guest-session-rsvp,
+.guest-session-saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .guest-session-rsvp {
+  font-size: 0.84375rem;
   font-weight: 600;
+  color: var(--guest-text, var(--muted));
   font-variant-numeric: tabular-nums;
+}
+.guest-session-answer svg {
+  color: var(--guest-text, var(--action-text));
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+@container (max-width: 550px) {
+  .guest-session-answer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 #rsvpEditor > #rsvpHint {
   display: block;

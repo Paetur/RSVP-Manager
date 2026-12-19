@@ -24,6 +24,7 @@
       settings: null,
       invitationTemplates: [],
       sessionInvitationLocks: [],
+      accommodation: [],
       guestFoodReplies: [],
       sessions: [],
       locations: [],
@@ -53,7 +54,7 @@
       otherCategories: [],
     };
   let publicationBusy = false;
-  const mainTabs = ["invites", "events", "venues", "households", "food", "photos", "other"];
+  const mainTabs = ["invites", "events", "venues", "households", "food", "accommodation", "photos", "other"];
   let appearanceMode = "phone",
     appearanceOwner = null,
     appearancePreviewOpen = false,
@@ -95,6 +96,8 @@
   }
   function resetEventLoad() {
     adminActivity?.clear();
+    householdRecords.clear();
+    invitationCodes.clear();
     eventLoadVersion++;
     eventLoading = false;
     clearEventLoading();
@@ -177,7 +180,8 @@
       document.querySelector('[data-settings-tab="' + name + '"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
       updateTabOverflow();
     });
-    if (name === "logs") loadLogs(true);
+    if (name === "logs") loadLogTab();
+    else invitationCodes.clear();
     if (name === "placeholders") window.RSVP_ADMIN_PLACEHOLDERS.render({ R, T });
     if (["photo-options", "photo-sharing"].includes(name)) {
       window.RSVP_PHOTO_SHARING?.refresh?.();
@@ -242,7 +246,9 @@
       String(name === "settings"),
     );
     if (name === "settings") settingsTab(activeSettingsTab);
+    else if (previousTab === "settings") invitationCodes.clear();
     A.apply();
+    if (name === "households") householdRecords.loadDeleted();
     if (name === "photos") {
       window.RSVP_PHOTO_SHARING?.refresh?.();
       photoSharingView?.render({ review: true });
@@ -376,8 +382,8 @@
     if (eventLoading || pendingManagementCalls || publicationBusy ||
         qs('#adminApp [aria-busy="true"], dialog[open]:not(.admin-change-alert), .inline-editor-panel[open]')) return true;
     const open = [
-      '#adminApp :is(.record-open, .local-editor-open, .household-detail-editing)',
-      '#adminApp :is(.guest-edit-form, .food-edit-form, .contact-editor, .guest-move-panel):not(.hidden)',
+      '#adminApp :is(.record-open, .local-editor-open)',
+      '#adminApp :is(.food-edit-form, .contact-editor, .guest-move-panel):not(.hidden)',
       '#adminApp details[open] > :is(#newVenueForm, #newSessionEditor)',
     ];
     return localEditors.hasUnsaved() || [...document.querySelectorAll(open.join(", "))].some(node =>
@@ -441,6 +447,10 @@
     try {
       await A.refresh(current);
       if (!current()) return false;
+      if (!can("full")) {
+        invitationCodes.clear();
+        householdRecords.clear();
+      }
       let loaded = await R.adminRpc("admin_load_data", { p_compact_queue_pictures: true });
       if (!current()) return false;
       if (loaded.error?.code === "PGRST202" &&
@@ -518,7 +528,7 @@
     try {
       if (!await reload()) return false;
       if (activeTab === "settings" && activeSettingsTab === "logs")
-        await loadLogs(true);
+        await loadLogTab();
       if (activeTab === "photos" || (activeTab === "settings" && ["photo-options", "photo-sharing"].includes(activeSettingsTab)))
         await window.RSVP_PHOTO_SHARING?.refresh();
       if (currentActor(actor)) show(T("interface.messages.event_data_refreshed"), "success");
@@ -535,6 +545,13 @@
     can,
     planningLabel,
     planningConfiguration,
+    openAccommodation: async () => {
+      if (guestOverview?.accommodation && !await reload()) return;
+      if (!accommodation.canView()) return;
+      tab("accommodation");
+      accommodation.reset();
+      $("accommodationTabRequests").focus();
+    },
     setOverviewCards: cards => window.RSVP_ADMIN_PREFERENCES.setOverviewCards(cards),
   });
   matchMedia(window.RSVP_GUEST_INTERFACE.viewportQuery).addEventListener("change", () => {
@@ -547,6 +564,14 @@
     const householdDialog = window.RSVP_POPUPS.get("invites-household-details");
     if (householdDialog && !editableInvitedHousehold(householdDialog.dataset.householdId))
       householdDialog.close();
+    const editor = window.RSVP_POPUPS.get("household-details");
+    if (editor) {
+      const id = editor.dataset.householdId;
+      if (id ? !editableHousehold(id) : !can("households", "edit")) editor.close();
+    }
+    const guestEditor = window.RSVP_POPUPS.get(guestEditorKey);
+    if (guestEditor && !editableGuestRecord(guestEditor.dataset.householdId, guestEditor.dataset.guestId))
+      guestEditor.close();
     const resumeInline = window.RSVP_INLINE?.suspend();
     try {
 
@@ -575,11 +600,12 @@
     } catch (_) {
       websiteConfigured = false;
     }
+    const schedule = window.RSVP_PLACEHOLDERS.eventSchedule(store);
     const checks = [
       [T("interface.messages.admin_account_connected"), true],
       [
-        T("interface.messages.event_name_and_date_entered"),
-        !!(store.settings?.event_name && store.settings?.event_date),
+        T(schedule ? "interface.messages.event_name_and_session_dates" : "interface.messages.event_name_and_date_entered"),
+        !!(store.settings?.event_name && hasEventDate(schedule)),
       ],
       [
         T("interface.messages.at_least_one_session_created"),
@@ -601,6 +627,7 @@
     ];
     window.RSVP_ADMIN_APPLICATION.render({ R, T, checks, settings: store.settings, canEdit: can("settings", "edit"), busy: publicationBusy });
     renderHouseholds();
+    householdRecords.refresh(activeTab === "households");
     invitesView.render();
     foodGroupsView.render();
     renderFood();
@@ -651,6 +678,7 @@
       save: ["M5 12l4 4L19 6"],
       download: ["M12 3v12", "m7 10 5 5 5-5", "M4 17v4h16v-4"],
       upload: ["M12 15V3", "m7 8 5-5 5 5", "M4 17v4h16v-4"],
+      order: ["M7 3v18", "m3 7 4-4 4 4", "M17 21V3", "m13 17 4 4 4-4"],
       select: ["M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z", "m7.5 12 3 3 6-6"],
       repair: [
         "M21.35 6.6A6.4 6.4 0 0 1 13 14.95L6.65 21.3a2.85 2.85 0 0 1-4.03-4.03L9 10.9A6.4 6.4 0 0 1 17.37 2.6l-4.1 4.1.75 3.2 3.23.78 4.1-4.08Z",
@@ -679,7 +707,13 @@
         "M16 8H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2Z",
       ],
       mail: ["M3 5h18v14H3z", "m3 6 9 7 9-7"],
+      photo: ["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "m3 17 5-5 4 4 4-5 5 6", "M11 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0"],
+      chat: ["M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z", "M7 9h10M7 13h6"],
+      warning: ["M12 3 2 21h20Z", "M12 9v5m0 3v.2"],
       sent: ["m2 12 5 5 10-10", "m12 16 2 2 8-9"],
+      send: ["m3 10 18-7-7 18-3-8-8-3Z", "M11 13 21 3"],
+      answered: ["M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0", "m8 12 3 3 5-6"],
+      pending: ["M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0", "M12 7v5l4 2"],
       reminder: ["M4 17h16l-2-3V9a6 6 0 0 0-12 0v5Z", "M10 20a2 2 0 0 0 4 0"],
       add: ["M12 5v14", "M5 12h14"],
       unlink: [
@@ -735,7 +769,9 @@
         try {
           await onClick();
         } catch (error) {
-          show(R.safeError(error), "error");
+          const form = button.closest("dialog.household-details-dialog")?.querySelector(".household-details-form");
+          if (form) formFeedback(form, "error", T(R.safeError(error)));
+          else show(R.safeError(error), "error");
         } finally {
           button.disabled = !!disabled;
         }
@@ -770,11 +806,12 @@
     return details;
   }
   function expandHouseholdTree(yes) {
-    document
-      .querySelectorAll("#householdRows details[data-tree-key]")
+    householdRecords.pane()
+      .querySelectorAll("details[data-tree-key], details[data-household-detail-key], .household-history-row")
       .forEach((d) => {
         d.open = yes;
-        if (d.dataset.treeKey) expandedGroups.set(d.dataset.treeKey, yes);
+        const key = d.dataset.treeKey || d.dataset.householdDetailKey;
+        if (key) expandedGroups.set(key, yes);
       });
   }
   async function rpcAction(name, params, success) {
@@ -885,14 +922,12 @@
     return {
       changed: () => controls.some(input => input.value !== input.dataset.cleanOriginal),
       configuration,
+      fields: [nickname, display, section],
     };
   }
-  function buildGuestEditor(guest, { close, onSave } = {}) {
-    const form = R.dom("form", { class: close ? "guest-edit-form" : "guest-edit-form edit-only hidden" });
-    if (!close) form.dataset.formKey = "guest:" + (guest.id || guest.household_id + ":new");
+  function buildGuestEditor(guest, { close, onSave, manage = false }) {
+    const form = R.dom("form", { class: "guest-edit-form" });
     const fields = R.dom("div", { class: "guest-edit-fields" });
-    const household = store.households.find(h => h.id === guest.household_id);
-    const restoreOnly = guest.archived_at || household?.archived_at;
     function labeledInput(
       label,
       value,
@@ -959,7 +994,7 @@
         ...languages(guest.language),
       ],
     );
-    const salutation = restoreOnly ? null : guestSalutationEditor(fields, guest, { first, last, title, relation, language });
+    const salutation = guestSalutationEditor(fields, guest, { first, last, title, relation, language });
     const phone = labeledInput(T("interface.messages.phone"), guest.phone, 80);
     phone.type = "tel";
     const mobile = labeledInput(
@@ -970,21 +1005,12 @@
     mobile.type = "tel";
     const email = labeledInput(T("interface.messages.email"), guest.email, 254);
     email.type = "email";
-    const contactMethod = labeledSelect(
-      T("interface.messages.guest_contact_method"),
-      guest.preferred_contact_method,
-      [
-        ["", T("interface.messages.unspecified")],
-        ["sms", "SMS"],
-        ["whatsapp", "WhatsApp"],
-        ["email", T("interface.messages.email")],
-      ],
-    );
+    const contactMethod = contactFormat(labeledSelect, guest.preferred_contact_method);
     const contactRequired = () => {
-      mobile.required = ["sms", "whatsapp"].includes(contactMethod.value);
-      email.required = contactMethod.value === "email";
+      mobile.required = ["messages", "sms"].includes(contactMethod.select.value);
+      email.required = contactMethod.select.value === "email";
     };
-    contactMethod.addEventListener("change", contactRequired);
+    contactMethod.select.addEventListener("change", contactRequired);
     contactRequired();
     const childWrap = R.dom("label", { class: "guest-child-field" });
     const child = R.dom("input", { type: "checkbox" });
@@ -1008,8 +1034,18 @@
       false,
       true,
     );
+    if (manage) {
+      form.dataset.formKey = "guest:" + (guest.id || guest.household_id + ":new");
+      form.classList.add("household-details-form");
+      childWrap.classList.add("checkbox-label");
+      editorSection(form, "interface.messages.guest", "guest", true, [first, last, title, relation, language, childWrap]);
+      editorSection(form, "interface.messages.contact_details", "contact", true,
+        [phone, mobile, email, contactMethod.select, contactMethod.whatsapp]);
+      const salutationGroup = editorSection(form, "Invitation salutation", "salutation", true, salutation.fields);
+      salutationGroup.querySelector("legend").classList.add("sr-only");
+      editorSection(form, "Additional details", "details", false, [dietary, notes]);
+    } else form.append(fields);
     form.append(
-      fields,
       R.dom(
         "p",
         { class: "micro" },
@@ -1035,21 +1071,23 @@
     );
     cancel.dataset.discard = "true";
     cancel.addEventListener("click", () => {
-      restoreDraft(form);
-      if (close) close();
-      else form.classList.add("hidden");
+      if (form.getAttribute("aria-busy") !== "true") close();
     });
     buttons.classList.add("form-actions");
     buttons.append(save, cancel);
     form.append(buttons);
+    form.saveActions = buttons;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (form.getAttribute("aria-busy") === "true") return;
+      if (save.disabled || form.getAttribute("aria-busy") === "true") return;
+      if (manage && !editableGuestRecord(guest.household_id, guest.id)) return close();
       const firstName = first.value.trim();
       if (!firstName) {
+        const section = first.closest("details");
+        if (section) section.open = true;
         first.focus();
-        show(T("interface.messages.first_name_is_required"), "warning");
+        formFeedback(form, "error", T("interface.messages.first_name_is_required"));
         return;
       }
       const values = {
@@ -1064,9 +1102,9 @@
         phone: phone.value.trim() || null,
         mobile: mobile.value.trim() || null,
         email: email.value.trim() || null,
-        preferred_contact_method: contactMethod.value || null,
+        preferred_contact_method: contactMethod.read(),
       };
-      if (salutation?.changed()) values.invitation_salutation = salutation.configuration();
+      if (salutation.changed()) values.invitation_salutation = salutation.configuration();
       form.setAttribute("aria-busy", "true");
       form.cleanSaveUpdate();
       formFeedback(form, "saving");
@@ -1078,7 +1116,7 @@
         formFeedback(form, "saved");
         onSave?.(values);
         const refreshed = await reload();
-        close?.();
+        close();
         if (refreshed)
           show(T("interface.messages.guest_details_saved"), "success");
       } catch (error) {
@@ -1089,42 +1127,95 @@
         form.cleanSaveUpdate?.();
       }
     });
-    if (guest.id && !close) {
-      footerAction(
-        form,
-        archiveButton("guests", guest),
-        T(
-          guest.archived_at
-            ? "interface.messages.restore"
-            : "interface.messages.archive",
-        ),
-      );
-      if (guest.archived_at || !store.settings?.is_published)
-        footerAction(form, deleteRecordButton("guests", guest));
-      if (restoreOnly) {
-        form.dataset.restoreOnly = "true";
-        for (const control of fields.querySelectorAll("input,select,textarea"))
-          control.disabled = true;
-      }
+    if (manage && guest.id) {
+      const archive = archiveButton("guests", guest);
+      const remove = store.settings?.is_published ? null : deleteRecordButton("guests", guest);
+      footerAction(form, archive, archive.title);
+      if (remove) footerAction(form, remove);
+      form.updateLifecycleActions = () => {
+        archive.disabled = form.hasCleanSaveChanges() || form.getAttribute("aria-busy") === "true";
+        if (remove) remove.disabled = archive.disabled || !!store.settings?.is_published;
+      };
     }
     cleanSave(form);
     return form;
   }
-  function buildGuestList(guests, householdsWithoutReplies) {
+  function householdListHeading(label, preview, count) {
+    const summary = R.dom("summary");
+    const content = R.dom("span", { class: "household-list-label" });
+    content.append(R.dom("strong", {}, label));
+    if (count != null) content.append(R.dom("span", { class: "household-list-count" }, String(count)));
+    if (preview) content.append(R.dom("small", { class: "household-list-preview muted" }, preview));
+    summary.append(content);
+    return summary;
+  }
+  function householdList(kind, id, label, names, reveal) {
+    const panel = R.dom("details", { class: "household-list household-" + kind });
+    panel.dataset.treeKey = kind + ":" + id;
+    setDisclosure(panel, panel.dataset.treeKey, false, reveal);
+    const preview = names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : "");
+    panel.append(householdListHeading(label, preview, names.length));
+    return panel;
+  }
+
+  const guestEditorKey = "household-guest-editor";
+  function acceptsNewGuests(h, submitted = store.submissions.some(s => s.household_id === h.id)) {
+    return !h.archived_at && h.rsvp_state === "open" && !h.latest_rsvp_submission_id && !h.rsvp_submitted_at && !submitted;
+  }
+  function editableGuestRecord(householdId, guestId) {
+    const household = editableHousehold(householdId);
+    if (!household) return;
+    if (!guestId) return acceptsNewGuests(household) && { household_id: householdId };
+    return store.guests.find(g => g.id === guestId && g.household_id === householdId && !g.archived_at);
+  }
+  function openGuestEditor(householdId, guestId, trigger) {
+    const guest = editableGuestRecord(householdId, guestId);
+    if (!guest || !trigger.isConnected || window.RSVP_POPUPS.get(guestEditorKey)) return;
+    const actor = user;
+    const dialog = window.RSVP_POPUPS.create(guestEditorKey, { class: "household-details-dialog guest-details-dialog" }, trigger);
+    dialog.dataset.householdId = householdId;
+    if (guestId) dialog.dataset.guestId = guestId;
+    const title = guestId ? trigger.title : T("interface.messages.add_guest") + " · " + R.householdName(editableHousehold(householdId));
+    const form = buildGuestEditor(guest, {
+      manage: true,
+      close: () => { if (dialog.open) dialog.close(); },
+      onSave: () => { if (!guestId) expandedGroups.set("guests:" + householdId, true); },
+    });
+    form.id = guestEditorKey + "-form";
+    dialog.addEventListener("close", () => {
+      if (trigger.isConnected || activeTab !== "households" || !currentActor(actor)) return;
+      const row = $("householdRows").querySelector('[data-household-id="' + CSS.escape(householdId) + '"]');
+      const list = row?.querySelector(":scope > .household-expanded > .household-guests");
+      const action = guestId ? '[data-guest-id="' + CSS.escape(guestId) + '"] .guest-pencil' : "[data-add-guest]";
+      const focus = [list?.querySelector(action), list?.querySelector("summary"), row?.querySelector("summary"), $("householdsActive")]
+        .find(control => control?.getClientRects().length && !control.disabled);
+      focus?.focus({ preventScroll: true });
+    });
+    showHouseholdDialog(dialog, title, form);
+  }
+  function householdGuests(h, guests, householdsWithoutReplies, search) {
+    const active = R.orderedGuests(guests.filter(g => !g.archived_at));
+    const panel = householdList("guests", h.id,
+      planningName(planningConfiguration().labels.guests) || T("interface.messages.guests"),
+      active.map(g => g.first_name || g.last_name || T("interface.messages.unnamed_guest")),
+      !!search && active.some(g => guestSearchName(g).includes(search)));
+    if (householdsWithoutReplies.has(h.id)) {
+      const label = T("interface.messages.add_guest");
+      const add = iconAction("add", label, () => openGuestEditor(h.id, null, add), false, "edit-only");
+      add.setAttribute("aria-haspopup", "dialog");
+      add.dataset.addGuest = "";
+      add.append(R.dom("span", {}, label));
+      panel.querySelector("summary").append(add);
+    }
+    panel.append(buildGuestList(active, householdsWithoutReplies, search, h.primary_guest_id));
+    return panel;
+  }
+  function guestSearchName(g) {
+    return [g.first_name, g.last_name].join(" ").toLowerCase();
+  }
+  function buildGuestList(active, householdsWithoutReplies, search, primaryGuestId) {
     const list = R.dom("div", { class: "household-guest-list" });
-    list.append(
-      R.dom(
-        "div",
-        { class: "guest-list-heading" },
-        planningName(planningConfiguration().labels.guests) ||
-          T("interface.messages.individual_guests"),
-      ),
-    );
-    const sorted = R.orderedGuests(guests);
-    const active = sorted.filter((g) => !g.archived_at);
-    for (const g of sorted.filter(
-      (g) => $("showArchived").checked || !g.archived_at,
-    )) {
+    for (const [position, g] of active.entries()) {
       const entry = R.dom("div", { class: "household-guest-entry" });
       entry.dataset.guestId = g.id;
       const header = R.dom("div", { class: "household-guest-row" });
@@ -1136,7 +1227,7 @@
         R.dom("strong", {}, name || T("interface.messages.unnamed_guest")),
       );
       const meta = [
-        g.archived_at ? T("interface.messages.archived") : null,
+        g.id === primaryGuestId ? T("Primary household contact") : null,
         g.is_child ? T("interface.messages.child") : null,
         g.relation,
       ]
@@ -1154,11 +1245,7 @@
       if (method) contacts.append(R.dom("span", {}, "(" + method + ")"));
       if (contacts.childElementCount) info.append(contacts);
       header.append(info);
-      const position = active.findIndex((row) => row.id === g.id),
-        order = R.dom("span", { class: "guest-order-actions edit-only" }),
-        blocked =
-          !!g.archived_at ||
-          !!store.households.find((h) => h.id === g.household_id)?.archived_at;
+      const order = R.dom("span", { class: "guest-order-actions edit-only" });
       for (const [direction, label, boundary] of [
         [
           -1,
@@ -1186,28 +1273,22 @@
                 },
                 T("Guest order saved"),
               ),
-            blocked || boundary,
+            boundary || !!search,
             "edit-only",
           ),
         );
       header.append(order);
-      const editor = buildGuestEditor(g);
-      header.append(
-        iconAction(
-          "edit",
-          T("interface.messages.edit_guest") + name,
-          () => editor.classList.toggle("hidden"),
-          false,
-          "edit-only",
-        ),
-      );
-      entry.append(header, editor);
+      const pencil = iconAction("edit", T("interface.messages.edit_guest") + name,
+        () => openGuestEditor(g.household_id, g.id, pencil), false, "edit-only guest-pencil");
+      pencil.setAttribute("aria-haspopup", "dialog");
+      header.append(pencil);
+      entry.append(header);
       const management = guestManagement(g, householdsWithoutReplies);
       header.append(management.actions);
       entry.append(management.form);
       list.append(entry);
     }
-    if (!sorted.length)
+    if (!active.length)
       list.append(
         R.dom(
           "p",
@@ -1329,6 +1410,17 @@
       .groups.map((group) => group.id)
       .filter((id) => ids.has(id));
   }
+  function editorSection(form, label, key, open, controls) {
+    const group = R.dom("details", { class: "household-edit-section span-2" });
+    if (form.classList.contains("guest-edit-form")) group.dataset.guestSection = key;
+    else group.dataset.householdSection = key;
+    group.open = open;
+    const fields = R.dom("div", { class: "form-grid" });
+    for (const control of controls) fields.append(control.closest("label") || control);
+    group.append(R.dom("summary", {}, T(label)), fields);
+    form.append(group);
+    return fields;
+  }
   function householdForm(h, contactChoice = null, { formKey = "household:" + (h.id || "new"), afterSave } = {}) {
     const f = managementForm();
     const revision = h.record_revision;
@@ -1443,23 +1535,49 @@
       "textarea",
     );
     phone.closest("label").classList.add("span-2");
-    f.append(
-      R.dom(
-        "p",
-        { class: "micro span-2" },
-        h.id
-          ? T(
-              "interface.messages.grouping_changes_with_child_households_require_moving_the_childre",
-            )
-          : T(
-              "interface.messages.empty_households_have_no_invitation_code_add_a_guest_then_use_man",
-            ),
-      ),
-    );
-    const sessions = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.append(f, h, {
-      R, T, getStore: () => store, ordered, can,
+    const grouping = editorSection(f, "Grouping", "grouping", !h.id, [planningGroup, group, parent]);
+    if (h.id && store.households.some(child => child.parent_id === h.id))
+      grouping.append(R.dom("p", { class: "micro span-2" },
+        T("interface.messages.grouping_changes_with_child_households_require_moving_the_childre")));
+    const identity = editorSection(f, "Household", "household", true, [name, lastName, lang]);
+    if (contactChoice) identity.append(contactChoice.row);
+    // An unset override follows the primary contact, even when shared with another household.
+    const selectedPrimary = () => {
+      const draft = JSON.parse(contactChoice?.value.value || "{}");
+      const guest = store.guests.find(g => g.id === draft.primary_guest_id);
+      const contact = draft.primary_contact || store.contacts.find(c => c.id === draft.primary_contact_id);
+      return { guest, contact };
+    };
+    const inherited = () => {
+      const { guest, contact } = selectedPrimary();
+      return window.RSVP_ADMIN_OVERVIEW.invitationService(contact, guest);
+    };
+    const preferred = invitationChoices("Preferred invitation format", h.invitation_method || inherited());
+    preferred.box.classList.add("span-2");
+    identity.append(preferred.box);
+    const method = () => preferred.changed() ? preferred.read() : h.invitation_method;
+    if (contactChoice) contactChoice.override = method;
+    const validateFormat = () => {
+      const { guest, contact } = selectedPrimary();
+      const route = method();
+      const valid = !route || (contact ? validPrimaryDelivery(contact.contact_type, route, contact.contact_value)
+        : !guest || hasPrimaryGuestDelivery(guest, route));
+      for (const radio of preferred.box.querySelectorAll("input[type=radio]"))
+        radio.setCustomValidity(!valid && radio.checked ? T("Matching contact details required") : "");
+    };
+    preferred.box.addEventListener("change", () => {
+      validateFormat();
+      contactChoice?.refresh?.();
     });
-    if (contactChoice) f.append(contactChoice.row);
+    contactChoice?.value.addEventListener("change", () => {
+      if (!h.invitation_method && !preferred.changed()) preferred.set(inherited());
+      validateFormat();
+    });
+    editorSection(f, "Additional details", "details", false, [phone, address, notes]);
+    const invitations = can("invites") ? editorSection(f, "Invitations", "invitations", true, []) : f;
+    const sessions = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.append(invitations, h, {
+      R, T, getStore: () => store, ordered, can, accommodation,
+    });
     return saveForm(
       f,
       h.id
@@ -1480,7 +1598,14 @@
             notes: notes.value.trim(),
           },
         };
+        if (preferred.changed()) {
+          const { guest, contact } = selectedPrimary();
+          const preference = contact?.preferred_method || guest?.preferred_contact_method;
+          args.p_values.invitation_method = preferred.read() === preference ? null : preferred.read();
+        }
         if (sessions.changed()) Object.assign(args.p_values, sessions.read());
+        const stayChanges = sessions.accommodationChanges?.();
+        if (stayChanges?.length) args.p_values.accommodation_access = stayChanges;
         const foodAccess = sessions.foodChanges?.();
         if (foodAccess?.sessions.length) args.p_values.session_food_access = foodAccess.sessions;
         const foodChanged = foodAccess && foodAccess.enabled !== !!h.food;
@@ -1559,10 +1684,63 @@
     }
     return { actions: box, form: panel };
   }
+  function whatsappOption(enabled) {
+    const label = R.dom("label", { class: "checkbox-label invitation-whatsapp" });
+    const check = R.dom("input", { type: "checkbox" });
+    check.checked = enabled;
+    label.append(check, R.dom("span", {}, T("Use WhatsApp")));
+    return { label, check };
+  }
+  function contactFormat(makeSelect, method, allowOther = false) {
+    const options = [
+      ["", T("interface.messages.unspecified")],
+      ...window.RSVP_INVITATION_TEXT.formatOptions(T).map(([value, text]) => [value, text]),
+    ];
+    if (allowOther && ["postal", "manual"].includes(method))
+      options.push([method, contactMethodLabel(method)]);
+    const select = makeSelect(T("Invitation format"), method === "whatsapp" ? "messages" : method, options);
+    const { label, check } = whatsappOption(method === "whatsapp");
+    select.closest("label").after(label);
+    const update = () => { label.hidden = select.value !== "messages"; };
+    select.addEventListener("change", update);
+    update();
+    return { select, whatsapp: label, read: () => select.value === "messages" && check.checked ? "whatsapp" : select.value || null };
+  }
+  function invitationChoices(title, method) {
+    const box = R.dom("fieldset", { class: "invitation-formats" });
+    const cards = R.dom("div", { class: "invitation-format-choices" });
+    const { label, check } = whatsappOption(false);
+    const radios = window.RSVP_INVITATION_TEXT.formatOptions(T).map(([value, name, description]) => {
+      const card = R.dom("label");
+      const radio = R.dom("input", { type: "radio", name: "invitation-format", value });
+      const text = R.dom("span");
+      text.append(R.dom("strong", {}, name), R.dom("small", { class: "muted" }, description));
+      card.append(radio, text);
+      cards.append(card);
+      return radio;
+    });
+    box.append(R.dom("legend", {}, T(title)), cards, label);
+    function read() {
+      const selected = radios.find(radio => radio.checked)?.value;
+      return selected === "messages" && check.checked ? "whatsapp" : selected || null;
+    }
+    function update() { label.hidden = !radios[0].checked; }
+    let initial;
+    function set(route) {
+      for (const radio of radios) radio.checked = radio.value === window.RSVP_ADMIN_OVERVIEW.invitationFormat(route);
+      check.checked = route === "whatsapp";
+      initial = read();
+      update();
+    }
+    set(method);
+    box.addEventListener("change", update);
+    return { box, read, set, changed: () => read() !== initial };
+  }
   function contactMethodLabel(method) {
     return {
-      whatsapp: "WhatsApp",
-      sms: "SMS",
+      messages: T("Photo & Text"),
+      whatsapp: T("Photo & Text") + " · WhatsApp",
+      sms: T("Text-Only"),
       email: T("interface.messages.email"),
       postal: T("interface.messages.postal"),
       manual: T("interface.messages.manual"),
@@ -1588,25 +1766,24 @@
   function primaryContactChannel(contact) {
     const fallback = {
       email: "email",
-      phone: "sms",
+      phone: "messages",
       postal: "postal",
       other: "manual",
     }[contact.contact_type];
     return contact.contact_type === "phone" &&
-      contact.preferred_method === "whatsapp"
-      ? "whatsapp"
+      ["whatsapp", "sms"].includes(contact.preferred_method)
+      ? contact.preferred_method
       : fallback;
   }
   function contactSection(h, primaryGuest, primaryName) {
     const section = R.dom("div", { class: "contact-section" });
     const contacts = store.contacts.filter(
       (c) =>
-        c.household_id === h.id &&
-        ($("showArchived").checked || !c.archived_at),
+        c.household_id === h.id && !c.archived_at,
     );
     if (!contacts.length && !primaryGuest) return null;
     if (primaryGuest) {
-      const method = contactMethodLabel(primaryGuest.preferred_contact_method);
+      const method = contactMethodLabel(h.invitation_method || primaryGuest.preferred_contact_method);
       const primary = R.dom("div", {
         class: "household-primary-contact view-only",
       });
@@ -1627,13 +1804,6 @@
       phone: T("interface.messages.phone"),
       postal: T("interface.messages.postal_address"),
       other: T("interface.messages.other"),
-    };
-    const methods = {
-      whatsapp: "WhatsApp",
-      sms: "SMS",
-      email: T("interface.messages.email"),
-      postal: T("interface.messages.postal"),
-      manual: T("interface.messages.manual"),
     };
     for (const c of contacts) {
       const card = R.dom("article", {
@@ -1657,7 +1827,7 @@
           {},
           [
             types[c.contact_type] || c.contact_type,
-            methods[c.preferred_method],
+            contactMethodLabel(c.is_household_primary && h.invitation_method || c.preferred_method),
             c.language_code?.toUpperCase(),
           ]
             .filter(Boolean)
@@ -1738,19 +1908,18 @@
         method === "email" &&
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(detail)) ||
       (type === "phone" &&
-        ["sms", "whatsapp"].includes(method) &&
+        ["messages", "sms", "whatsapp"].includes(method) &&
         /^\+?[\d .()/-]+$/.test(detail) &&
         detail.replace(/\D/g, "").length >= 5)
     );
   }
-  function hasPrimaryGuestDelivery(guest) {
-    const method = guest.preferred_contact_method;
+  function hasPrimaryGuestDelivery(guest, method = guest.preferred_contact_method) {
     return method === "email"
       ? validPrimaryDelivery("email", method, guest.email)
       : validPrimaryDelivery("phone", method, guest.mobile);
   }
   let contactPickerSequence = 0;
-  function contactGuestPicker(h, onSelect) {
+  function contactGuestPicker(h, onSelect, getOverride) {
     const picker = disclosure(
       T("From guest list"),
       "contact-guest-search primary-picker-section",
@@ -1823,7 +1992,7 @@
         const household = store.households.find(
           (source) => source.id === g.household_id,
         );
-        const eligible = hasPrimaryGuestDelivery(g);
+        const eligible = hasPrimaryGuestDelivery(g, getOverride() || g.preferred_contact_method);
         const button = R.dom("button", {
           type: "button",
           class: "contact-guest-option",
@@ -1859,6 +2028,7 @@
         picker.querySelector("summary").focus();
       }
     });
+    picker.refresh = renderResults;
     search.addEventListener("input", renderResults);
     picker.addEventListener("toggle", () => {
       if (picker.open) {
@@ -1913,30 +2083,22 @@
         ...languages(c.language_code),
       ],
     );
-    const method = field(
-      f,
-      T("interface.messages.preferred_delivery_method"),
-      c.preferred_method,
-      [
-        ["", T("interface.messages.unspecified")],
-        ["whatsapp", "WhatsApp"],
-        ["sms", "SMS"],
-        ["email", T("interface.messages.email")],
-        ...(primaryOnly
-          ? []
-          : [
-              ["postal", T("interface.messages.postal")],
-              ["manual", T("interface.messages.manual")],
-            ]),
-      ],
-    );
+    const method = contactFormat((...args) => field(f, ...args), c.preferred_method, !primaryOnly);
+    function checkType() {
+      const selected = method.read();
+      const compatible = !selected || selected === "manual" || type.value === window.RSVP_INVITATION_TEXT.contactType(selected);
+      method.select.setCustomValidity(compatible ? "" : T("Matching contact details required"));
+    }
+    method.select.addEventListener("change", checkType);
+    type.addEventListener("change", checkType);
+    checkType();
     return () => ({
       guest_id: c.guest_id || null,
       contact_name: name.value.trim(),
       contact_type: type.value,
       contact_value: value.value.trim(),
       language_code: lang.value || null,
-      preferred_method: method.value || null,
+      preferred_method: method.read(),
       is_primary: !!c.is_primary,
     });
   }
@@ -1969,6 +2131,7 @@
       class: "household-primary-picker edit-only hidden",
     });
     const choice = R.dom("input", { type: "hidden" });
+    const picker = { row, panel, value: choice };
     const current = householdPrimaryContact(h);
     const saved = JSON.stringify(
       current
@@ -1983,7 +2146,7 @@
     function update(next) {
       choice.value = JSON.stringify(next);
       choice.dispatchEvent(new Event("change", { bubbles: true }));
-      row.querySelector("button")?.focus({ preventScroll: true });
+      row.querySelector("button")?.focus();
     }
     function render() {
       const draft = JSON.parse(choice.value);
@@ -1996,6 +2159,7 @@
         : contact
           ? contactName(contact)
           : "";
+      picker.refresh = null;
       panel.replaceChildren();
       panel.classList.add("hidden");
       row.replaceChildren(choice, R.dom("strong", {}, title));
@@ -2045,6 +2209,7 @@
         return;
       }
       button.setAttribute("aria-expanded", "true");
+      const getOverride = () => picker.override?.();
       const draft = JSON.parse(choice.value);
       const selected =
         draft.primary_contact ||
@@ -2065,57 +2230,39 @@
         store.contacts.filter((c) => c.household_id === h.id && !c.archived_at),
         "contact_name",
       );
-      for (const [name, delivery, next] of [
-        ...members.map((g) => [
-          guestName(g),
-          hasPrimaryGuestDelivery(g)
-            ? { preferred_method: g.preferred_contact_method }
-            : null,
-          { primary_guest_id: g.id },
-        ]),
-        ...savedContacts.map((c) => [
-          contactName(c),
-          validPrimaryDelivery(
-            c.contact_type,
-            c.preferred_method,
-            c.contact_value,
-          )
-            ? c
-            : null,
-          { primary_contact_id: c.id },
-        ]),
-      ]) {
-        const option = R.dom("button", {
-          type: "button",
-          class: "contact-guest-option",
-          disabled: !delivery,
-        });
-        option.append(
-          R.dom("strong", {}, name),
-          R.dom(
-            "small",
-            {},
-            delivery
-              ? contactMethodLabel(delivery.preferred_method)
-              : T("Matching contact details required"),
-          ),
-        );
-        option.addEventListener("click", () => update(next));
-        choices.append(option);
+      function renderChoices() {
+        choices.replaceChildren();
+        const override = getOverride();
+        function addOption(name, method, next) {
+          const option = R.dom("button", {
+            type: "button",
+            class: "contact-guest-option",
+            disabled: !method,
+          });
+          option.append(
+            R.dom("strong", {}, name),
+            R.dom("small", {}, method ? contactMethodLabel(method) : T("Matching contact details required")),
+          );
+          option.addEventListener("click", () => update(next));
+          choices.append(option);
+        }
+        for (const g of members) {
+          const method = override || g.preferred_contact_method;
+          addOption(guestName(g), hasPrimaryGuestDelivery(g, method) && method, { primary_guest_id: g.id });
+        }
+        for (const c of savedContacts) {
+          const method = override || c.preferred_method;
+          addOption(contactName(c), validPrimaryDelivery(c.contact_type, method, c.contact_value) && method, { primary_contact_id: c.id });
+        }
+        if (!choices.childElementCount)
+          choices.append(R.dom("p", { class: "micro" }, T("No household contacts to choose from.")));
       }
-      if (!choices.childElementCount)
-        choices.append(
-          R.dom(
-            "p",
-            { class: "micro" },
-            T("No household contacts to choose from."),
-          ),
-        );
+      renderChoices();
       household.append(choices);
       const guests = contactGuestPicker(h, (guest) => {
-        if (hasPrimaryGuestDelivery(guest))
+        if (hasPrimaryGuestDelivery(guest, getOverride() || guest.preferred_contact_method))
           update({ primary_guest_id: guest.id });
-      });
+      }, getOverride);
       const create = disclosure(T("New contact"), "primary-picker-section");
       const editor = managementForm(),
         values = contactFields(editor, h, selected, true);
@@ -2123,7 +2270,7 @@
         "p",
         { class: "micro span-2" },
         T(
-          "Use Email with an email address, or SMS or WhatsApp with a phone number.",
+          "Photo & Text and Text-Only use a mobile number. Email uses an email address.",
         ),
       );
       const use = R.dom(
@@ -2135,10 +2282,15 @@
         const contact = values();
         use.disabled = !validPrimaryDelivery(
           contact.contact_type,
-          contact.preferred_method,
+          getOverride() || contact.preferred_method,
           contact.contact_value,
         );
       }
+      picker.refresh = () => {
+        renderChoices();
+        if (guests.open) guests.refresh();
+        check();
+      };
       editor.append(hint);
       editor.addEventListener("input", check);
       editor.addEventListener("change", check);
@@ -2157,16 +2309,18 @@
       );
       cancel.addEventListener("click", () => {
         render();
-        row.querySelector("button")?.focus({ preventScroll: true });
+        row.querySelector("button")?.focus();
       });
       formActions(editor, use, cancel);
       create.append(editor);
       panel.append(household, guests, create);
       panel.classList.remove("hidden");
+      household.querySelector("summary")?.focus();
+      panel.scrollIntoView({ block: "nearest" });
     }
     choice.addEventListener("change", render);
     render();
-    return { row, panel, value: choice };
+    return picker;
   }
   const logCategories = {
     households: "Households",
@@ -2385,27 +2539,38 @@
     content.append(technical);
     return content;
   }
+  const invitationCodes = window.RSVP_ADMIN_INVITATION_CODES.create({
+    R, T, logDateBoundary, logTime, contactMethodLabel,
+    active: () => activeTab === "settings" && activeSettingsTab === "logs" &&
+      currentActor(eventDataActor) && can("full") && !$("invitationCodesPanel").hidden,
+    openHousehold: (id, status) => openHouseholdRecord(id, status),
+  });
+  function loadLogTab() {
+    if (!can("full")) return;
+    if (!$("invitationCodesPanel").hidden) return invitationCodes.load();
+    invitationCodes.clear();
+    return loadLogs(true);
+  }
+  function logTime(value) {
+    const date = new Date(value);
+    const time = R.dom("time", {}, window.RSVP_ADMIN_PREFERENCES.formatDate(
+      date,
+      window.RSVP_I18N?.language || "en",
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      { timeStyle: "medium" },
+    ));
+    time.dateTime = date.toISOString();
+    return time;
+  }
   function renderLogs() {
     const box = $("logRows");
     box.replaceChildren();
     for (const e of logEntries) {
       const d = R.dom("details", { class: "log-entry" });
       const summary = R.dom("summary");
-      const date = new Date(e.occurred_at);
-      const timestamp = date.toISOString();
+      const time = logTime(e.occurred_at);
       const details = e.details || {};
       const activity = logSummary(e, details);
-      const time = R.dom(
-        "time",
-        {},
-        window.RSVP_ADMIN_PREFERENCES.formatDate(
-          date,
-          window.RSVP_I18N?.language || "en",
-          Intl.DateTimeFormat().resolvedOptions().timeZone,
-          { timeStyle: "medium" },
-        ),
-      );
-      time.dateTime = timestamp;
       const subject = R.dom("span", { class: "log-subject" });
       subject.append(R.dom("strong", {}, activity.title));
       if (activity.context) subject.append(R.dom("small", { class: "muted" }, activity.context));
@@ -2417,7 +2582,7 @@
       }
       if (e.actor && (e.actor_user_id || !["Guest", "Guest / system"].includes(e.actor)))
         summary.append(R.dom("span", { class: "log-actor" }, e.actor));
-      d.append(summary, renderLogDetails(e, details, timestamp));
+      d.append(summary, renderLogDetails(e, details, time.dateTime));
       box.append(d);
     }
     if (!logEntries.length)
@@ -2513,6 +2678,7 @@
     window.RSVP_ADMIN_INVITATION_TEMPLATES.create({
       R,
       T,
+      actionGlyph,
       getStore: () => store,
       can,
       languages,
@@ -2557,33 +2723,8 @@
   });
   function householdSummary(h, guests, primaryGuest) {
     const active = guests.filter((g) => !g.archived_at).length;
-    const descendants = store.households.filter(
-      (x) => !x.archived_at && isDescendantOf(x.id, h.id),
-    );
-    const nestedGuests = store.guests.filter(
-      (g) => !g.archived_at && descendants.some((x) => x.id === g.household_id),
-    ).length;
     return [
-      active
-        ? T(active === 1 ? "{count} guest" : "{count} guests", {
-            count: active,
-          })
-        : null,
-      descendants.length || !active
-        ? T(
-            descendants.length === 1
-              ? "{count} sub-household"
-              : "{count} sub-households",
-            { count: descendants.length },
-          ) +
-          " · " +
-          T(
-            nestedGuests === 1
-              ? "{count} guest in sub-households"
-              : "{count} guests in sub-households",
-            { count: nestedGuests },
-          )
-        : null,
+      T(active === 1 ? "{count} guest" : "{count} guests", { count: active }),
       h.language?.toUpperCase(),
       h.archived_at
         ? T("interface.messages.archived")
@@ -2605,45 +2746,98 @@
       sessionId,
     });
   }
-  function editableInvitedHousehold(householdId) {
-    if (!can("invites") || !can("households", "edit")) return null;
-    return store.households.find(item => item.id === householdId && !item.archived_at);
+  function editableHousehold(id) {
+    return can("households", "edit") && store.households.find(h => h.id === id && !h.archived_at);
+  }
+  function editableInvitedHousehold(id) {
+    return can("invites") && editableHousehold(id);
   }
   function editHouseholdFromInvites(householdId, trigger) {
-    const key = "invites-household-details", actor = user;
-    const household = editableInvitedHousehold(householdId);
-    if (!household || !trigger.isConnected || window.RSVP_POPUPS.get(key)) return;
-    const dialog = window.RSVP_POPUPS.create(key, { class: "household-details-dialog" }, trigger);
-    dialog.dataset.householdId = householdId;
-    const title = T("interface.messages.household_details") + " · " + R.householdName(household);
-    const heading = R.dom("h2", { id: key + "-heading" }, title);
+    openHouseholdEditor(householdId, trigger, true);
+  }
+  function showHouseholdDialog(dialog, title, form, panel) {
+    const heading = R.dom("h2", { id: dialog.dataset.popupKey + "-heading" }, title);
     dialog.setAttribute("aria-labelledby", heading.id);
-    const choice = householdContactChoice(household, "invite-primary-contact-picker-" + householdId);
-    const form = householdForm(household, choice, {
-      formKey: key + ":" + householdId,
-      afterSave: () => { if (dialog.open) dialog.close(); },
-    });
-    form.id = key + "-form";
+    formFeedback(form);
     form.saveActions.querySelector('button[type="submit"]').setAttribute("form", form.id);
-    form.saveActions.querySelector("[data-discard]").addEventListener("click", () => dialog.close());
+    form.addEventListener("invalid", event => {
+      for (let parent = event.target.parentElement; parent && parent !== form; parent = parent.parentElement)
+        if (parent.tagName === "DETAILS") parent.open = true;
+    }, true);
     dialog.addEventListener("close", () => {
       for (const editor of dialog.querySelectorAll("form")) window.RSVP_I18N.markClean(editor);
-      if (trigger.isConnected || activeTab !== "invites" || !currentActor(actor)) return;
-      // Saving reloads the list. Find the replacement for the old dialog trigger.
-      const row = $("inviteRows").querySelector('[data-invite-household="' + CSS.escape(householdId) + '"]');
-      const focus = [row?.querySelector(".invite-edit-household:enabled"), row?.querySelector(".invite-preview"),
-        row?.querySelector(":scope > summary"), $("inviteViewOptions")]
-        .find(control => control?.getClientRects().length);
-      focus?.focus({ preventScroll: true });
     });
-    dialog.append(heading, form, choice.panel, form.saveActions);
+    const scroll = R.dom("div", { class: "household-editor-scroll" });
+    scroll.append(form);
+    if (panel) scroll.append(panel);
+    dialog.append(heading, scroll, form.saveActions);
     $("adminApp").append(dialog);
     dialog.openInline();
     form.querySelector("input")?.focus({ preventScroll: true });
   }
+  function openHouseholdEditor(householdId, trigger, fromInvites = false) {
+    const key = fromInvites ? "invites-household-details" : "household-details", actor = user;
+    const creating = !fromInvites && householdId === null;
+    if (creating && (trigger.hidden || !can("households", "edit"))) return;
+    const household = creating ? {} : fromInvites ? editableInvitedHousehold(householdId) : editableHousehold(householdId);
+    if (!household || !trigger.isConnected || window.RSVP_POPUPS.get(key)) return;
+    const dialog = window.RSVP_POPUPS.create(key, { class: "household-details-dialog" }, trigger);
+    if (!creating) dialog.dataset.householdId = householdId;
+    const title = creating ? T("interface.messages.add_household")
+      : T("interface.messages.household_details") + " · " + R.householdName(household);
+    const choice = creating ? null : householdContactChoice(household, key + "-picker-" + householdId);
+    const form = householdForm(household, choice, {
+      formKey: key + ":" + (householdId || "new"),
+      afterSave: () => { if (dialog.open) dialog.close(); },
+    });
+    form.id = fromInvites ? key + "-form" : "household-form-" + (householdId || "new");
+    if (form.querySelector(".household-stays")) dialog.dataset.requiresAccommodation = "true";
+    if (creating) form.classList.add("hierarchy-create-household");
+    form.saveActions.querySelector("[data-discard]").addEventListener("click", () => {
+      if (form.getAttribute("aria-busy") !== "true") dialog.close();
+    });
+    if (!fromInvites) form.saveActions.classList.add("household-form-footer");
+    if (!fromInvites && !creating) {
+      const archive = archiveButton("households", household);
+      const remove = R.dom("button", { type: "button", class: "danger", title: T("Delete household") });
+      remove.setAttribute("aria-label", remove.title);
+      remove.setAttribute("aria-haspopup", "dialog");
+      footerAction(form, archive, T("interface.messages.archive").trim());
+      footerAction(form, remove);
+      let reviewing = false;
+      form.updateLifecycleActions = () => {
+        archive.disabled = remove.disabled = reviewing || form.hasCleanSaveChanges() || form.getAttribute("aria-busy") === "true";
+      };
+      remove.addEventListener("click", async () => {
+        if (remove.disabled || !editableHousehold(householdId) || form.hasCleanSaveChanges()) return;
+        reviewing = true;
+        form.updateLifecycleActions();
+        try {
+          await householdRecords.preview(household, remove, form);
+        } catch (error) {
+          if (dialog.open) formFeedback(form, "error", T(R.safeError(error)));
+        } finally {
+          reviewing = false;
+          form.updateLifecycleActions();
+        }
+      });
+    }
+    dialog.addEventListener("close", () => {
+      if (trigger.isConnected || activeTab !== (fromInvites ? "invites" : "households") || !currentActor(actor)) return;
+      const row = fromInvites
+        ? $("inviteRows").querySelector('[data-invite-household="' + CSS.escape(householdId) + '"]')
+        : $("householdRows").querySelector('[data-household-id="' + CSS.escape(householdId) + '"]');
+      const focus = [row?.querySelector(fromInvites ? ".invite-edit-household:enabled" : ".household-pencil:enabled"),
+        row?.querySelector(".invite-preview"), row?.querySelector(":scope > summary"),
+        $(fromInvites ? "inviteViewOptions" : "householdsActive")].find(control => control?.getClientRects().length);
+      focus?.focus({ preventScroll: true });
+    });
+    showHouseholdDialog(dialog, title, form, choice?.panel);
+  }
   const invitesView = window.RSVP_ADMIN_INVITES.create({
     R,
     T,
+    foodItemName,
     getStore: () => store,
     getOverviewStore,
     getActor: () => user?.id || null,
@@ -2651,7 +2845,8 @@
     getSelectAllControl: () => bulkInvitesView.selectAllControl(),
     clearSelection: () => bulkInvitesView.clearSelection({ focus: false }),
     getSentState: id => bulkInvitesView.sentState(id),
-    householdActions: id => bulkInvitesView.householdActions(id),
+    householdActions: (id, override) => bulkInvitesView.householdActions(id, override),
+    invitationChoices,
     actionGlyph,
     retrySent: id => bulkInvitesView.retrySent(id),
     onVisibleHouseholds: ids => { bulkInvitesView.syncVisible(ids); bulkInvitesView.render(); },
@@ -2716,6 +2911,9 @@
     getListContext: () => invitesView.listContext(),
     followUp: (kind, id, trigger) => invitesView.followUp(kind, id, trigger),
     foodAccessForSelection: (ids, trigger) => foodAccess.open(trigger, undefined, new Set(ids)),
+    accommodationForSelection: (ids, trigger) => accommodation.openManage({
+      ids: new Set(ids), trigger, title: T("interface.messages.invites_count_selected", { count: ids.length }),
+    }),
     exportResponses: ids => invitesView.exportResponses(ids),
     onSelectionChange: () => invitesView.render(),
   });
@@ -2746,6 +2944,7 @@
     settingsHost: $("photoSharingSettings"),
     guestOptionsHost: $("photoGuestSettings"),
     reviewHost: $("photoReviewHost"),
+    reviewEnabled: () => store.settings?.photos_enabled !== false,
     activityHost: photoActivityHost,
     getActor: () => currentActor(user) ? user.id : null,
     onQueueChange: counts => adminActivity?.update("photos", counts),
@@ -2898,28 +3097,117 @@
     host.prepend(form);
     input.focus();
   }
+  function householdContactInfo(h) {
+    const primary = householdPrimaryGuest(h), saved = householdPrimaryContact(h);
+    const name = primary ? [primary.first_name, primary.last_name].filter(Boolean).join(" ")
+      : saved?.contact_name || saved?.contact_value;
+    const channel = h.invitation_method || window.RSVP_ADMIN_OVERVIEW.invitationService(saved, primary);
+    const value = saved?.contact_value || (channel === "email" ? primary?.email : primary?.mobile)
+      || primary?.phone || primary?.email;
+    return { primary, saved, name, channel, caption: [name, value !== name && value].filter(Boolean).join(" · ") };
+  }
+  function householdDetails(h, guests, contact = householdContactInfo(h), reveal = false) {
+    const label = T("interface.messages.household_details");
+    const editor = h.archived_at ? disclosure(label, "household-inline-editor")
+      : R.dom("details", { class: "household-inline-editor household-list" });
+    if (!h.archived_at) editor.append(householdListHeading(label, contact.caption));
+    editor.dataset.householdDetailKey = "household-details:" + h.id;
+    setDisclosure(editor, editor.dataset.householdDetailKey, !!h.archived_at, reveal);
+    const summary = R.dom("div", { class: "household-compact-reading" });
+    function line(label, text) {
+      if (!text) return;
+      const row = R.dom("div", { class: "household-reading-line" });
+      row.append(R.dom("small", { class: "muted" }, label), R.dom("span", {}, text));
+      summary.append(row);
+    }
+    line(T("Primary household contact"), contact.caption);
+    line(T("Invitation format"), contactMethodLabel(contact.channel));
+    line(T("interface.messages.household_language"), languages(h.language).find(([key]) => key === h.language)?.[1] || h.language);
+    line(T("interface.messages.relation_group"), [groupLabel(h.planning_group_id),
+      store.relationGroups.find(g => g.id === h.relation_group_id)?.name,
+      R.householdName(store.households.find(parent => parent.id === h.parent_id))].filter(Boolean).join(" → "));
+    line(T("interface.messages.household_landline"), h.phone);
+    line(T("interface.messages.postal_address"), h.postal_address);
+    const descendants = store.households.filter(x => !x.archived_at && isDescendantOf(x.id, h.id));
+    if (descendants.length) {
+      const count = store.guests.filter(g => !g.archived_at && descendants.some(x => x.id === g.household_id)).length;
+      line(T("interface.messages.child_households"),
+        T(descendants.length === 1 ? "{count} sub-household" : "{count} sub-households", { count: descendants.length })
+          + " · " + T(count === 1 ? "{count} guest in sub-households" : "{count} guests in sub-households", { count }));
+    }
+    if (can("invites")) {
+      const members = guests.filter(g => !g.archived_at);
+      const invited = [], meals = [];
+      const food = can("food") && h.food && window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.foodAccess(h, store);
+      for (const session of ordered(store.sessions.filter(s => s.is_active), "name")) {
+        const assigned = store.defaults.find(d => d.household_id === h.id && d.session_id === session.id)?.is_invited;
+        const included = members.filter(g => store.overrides.find(o =>
+          o.guest_id === g.id && o.session_id === session.id)?.is_invited ?? assigned);
+        if (!included.length && (members.length || !assigned)) continue;
+        const partial = included.length !== members.length;
+        invited.push(session.name + (partial ? " (" + included.map(g => g.first_name).join(", ") + ")" : ""));
+        if (food && session.food_mode !== "none" && food.choice(session, true).initial) meals.push(session.name);
+      }
+      line(T("Sessions"), invited.join(" · ") || T("None"));
+      if (can("food")) line(T("food.messages.food_access"), meals.join(" · ") ||
+        (food && !store.sessions.length ? T("Event menu") : T("None")));
+    }
+    const stays = accommodation.summary(h);
+    if (!h.archived_at && accommodation.canView()) {
+      const access = store.locations.filter(v => !v.archived_at && v.accommodation_enabled &&
+        h.accommodation_venues?.includes(v.id)).map(v => v.name);
+      line(T("Accommodation access"), access.join(" · ") || T("None"));
+      const manage = R.dom("button", { type: "button", class: "text-button" }, T("Manage access"));
+      manage.setAttribute("aria-haspopup", "dialog");
+      manage.addEventListener("click", () => accommodation.openManage({
+        ids: new Set([h.id]), title: R.householdName(h), trigger: manage,
+      }));
+      summary.lastElementChild.lastElementChild.append(" · ", manage);
+    }
+    if (stays) {
+      line(T("Accommodation"), stays);
+      summary.lastElementChild.lastElementChild.dataset.householdStay = h.id;
+    }
+    line(T("interface.messages.household_notes"), h.notes);
+    editor.append(summary);
+    if (!h.archived_at) {
+      const contacts = contactSection(h, contact.primary, contact.name);
+      if (contacts) {
+        const details = disclosure(T("Contacts"), "household-contact-list");
+        details.append(contacts);
+        editor.append(details);
+      }
+      if (can("invites") && store.queue.some(q => q.household_id === h.id)) editor.append(deliverySection(h));
+    }
+    return editor;
+  }
+  function openHouseholdRecord(id, status) {
+    if (!can("full") || !can("households")) return;
+    tab("households");
+    return householdRecords.reveal(id, status);
+  }
   function renderHouseholds() {
+    const householdCount = count => count === 1 ? T("1 household") : T("interface.messages.count_households", { count });
     const box = $("householdRows");
     box.replaceChildren();
     const search = $("householdSearch").value.trim().toLowerCase();
-    const all = store.households.filter(
-      (h) => $("showArchived").checked || !h.archived_at,
-    );
+    box.dataset.search = $("householdSearch").value;
+    const all = store.households.filter(h => !h.archived_at);
     const byId = new Map(all.map((h) => [h.id, h]));
+    const contacts = new Map(all.map(h => [h.id, householdContactInfo(h)]));
+    const contactMatch = h => !!search && contacts.get(h.id).caption.toLowerCase().includes(search);
     // Extending an invitation only opens the new questions. Additions
     // still require an organizer correction from the RSVP popup.
     const submitted = new Set(store.submissions.map(s => s.household_id));
-    const householdsWithoutReplies = new Set(all.filter(h => !h.archived_at &&
-      h.rsvp_state === "open" && !h.latest_rsvp_submission_id &&
-      !h.rsvp_submitted_at && !submitted.has(h.id)).map(h => h.id));
+    const householdsWithoutReplies = new Set(all.filter(h => acceptsNewGuests(h, submitted.has(h.id))).map(h => h.id));
     const matched = new Set(
       all
         .filter((h) => {
-          const guests = store.guests.filter((g) => g.household_id === h.id);
-          return [
+          const guests = store.guests.filter((g) => g.household_id === h.id && !g.archived_at);
+          return contactMatch(h) || [
             R.householdName(h),
             h.language,
-            ...guests.map((g) => [g.first_name, g.last_name].join(" ")),
+            ...guests.map(guestSearchName),
           ]
             .join(" ")
             .toLowerCase()
@@ -2959,9 +3247,7 @@
         R.dom(
           "small",
           { class: "tree-count" },
-          T("interface.messages.count_households", {
-            count: groupHouseholds.length,
-          }),
+          householdCount(groupHouseholds.length),
         ),
       );
       groupSection.append(heading);
@@ -2993,9 +3279,9 @@
                 await savePlanning(config);
                 await reload();
               },
-              topIndex + direction < 0 ||
+              !!search || topIndex + direction < 0 ||
                 topIndex + direction >= planningConfiguration().groups.length,
-              "edit-only",
+              "edit-only group-order",
             ),
           );
         topActions.append(
@@ -3102,7 +3388,7 @@
           R.dom(
             "small",
             { class: "tree-count" },
-            T("interface.messages.count_households", { count: members.length }),
+            householdCount(members.length),
           ),
         );
         groupBox.append(groupTitle);
@@ -3133,42 +3419,11 @@
                     });
                     await reload();
                   },
-                  groups.indexOf(groupId) + direction < 0 ||
+                  !!search || groups.indexOf(groupId) + direction < 0 ||
                     groups.indexOf(groupId) + direction >= groups.length,
-                  "edit-only",
+                  "edit-only group-order",
                 ),
               );
-          groupActions.append(
-            iconAction(
-              "add",
-              T("interface.messages.add_household"),
-              () => {
-                groupBox.open = true;
-                const old = groupBody.querySelector(
-                  ".hierarchy-create-household",
-                );
-                if (old) {
-                  old.querySelector("input")?.focus();
-                  return;
-                }
-                const form = householdForm({
-                  planning_group_id: groupKey,
-                  relation_group_id: groupId || null,
-                  language: store.settings?.default_language || "en",
-                });
-                form.dataset.formKey =
-                  "household:new:" + groupKey + ":" + groupId;
-                form.classList.add("hierarchy-create-household");
-                form
-                  .querySelector("[data-discard]")
-                  ?.addEventListener("click", () => form.remove());
-                groupBody.prepend(form);
-                form.querySelector("input")?.focus();
-              },
-              false,
-              "edit-only",
-            ),
-          );
           if (relation) {
             groupActions.append(
               iconAction(
@@ -3231,13 +3486,13 @@
           if (visited.has(h.id) || !visible.has(h.id)) return;
           visited.add(h.id);
           const children = ordered(
-            members.filter((m) => m.parent_id === h.id && m.id !== h.id),
+            members.filter((m) => m.parent_id === h.id && m.id !== h.id && visible.has(m.id)),
             "household_name",
           );
-          const nested = children.some((c) => visible.has(c.id));
           // Every household can expand to show and edit its individual guests.
           const node = R.dom("details", { class: "household-tree-node" });
           node.dataset.treeKey = "household:" + h.id;
+          node.dataset.householdId = h.id;
           setDisclosure(node, node.dataset.treeKey, false, !!search);
           const card = R.dom("summary", { class: "household-node" });
           const primary = R.dom("div", { class: "household-node-main" });
@@ -3250,71 +3505,23 @@
             ),
           );
           const guests = store.guests.filter((g) => g.household_id === h.id);
-          const primaryGuest = householdPrimaryGuest(h),
-            savedContact = householdPrimaryContact(h);
+          const contact = contacts.get(h.id);
           info.append(
             R.dom(
               "small",
               { class: "muted" },
-              householdSummary(h, guests, primaryGuest || savedContact),
+              householdSummary(h, guests, contact.primary || contact.saved),
             ),
           );
           primary.append(info);
           const actions = R.dom("div", { class: "household-actions" });
-          const editor = disclosure(T("interface.messages.household_details"));
-          editor.classList.add("household-inline-editor");
-          editor.dataset.householdDetailKey = "household-details:" + h.id;
-          setDisclosure(editor, editor.dataset.householdDetailKey);
-          const primaryName = primaryGuest
-            ? [primaryGuest.first_name, primaryGuest.last_name].filter(Boolean).join(" ") || T("interface.messages.unnamed_guest")
-            : savedContact?.contact_name || savedContact?.contact_value || "";
-          const detailHeading = editor.querySelector("summary");
-          const contactValue = savedContact?.contact_value || primaryGuest?.mobile || primaryGuest?.phone || primaryGuest?.email || "";
-          const channel = savedContact ? primaryContactChannel(savedContact) : primaryGuest?.preferred_contact_method;
-          const caption = R.dom("small", { class: "primary-contact-summary muted" });
-          if (primaryName) caption.append(R.dom("span", { "aria-hidden": "true" }, "✓"), R.dom("span", {}, primaryName));
-          if (primaryName && contactValue && contactValue !== primaryName) caption.append(R.dom("span", {}, contactValue));
-          if (primaryName && channel) caption.append(R.dom("span", {}, "(" + (contactMethodLabel(channel) || channel) + ")"));
-          let offersFood = h.food;
-          detailHeading.append(caption);
-          const summary = R.dom("div", { class: "household-compact-reading view-only" });
-          function compactLine(values, separator) {
-            const parts = values.filter(Boolean);
-            if (!parts.length) return;
-            const line = R.dom("div", { class: "household-reading-line" });
-            parts.forEach((value, index) => {
-              if (index) line.append(R.dom("span", { "aria-hidden": "true" }, separator));
-              line.append(R.dom("span", {}, value));
-            }); summary.append(line);
-          }
-          compactLine([h.postal_address, h.phone], "-");
-          compactLine([groupLabel(h.planning_group_id), store.relationGroups.find(g => g.id === h.relation_group_id)?.name, R.householdName(store.households.find(parent => parent.id === h.parent_id)) || T("None (top level)")], "→");
-          if (can("invites")) {
-            const invited = ordered(store.sessions.filter(session => session.is_active), "name").filter(session => guests.some(guest => !guest.archived_at && (store.overrides.find(o => o.guest_id === guest.id && o.session_id === session.id)?.is_invited ?? store.defaults.find(d => d.household_id === h.id && d.session_id === session.id)?.is_invited)));
-            if (invited.length) compactLine([T("Sessions"), invited.map(session => session.name).join(" · ")], "");
-            if (offersFood && store.sessions.length) {
-              const access = window.RSVP_ADMIN_HOUSEHOLD_SESSIONS.foodAccess(h, store);
-              offersFood = invited.some(session => session.food_mode !== "none" && access.choice(session, true).initial);
-            }
-          }
-          if (offersFood) caption.append(R.dom("span", {}, (primaryName ? "- " : "") + T("Food")));
-          if (h.notes) compactLine([h.notes], "");
-          editor.append(summary);
-          actions.append(
-            iconAction(
-              "edit",
-              T("interface.messages.edit_household") +
-                (R.householdName(h) || "household"),
-              () => {
-                node.open = true;
-                editor.open = true;
-                editor.classList.add("household-detail-editing");
-                editor.querySelector("input")?.focus();
-              },
-              false,
-              "edit-only",
-            ),
-          );
+          const editor = householdDetails(h, guests, contact, contactMatch(h));
+          const pencil = iconAction("edit", T("interface.messages.edit_household") +
+            (R.householdName(h) || T("interface.messages.unnamed_household")), () => {
+              openHouseholdEditor(h.id, pencil);
+            }, false, "edit-only household-pencil");
+          pencil.setAttribute("aria-haspopup", "dialog");
+          editor.querySelector("summary").append(pencil);
           const siblings = ordered(
             members.filter(
               (m) => m.parent_id === h.parent_id && !m.archived_at,
@@ -3322,7 +3529,7 @@
             "household_name",
           );
           const pos = siblings.findIndex((m) => m.id === h.id);
-          actions.prepend(
+          actions.append(
             btn(
               "↑",
               T("interface.messages.move_household_up"),
@@ -3332,10 +3539,8 @@
                   { p_household_id: h.id, p_direction: -1 },
                   T("interface.messages.household_order_saved"),
                 ),
-              pos <= 0 || !!h.archived_at,
+              !!search || pos <= 0,
             ),
-          );
-          actions.insertBefore(
             btn(
               "↓",
               T("interface.messages.move_household_down"),
@@ -3345,71 +3550,20 @@
                   { p_household_id: h.id, p_direction: 1 },
                   T("interface.messages.household_order_saved"),
                 ),
-              pos >= siblings.length - 1 || !!h.archived_at,
-            ),
-            actions.children[1],
-          );
-          const choice = h.archived_at ? null : householdContactChoice(h);
-          const form = householdForm(h, choice);
-          form.id = "household-form-" + h.id;
-          form.addEventListener("rsvp:form-saved", () => editor.classList.remove("household-detail-editing"));
-          form.addEventListener("click", event => { if (event.target.closest("[data-discard]")) editor.classList.remove("household-detail-editing"); });
-          editor.append(form);
-          if (choice) editor.append(choice.panel);
-          const contacts = contactSection(h, primaryGuest, primaryName);
-          const footer = form.saveActions;
-          footerAction(
-            form,
-            archiveButton("households", h),
-            T(
-              h.archived_at
-                ? "interface.messages.restore"
-                : "interface.messages.archive",
+              !!search || pos >= siblings.length - 1,
             ),
           );
-          if (h.archived_at || !store.settings?.is_published)
-            footerAction(form, deleteRecordButton("households", h));
-          if (h.archived_at) {
-            form.dataset.restoreOnly = "true";
-            for (const control of form.querySelectorAll(
-              "input,select,textarea",
-            ))
-              control.disabled = true;
-            form.cleanSaveUpdate();
-          }
-          footer.classList.add("household-form-footer", "edit-only");
-          footer
-            .querySelector('button[type="submit"]')
-            .setAttribute("form", form.id);
-          if (contacts) { contacts.classList.add("household-contact-editor"); editor.append(contacts); }
-          footer.addEventListener("click", event => { if (event.target.closest("[data-discard]")) editor.classList.remove("household-detail-editing"); });
-          editor.append(footer);
           primary.append(actions);
           card.append(primary);
           const expanded = R.dom("div", { class: "household-expanded" });
-          expanded.append(editor, buildGuestList(guests, householdsWithoutReplies));
-          if (can("invites") && store.queue.some(q => q.household_id === h.id)) expanded.append(deliverySection(h));
-          if (householdsWithoutReplies.has(h.id)) {
-            const add = disclosure(
-              T("interface.messages.add_guest"),
-              "edit-only",
-            );
-            const form = buildGuestEditor({ household_id: h.id });
-            form.classList.remove("hidden");
-            add.append(form);
-            expanded.append(add);
-          }
-          if (nested) {
+          expanded.append(editor, householdGuests(h, guests, householdsWithoutReplies, search));
+          if (children.length) {
+            const section = householdList("children", h.id, T("interface.messages.child_households"),
+              children.map(child => R.householdName(child) || T("interface.messages.unnamed_household")), !!search);
             const childList = R.dom("div", { class: "tree-children" });
-            childList.append(
-              R.dom(
-                "div",
-                { class: "guest-list-heading" },
-                T("interface.messages.child_households"),
-              ),
-            );
             children.forEach((child) => draw(child, childList, depth + 1));
-            expanded.append(childList);
+            section.append(childList);
+            expanded.append(section);
           }
           node.append(card, expanded);
           container.append(node);
@@ -4200,6 +4354,14 @@
       reload,
       show,
     });
+  const householdRecords = window.RSVP_ADMIN_HOUSEHOLD_RECORDS.create({
+    R, T, getStore: () => store, can, adminTime, managementRpc, reload, show,
+    iconAction, archiveButton, deleteRecordButton, renderTree: renderHouseholds,
+    renderDetails: householdDetails, deliverySection,
+    transfer: window.RSVP_ADMIN_HOUSEHOLD_TRANSFER.create({
+      R, T, can, getStore: () => store, languages, groupLabel, actionGlyph, managementRpc, reload, show,
+    }),
+  });
   function foodCategoryEditor(category) {
     const form = R.dom("form", {
         class: "food-category-name-form hidden edit-only",
@@ -4925,6 +5087,7 @@
     if (!keepEventDraft($("planningConfigHost").querySelector("form"))) planningView.render();
     if (!keepEventDraft($("eventFeaturesHost").querySelector("form"))) featuresView.render();
     if (!keepEventDraft($("eventSettingsForm"))) renderEventSettings();
+    else renderEventSchedule();
     compactRead.apply(can("settings", "edit"));
     $("guestNamesHost").hidden = true;
     renderGuestResponseDisplay();
@@ -4967,6 +5130,26 @@
     toggle.setCustomValidity(toggle.checked && !$("settingFoodDeadline").value
       ? T("Default food deadline") + " · " + T("Invalid date and time.") : "");
   }
+  function hasEventDate(schedule) {
+    return schedule ? schedule.days.length > 0 : !!store.settings?.event_date;
+  }
+  function renderEventSchedule() {
+    const schedule = window.RSVP_PLACEHOLDERS.eventSchedule(store);
+    const dates = $("settingSessionDates"), defaults = $("settingDefaults");
+    dates.hidden = !schedule;
+    dates.classList.toggle("hidden", !schedule);
+    $("settingDateRange").textContent = schedule ? compactRead.eventDates(schedule) : "";
+    $("settingDateHint").textContent = schedule?.days.length ? T("interface.messages.event_dates_from_sessions") : "";
+    for (const id of ["settingDate", "settingTime"]) {
+      $(id).closest("label").classList.toggle("hidden", !!schedule);
+      $(id).disabled = !!schedule;
+    }
+    defaults.querySelector("summary").classList.toggle("hidden", !schedule);
+    if (defaults.classList.toggle("session-defaults", !!schedule) && defaults.dataset.mode !== "sessions")
+      defaults.open = false;
+    if (!schedule) defaults.open = true;
+    defaults.dataset.mode = schedule ? "sessions" : "manual";
+  }
   function renderEventSettings() {
     const form = $("eventSettingsForm"), e = store.settings || {};
     if (!form.saveActions) {
@@ -4977,6 +5160,7 @@
     $("settingName").value = e.event_name || "";
     $("settingDate").value = e.event_date || "";
     $("settingTime").value = e.event_time || "";
+    renderEventSchedule();
     $("settingOrganizerName").value = e.organizer_name || "";
     $("settingOrganizerEmail").value = e.organizer_email || "";
     $("settingOrganizerPhone").value = e.organizer_phone || "";
@@ -5001,8 +5185,11 @@
     }
     const settings = {
       event_name: $("settingName").value.trim(),
-      event_date: $("settingDate").value || null,
-      event_time: $("settingTime").value || null,
+      // Hidden single-session values remain untouched if another session is added.
+      ...($("settingDate").disabled ? {} : {
+        event_date: $("settingDate").value || null,
+        event_time: $("settingTime").value || null,
+      }),
       organizer_name: $("settingOrganizerName").value.trim() || null,
       organizer_email: $("settingOrganizerEmail").value.trim() || null,
       organizer_phone: $("settingOrganizerPhone").value.trim() || null,
@@ -5079,6 +5266,10 @@
       "textarea",
     );
     window.RSVP_PLACEHOLDER_HELP.attach(notes, { R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens("venue") });
+    const stay = store.settings?.accommodation_enabled
+      ? field(f, T("Offer accommodation assistance at this venue"), !!v.accommodation_enabled, null, "checkbox")
+      : null;
+    stay?.closest("label").classList.add("span-2");
     const archived = field(
       f,
       T("interface.messages.archived_venue"),
@@ -5103,6 +5294,7 @@
             map_url: map.value.trim(),
             notes: notes.value.trim(),
             archived: archived.checked,
+            ...(stay ? { accommodation_enabled: stay.checked } : {}),
           },
         }, revision),
     );
@@ -5118,12 +5310,35 @@
       food.addEventListener("click", () => venueFoodDialog(v, food));
       footer.append(food);
     }
+    if (v.id && !v.archived_at && v.accommodation_enabled && accommodation.canView())
+      footer.append(manageAccommodationButton(form, v));
     const archiveLabel = archived.closest("label");
     archiveLabel.classList.add("checkbox-label");
     archiveLabel.prepend(archived);
     footer.append(archiveLabel);
     form.append(footer);
     return form;
+  }
+  function sessionHouseholds(session) {
+    const present = new Set(store.guests.filter(g => !g.archived_at &&
+      window.RSVP_ADMIN_OVERVIEW.invitedTo(store, g, session)).map(g => g.household_id));
+    return ordered(store.households.filter(h => !h.archived_at && present.has(h.id)), "household_name");
+  }
+  function accommodationVenue(session) {
+    return session.id && session.is_active && accommodation.canView() &&
+      store.locations.find(v => v.id === session.location_id && v.accommodation_enabled && !v.archived_at);
+  }
+  function manageAccommodationButton(form, location, session) {
+    const manage = R.dom("button", { type: "button", class: "btn secondary" }, T("Manage accommodation"));
+    manage.setAttribute("aria-haspopup", "dialog");
+    manage.addEventListener("click", () => {
+      if (form.hasCleanSaveChanges?.()) return show(T("Save or cancel your changes first."));
+      accommodation.openManage({
+        trigger: manage, venueId: location.id, title: session ? session.name : location.name,
+        ids: session ? new Set(sessionHouseholds(session).map(h => h.id)) : undefined,
+      });
+    });
+    return manage;
   }
   function sessionFoodFields(form, s, venue, zone) {
     if (!can("food", "edit") || !store.settings?.food_enabled) return () => ({});
@@ -5321,7 +5536,7 @@
     updateDeadline();
     f.append(schedule, options);
     const foodValues = sessionFoodFields(f, s, venue, zone);
-    return saveForm(
+    const form = saveForm(
       f,
       s.id
         ? T("Save")
@@ -5343,6 +5558,9 @@
           },
         }, revision),
     );
+    const location = accommodationVenue(s);
+    if (location) form.querySelector(".form-actions").append(manageAccommodationButton(form, location, s));
+    return form;
   }
   function recoverAssignmentFocus(trigger) {
     const recordKey = trigger.closest("form")?.dataset.formKey;
@@ -5359,8 +5577,7 @@
     empty,
     drawChoices,
     saveChanges,
-    foodHouseholds = null,
-    foodSession = null,
+    session = null,
     trigger,
   }) {
     if (
@@ -5411,8 +5628,8 @@
     form.append(selectAllLabel, list, status, footer);
     const heading = R.dom("h2", { id: key + ":heading" }, label);
     dialog.append(heading, form);
-    const updateFood = foodHouseholds
-      ? sessionFoodTab(dialog, heading, form, foodHouseholds, foodSession, trigger, closeDialog)
+    const updateTabs = session
+      ? sessionAccessTabs(dialog, heading, form, session, trigger, closeDialog)
       : null;
     const assigned = new Set();
     const updateSelection = () => {
@@ -5423,7 +5640,7 @@
       selectAll.checked = !!editable.length && count === editable.length;
       selectAll.indeterminate = count > 0 && count < editable.length;
       save.disabled = busy || !dirty;
-      updateFood?.(dirty, busy);
+      updateTabs?.(dirty, busy);
     };
     const checks = [];
     drawChoices(
@@ -5485,21 +5702,63 @@
     dialog.openInline();
     (editable.length ? selectAll : cancel).focus();
   }
-  function sessionFoodTab(dialog, heading, invitationForm, households, session, trigger, closeDialog) {
-    const separate = session.food_mode === "separate";
-    const answers = new Map((store.sessionFood || []).filter(row => row.session_id === session.id)
-      .map(row => [row.household_id, row]));
+  function sessionAccessTabs(dialog, heading, invitationForm, session, trigger, closeDialog) {
+    const food = session.food_mode !== "none" && foodAccess.canView();
+    const venue = accommodationVenue(session);
+    if (!food && !venue) return;
+    const households = sessionHouseholds(session);
     const key = dialog.dataset.popupKey;
     const tabs = R.dom("div", { class: "translation-tabs venue-tabs" });
     tabs.setAttribute("role", "tablist");
     tabs.setAttribute("aria-labelledby", heading.id);
     const invitationTab = R.dom("button", { id: key + ":invitations", type: "button" }, T("Invitations"));
-    const foodTab = R.dom("button", { id: key + ":food", type: "button" }, T("Food"));
     // Move the existing form into the first panel so its draft survives switching tabs.
     const invitationPanel = R.dom("div", { id: key + ":invitation-panel" });
     invitationPanel.append(invitationForm);
-    const foodPanel = R.dom("div", { id: key + ":food-panel" });
-    const panels = [[invitationTab, invitationPanel], [foodTab, foodPanel]];
+    const panels = [[invitationTab, invitationPanel]];
+    const updates = [];
+    function addTab(id, title) {
+      const button = R.dom("button", { id: key + ":" + id, type: "button" }, T(title));
+      const panel = R.dom("div", { id: key + ":" + id + "-panel" });
+      panel.tabIndex = 0;
+      panels.push([button, panel]);
+      return [button, panel];
+    }
+    if (food) {
+      const [button, panel] = addTab("food", "Food");
+      updates.push(sessionFoodTab(dialog, button, panel, households.filter(h => typeof h.food === "boolean"),
+        session, trigger, closeDialog));
+    }
+    if (venue) {
+      const [button, panel] = addTab("accommodation", "Accommodation");
+      dialog.dataset.requiresAccommodation = "true";
+      const roster = R.dom("div", { class: "venue-assignment-list session-food-roster" });
+      roster.append(makeTable([T("Household"), T("Accommodation access"), T("Status")], households.map(h => {
+        const answer = store.accommodation?.find(a => a.venue_id === venue.id && a.household_id === h.id && a.eligible);
+        const allowed = h.accommodation_venues?.includes(venue.id);
+        return [R.householdName(h), T(allowed ? "food.messages.food_access_allowed" : "No access"),
+          !allowed ? "—" : answer ? T(answer.interest === "maybe" ? "Not sure yet" : answer.interest === "yes" ? "Yes" : "No") : T("Unanswered")];
+      })));
+      const pending = R.dom("p", { class: "micro" }, T("Save or cancel your invitation changes before managing accommodation."));
+      const actions = R.dom("div", { class: "venue-assignment-footer session-food-actions" });
+      const manage = R.dom("button", { class: "text-button", type: "button" }, T("Manage accommodation"));
+      manage.setAttribute("aria-haspopup", "dialog");
+      manage.addEventListener("click", () => {
+        if (manage.disabled || !accommodation.canView()) return;
+        dialog.close();
+        accommodation.openManage({ ids: new Set(households.map(h => h.id)), venueId: venue.id, title: session.name, trigger });
+      });
+      const close = R.dom("button", { class: "btn secondary", type: "button" }, T("Close"));
+      close.addEventListener("click", () => closeDialog(close, panel));
+      actions.append(manage, close);
+      panel.append(R.dom("p", { class: "micro" }, T("Access applies to all sessions at this venue.")),
+        households.length ? roster : R.dom("p", { class: "muted" }, T("No matching households.")), pending, actions);
+      updates.push((dirty, busy) => {
+        manage.disabled = busy || dirty || !households.length;
+        button.disabled = close.disabled = busy;
+        pending.hidden = !dirty;
+      });
+    }
     function select(selected) {
       for (const [button, panel] of panels) {
         const active = button === selected;
@@ -5517,8 +5776,15 @@
       panel.setAttribute("aria-labelledby", button.id);
       tabs.append(button);
     }
-    foodPanel.tabIndex = 0;
     select(invitationTab);
+    dialog.dataset.requiresHouseholdsView = "true";
+    dialog.append(tabs, ...panels.map(([, panel]) => panel));
+    return (dirty, busy) => updates.forEach(update => update(dirty, busy));
+  }
+  function sessionFoodTab(dialog, foodTab, foodPanel, households, session, trigger, closeDialog) {
+    const separate = session.food_mode === "separate";
+    const answers = new Map((store.sessionFood || []).filter(row => row.session_id === session.id)
+      .map(row => [row.household_id, row]));
     const tableWrap = R.dom("div", { class: "venue-assignment-list session-food-roster" });
     const values = households.map((h) => {
       const answer = answers.get(h.id);
@@ -5552,8 +5818,6 @@
     actions.append(manage, close);
     foodPanel.append(notice, pending, actions);
     dialog.dataset.foodAccess = "view";
-    dialog.dataset.requiresHouseholdsView = "true";
-    dialog.append(tabs, invitationPanel, foodPanel);
     return (dirty, busy) => {
       manage.disabled = dirty || busy;
       foodTab.disabled = close.disabled = busy;
@@ -5653,11 +5917,7 @@
       ),
       empty: T("interface.messages.no_households_to_manage"),
       // This roster uses saved assignments, with an individual exception winning over the household default.
-      foodSession: session,
-      foodHouseholds: session.food_mode !== "none" && foodAccess.canView()
-        ? tree.filter((h) => typeof h.food === "boolean" &&
-          guests.get(h.id)?.some((id) => overrides.get(id) ?? invited.has(h.id)))
-        : null,
+      session,
       drawChoices(list, addCheck) {
         renderInvitationHierarchy(list, tree, visible, (h, parent) => {
           const members = guests.get(h.id);
@@ -5715,8 +5975,26 @@
     sessionHouseholdDialog,
     show,
   });
+  const accommodation = window.RSVP_ADMIN_ACCOMMODATION.create({
+    R, T, can, getStore: () => store, managementRpc, show, reload,
+    ordered, planningConfiguration, groupLabel, getActor: () => currentActor(user) ? user : null,
+    onSaved(answer) {
+      const metric = guestOverview?.accommodation?.find(row =>
+        row.household_id === answer.household_id && row.venue_id === answer.venue_id);
+      if (metric) Object.assign(metric, { status: answer.status, revision: answer.revision });
+      statisticsView.refreshCounts();
+      invitesView.refreshOverviewCounts();
+      for (const item of document.querySelectorAll("[data-household-stay]")) {
+        if (item.dataset.householdStay === answer.household_id)
+          item.textContent = accommodation.summary({ id: answer.household_id });
+      }
+    },
+  });
   function renderSessions() {
+    if (!accommodation.canView())
+      for (const dialog of document.querySelectorAll("dialog[data-requires-accommodation]")) dialog.close();
     venuesView.render();
+    accommodation.render();
   }
   async function checkAccess() {
     const actor = user;
@@ -5967,8 +6245,13 @@
         if (!b.disabled) settingsTab(b.dataset.settingsTab);
       }));
     bindSectionTabs("venueWorkspaceTabs", () => A.tabAllowed("venues"));
+    bindSectionTabs("accommodationTabs", accommodation.canView);
     bindSectionTabs("settingsLanguageTabs", () => A.settingsAllowed("languages"));
     bindSectionTabs("settingsInterfaceTabs", () => A.settingsAllowed("checklist"));
+    bindSectionTabs("logTabs", () => A.settingsAllowed("logs"));
+    $("logTabs").addEventListener("click", event => {
+      if (event.target.closest('[role="tab"]')) loadLogTab();
+    });
     $("settingsToggle").addEventListener("click", () => tab("settings"));
     const logForm = $("logFilters");
     window.RSVP_ADMIN_LOG_DATES.attach(logForm, T);
@@ -6010,13 +6293,15 @@
     });
     $("logMore").addEventListener("click", () => loadLogs(false));
     $("mainSectionToggle").addEventListener("click", () => tab(lastMainTab));
+    $("householdAdd").append(actionGlyph("add"));
+    $("householdAdd").addEventListener("click", event => openHouseholdEditor(null, event.currentTarget));
+    $("householdOrder").prepend(actionGlyph("order"));
     $("expandHouseholds").addEventListener("click", () =>
       expandHouseholdTree(true),
     );
     $("collapseHouseholds").addEventListener("click", () =>
       expandHouseholdTree(false),
     );
-    $("householdSearch").addEventListener("input", renderHouseholds);
     $("inviteSearch").addEventListener("input", invitesView.render);
     document.addEventListener("rsvp:invites-appearance", () => { if (store.settings) invitesView.render(); });
     document.addEventListener("rsvp:overview-appearance", () => {
@@ -6024,7 +6309,6 @@
       statisticsView.render();
       invitesView.render();
     });
-    $("showArchived").addEventListener("change", renderHouseholds);
     function setFoodDisclosure(selector, open) {
       if (!open) R.closePopups();
       $("adminFoodList")
@@ -6216,6 +6500,7 @@
     }
     $("eventSettingsForm").addEventListener("input", validateFoodCutoff);
     $("eventSettingsForm").addEventListener("change", validateFoodCutoff);
+    $("settingDefaults").addEventListener("invalid", () => { $("settingDefaults").open = true; }, true);
     $("settingTimezone").addEventListener("change", ({ currentTarget: timezone }) => {
       for (const [id, key] of eventDeadlineFields) {
         const field = $(id), original = store.settings?.[key];
@@ -6240,17 +6525,14 @@
       }
       const ready = () =>
         store.settings?.event_name &&
-        store.settings?.event_date &&
+        hasEventDate(window.RSVP_PLACEHOLDERS.eventSchedule(store)) &&
         store.settings?.website_url &&
         store.sessions.some((x) => x.is_active) &&
         store.defaults.some((x) => x.is_invited);
       if (!ready()) {
-        show(
-          T(
-            "interface.messages.complete_the_event_name_date_website_url_active_session_and_invit",
-          ),
-          "error",
-        );
+        const schedule = window.RSVP_PLACEHOLDERS.eventSchedule(store);
+        show(T(schedule && !schedule.days.length ? "interface.messages.event_dates_incomplete"
+          : "interface.messages.complete_the_event_name_date_website_url_active_session_and_invit"), "error");
         return;
       }
       if (

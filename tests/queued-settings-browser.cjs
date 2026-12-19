@@ -80,14 +80,13 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.locator('details.template-create > summary').click();
   const newForm=page.locator('[data-form-key="invitation-template:new"]');
   assert.equal(await newForm.locator('[data-template-choice=languages] summary').innerText(),'None selected');
-  await newForm.locator('[data-template-choice=options] summary').click();
-  await newForm.locator('[data-template-choice=options] button[data-value=shortMessage]').click();
+  await newForm.getByRole('checkbox',{name:'Short Message',exact:true}).check();
   await newForm.getByRole('textbox',{name:'Short Message',exact:true}).fill('Short: {invitation_link}');
   assert.equal(await newForm.getByRole('textbox',{name:'Short Message',exact:true}).evaluate(n=>n.tagName),'INPUT');
   await newForm.locator('input[type=text]').first().fill('Second invitation');
   await newForm.locator('textarea').first().fill('A second message: {invitation_link}');
   await newForm.locator('[data-template-choice=service] summary').click();
-  await newForm.locator('[data-template-choice=service] button[data-value=manual]').click();
+  await newForm.locator('[data-template-choice=service] button[data-value=sms]').click();
   await newForm.getByRole('button',{name:'Save',exact:true}).click();
   await page.waitForFunction(()=>window.__named.length===2);
   await page.waitForFunction(()=>!document.getElementById('refreshButton').disabled);
@@ -148,6 +147,7 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.evaluate(()=>{
     fixtures.invitation_send_queue=fixtures.invitation_send_queue.filter(item=>item.household_id!==h2);
     Object.assign(contact,{mobile:'+15555550101',preferred_contact_method:null,email:null});
+    window.__named.forEach(t=>t.channels=['email']);
     window.__named.push({id:crypto.randomUUID(),revision:'messages',name:'Messages invitation',channels:['messages'],language_tags:['en'],versions:{en:{body:'Messages template: {invitation_link}'}}});
   });
   await refreshFixture(page);
@@ -157,17 +157,17 @@ const queuedRpc=client.rpc;client.rpc=async(name,args)=>{
   await page.waitForFunction(()=>fixtures.invitation_send_queue.length===1);
   await messages.locator('[data-invite-action-state]').filter({hasText:/^Draft$/}).waitFor();
   assert.equal(await picker.count(),0);
-  assert.equal(await page.evaluate(()=>fixtures.invitation_send_queue.some(item=>item.household_id===h2&&item.channel==='sms'&&item.message_body.startsWith('Messages template:'))),true);
+  assert.equal(await page.evaluate(()=>fixtures.invitation_send_queue.some(item=>item.household_id===h2&&item.channel==='messages'&&item.message_body.startsWith('Messages template:'))),true);
   await closeHouseholdPopup(messages);
   await page.locator('#settingsToggle').click();
   await selectInterfaceSettingsTab(page,'invites');
   await page.locator('#inviteScreenTabs [data-invite-screen=desktop]').click();
   await page.locator('#inviteRowsPreference input[value="1"]').check();
-  await page.locator('#inviteDefaultFields input[data-invite-default-field=recipient]').uncheck();
+  await page.locator('#inviteDefaultFields input[data-invite-default-field=householdInfo]').check();
   await page.locator('#saveInvitesAppearance').click();
   await page.locator('#invitesAppearanceStatus[data-state=saved]').waitFor({state:'attached'});
   await page.locator('#mainSectionToggle').click();
-  assert.equal(await page.locator('#inviteRows .invite-overview-recipient').count(),0);
+  assert.ok(await page.locator('#inviteRows .invite-overview-household-info').count()>0);
   await page.evaluate(()=>{fixtures.event_settings[0].is_published=true;const h=fixtures.households.find(h=>h.id===h2);fixtures.invitation_send_queue=[{id:'synthetic-draft',household_id:h.id,channel:'manual',status:'draft',revision:1,created_at:'2026-11-15T12:00:00Z',updated_at:'2026-11-15T12:00:00Z',invitation_code_snapshot:h.invite_code,recipient_snapshot:{contact_name:'Example'},message_body:'Hello synthetic guest'}]});
   await refreshFixture(page);
   await page.waitForFunction(()=>!document.getElementById('refreshButton').disabled);

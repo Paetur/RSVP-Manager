@@ -29,12 +29,11 @@
       control.append(picker);
       input.after(control);
 
-      const label = input.id === "logFrom" ? "From" : "Through";
       function refresh() {
         const iso = isoValue(input);
         input.setCustomValidity(iso === null ? T("interface.messages.log_invalid_date") : "");
         picker.value = iso || "";
-        picker.setAttribute("aria-label", T("interface.messages.log_date_calendar", { field: T(label) }));
+        picker.setAttribute("aria-label", T("interface.messages.log_date_calendar", { field: input.labels[0].textContent }));
       }
       refreshFields.push(refresh);
       refresh();

@@ -39,6 +39,9 @@ async function run(type){
     const disclosure=household.locator(':scope > .household-expanded > details').filter({has:page.locator('summary').filter({hasText:new RegExp('^'+title+'$')})}).first();
     await disclosure.evaluate(n=>n.open=true);await compact(disclosure,title);
    }
+   const children=page.locator('#householdRows .household-children').first();
+   await compact(children,'Child households');
+   await compact(children.locator('.household-guests').first(),'Guests');
    await compact(household,'Household tree row');
    await compact(group,'Relation group');
    await compact(planningGroup,'Top-level group');

@@ -39,6 +39,7 @@ function plan(files, all = false) {
     ],
     [/food-interest-reply/, "tests/food-interest-reply.cjs"],
     [/household-name/, "tests/household-name.cjs"],
+    [/household-transfer/, "tests/household-transfer.cjs"],
     [/text-placeholders|placeholder-contract/, "tests/text-placeholders.cjs"],
     [/invitation-templates/, "tests/invitation-templates.cjs"],
     [/backup-files/, "tests/backup-files.cjs"],

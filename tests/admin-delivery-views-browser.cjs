@@ -28,6 +28,7 @@ const deliveryRow=(status,h,day,suffix=status)=>({id:'view-'+suffix,household_id
 fixtures.invitation_send_queue=[deliveryRow('sent',deliveryHouseholds[0],12),deliveryRow('failed',deliveryHouseholds[0],13),deliveryRow('ready',deliveryHouseholds[0],14),deliveryRow('cancelled',deliveryHouseholds[0],15),deliveryRow('draft',deliveryHouseholds[1],14),deliveryRow('ready',fixtures.households.find(h=>h.id===archivedId),14,'archived'),deliveryRow('sent',fixtures.households.find(h=>h.id===h1),14,'guestless')];
 const readySample=fixtures.invitation_send_queue.find(row=>row.id==='view-ready');
 readySample.channel='whatsapp';
+readySample.shortcut_linked=true;
 readySample.recipient_snapshot={contact_name:'Example recipient',contact_type:'phone',contact_value:'+12025550111'};
 fixtures.invitation_deliveries=[{queue_id:'view-sent',confirmed_at:'2026-11-12T12:00:00Z',confirmed_by:h1,delivery_note:'Synthetic delivery note',recipient_snapshot:{contact_name:'Frozen recipient'},message_snapshot:{channel:'email',subject:'Frozen subject',body:'Original frozen invitation',template_snapshot_ref:'synthetic-template'}}];
 const reviewDraft=fixtures.invitation_send_queue.find(row=>row.id==='view-draft');
@@ -76,11 +77,16 @@ client.rpc=async(name,args)=>{
     assert.deepEqual(await recordIds(history), ["view-cancelled"], "a cancellation keeps its own historical status");
     assert.deepEqual(await recordIds(popup.locator('[data-invite-delivery-submenu="drafts"]')), ["view-failed"]);
     const ready = current.locator('[data-delivery-id="view-ready"]');
-    assert.match(await ready.locator(":scope > summary").textContent(), /WhatsApp · Ready/);
+    assert.match(await ready.locator(":scope > summary").textContent(), /Photo & Text · WhatsApp · Ready/);
     await ready.locator(":scope > summary").click();
     await ready.locator(".delivery-message").first().waitFor();
     assert.equal(await current.getByRole("heading", { name: "Current invitation", exact: true }).count(), 0);
     assert.ok(await ready.getByText("Edit delivery", { exact: true }).isVisible());
+    await ready.getByText("Edit delivery", { exact: true }).click();
+    assert.ok(await ready.getByLabel("Invitation format", { exact: true }).isDisabled());
+    assert.ok(await ready.getByLabel("Use WhatsApp").isDisabled());
+    assert.ok(await ready.getByText(/belongs to a Shortcuts batch/).isVisible());
+    await ready.getByText("Edit delivery", { exact: true }).click();
     assert.ok(await popup.getByRole("button", { name: "Change to Draft", exact: true }).isVisible());
     assert.equal(await ready.locator("a[href^='https://wa.me/'], .invitation-send-form").count(), 0);
     for (const name of ["Copy message", "Share invitation", "Record as sent"])
@@ -238,7 +244,7 @@ client.rpc=async(name,args)=>{
     await refreshFixture(page);
     const confirmation = history.locator('[data-delivery-log-queue-id="view-refreshed"]');
     await confirmation.getByText(/Synthetic current confirmation/).waitFor();
-    assert.match(await confirmation.innerText(), /^Recorded sent · WhatsApp · Example/);
+    assert.match(await confirmation.innerText(), /^Recorded sent · Photo & Text · WhatsApp · Example/);
     assert.equal(await confirmation.locator("summary, .delivery-message").count(), 0, "a confirmation without a stored message has no fabricated preview");
     assert.equal(await history.locator("[data-delivery-id]").count(), 0, "the confirmation avoids duplicating the current record");
     assert.deepEqual(errors, []);

@@ -162,8 +162,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.hierarchy-inline-editor,
-.hierarchy-create-household {
+.hierarchy-inline-editor {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -219,8 +218,7 @@
     width: 100%;
     justify-content: flex-end;
   }
-  .hierarchy-inline-editor,
-  .hierarchy-create-household {
+  .hierarchy-inline-editor {
     padding: 10px;
   }
   .household-toolbar .archive-toggle {
@@ -463,19 +461,245 @@
   body > .recipe-print-view { display: block; font: 16px/1.5 system-ui; color: black; background: white; }
 }
 
-/* Disclosure reads the record; its pencil explicitly opens editing. */
-.household-inline-editor:not(.household-detail-editing) > .household-details-form,
-.household-inline-editor:not(.household-detail-editing) > .household-contact-choice,
-.household-inline-editor:not(.household-detail-editing) > .household-form-footer,
-.household-inline-editor:not(.household-detail-editing) > .household-contact-editor { display: none; }
-.household-inline-editor.household-detail-editing > .view-only { display: none; }
+/* The tree displays saved details. Creation and editing share a dialog. */
+#adminApp #householdTools .small-tool { min-height: 44px; }
+.household-list-tools {
+  display: flex;
+  margin-inline-start: auto;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+#adminApp #householdAdd { width: 44px; justify-content: center; }
+#adminApp :is(#householdAdd, #householdOrder):not([hidden]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+:is(#householdAdd, #householdOrder) svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  fill: none;
+}
+#adminApp #householdOrder[aria-pressed="true"] {
+  color: var(--action-text);
+  border-color: currentColor;
+  background: var(--light);
+}
+#adminApp #householdRows:not(.show-order) :is(.group-order, .household-actions, .guest-order-actions) {
+  display: none;
+}
+#householdTabs button { padding-inline: clamp(7px, 2vw, 14px); }
+#householdTabs button:disabled { opacity: .55; cursor: default; }
+#adminApp [data-panel="households"] [role="tabpanel"][hidden] { display: none; }
+.household-history-row .household-inline-editor > summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.household-compact-reading {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  padding: 6px 12px 10px;
+}
+.household-reading-line {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  font-size: .9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.household-reading-line > small { font-weight: 600; }
+#adminApp .household-contact-list { margin: 6px 0 0; }
+.household-list { border-top: 1px solid var(--line); }
+.household-list > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px 9px;
+  min-height: 50px;
+  padding-block: 8px;
+  font-size: .81rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  list-style: none;
+}
+.household-list > summary::-webkit-details-marker { display: none; }
+.household-node-main::before,
+.household-list > summary::before {
+  content: "";
+  flex: 0 0 8px;
+  height: 8px;
+  margin: 0 4px 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  color: var(--action-text);
+}
+.household-tree-node[open] > .household-node > .household-node-main::before,
+.household-list[open] > summary::before { transform: rotate(45deg); }
+.household-list-label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+.household-list-count {
+  padding: 1px 7px;
+  border-radius: 20px;
+  background: var(--light);
+  color: var(--action-text);
+  font-size: .75rem;
+  font-weight: 700;
+}
+.household-list-preview {
+  min-width: 0;
+  font-size: .75rem;
+  margin-inline-start: 4px;
+}
+.household-list[open] > summary .household-list-preview { display: none; }
+#adminApp .household-pencil { flex: none; margin-inline-start: auto; }
+#adminApp .household-list [data-add-guest] {
+  flex: none;
+  width: auto;
+  margin-inline-start: auto;
+  padding-inline: 9px;
+  gap: 5px;
+  font-size: .85rem;
+  font-weight: 650;
+}
+@media (max-width: 700px) {
+  #householdTools .household-list-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    justify-items: end;
+    width: 100%;
+  }
+  #adminApp #householdTools .admin-search-control { display: contents; }
+  #householdSearchToggle { grid-column: 3; }
+  #householdSearchPanel { grid-column: 1/-1; width: 100%; }
+  #adminApp #householdRows .tree-children .tree-children { margin: 0; padding: 0; }
+  .household-list-preview { flex-basis: 100%; margin: 0; }
+  #adminApp .household-list [data-add-guest] > span { display: none; }
+}
+.household-history-row {
+  margin-top: 8px;
+  padding: 10px 14px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.household-history-row > summary { cursor: pointer; padding-block: 5px; }
+.household-history-row > summary small { margin-inline-start: 12px; }
+.household-history-row > .form-actions { justify-content: flex-end; margin: 12px 0 0; align-items: center; }
+.household-history-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.household-history-person > span { flex: 1 1 10em; }
+.household-independent-records > h3 { font-size: .95rem; margin: 16px 0 8px; }
+#adminApp .household-delete h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+.household-delete dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding-block: 14px;
+  border-block: 1px solid var(--line);
+}
+.household-delete dd { margin: 0; text-align: right; font-weight: 700; }
+.household-delete .form-feedback:empty { display: none; }
 
-/* Reading stays compact; the record's pencil still owns its full editor. */
-.household-compact-reading { display: grid; gap: 4px; padding: 0 0 8px 18px; }
-.household-reading-line, .primary-contact-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
-.household-reading-line { overflow-wrap: anywhere; font-size: .9rem; }
-.household-inline-editor > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; padding-block: 6px; }
-.household-inline-editor > .household-compact-reading { margin-top: 0; }
+/* Let the form scroll independently so the household actions stay in reach. */
+#adminApp .household-details-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+#adminApp .household-details-dialog > h2 { flex: none; font-size: 1.2rem; max-height: 22dvh; overflow: auto; }
+.household-editor-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px 4px 6px;
+  margin-inline: -4px;
+}
+#adminApp .household-details-dialog > .form-actions {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  max-height: 38dvh;
+  overflow: auto;
+}
+#adminApp .household-details-dialog > .form-actions .btn { margin: 0; }
+#adminApp .household-details-form { gap: 0; padding: 0; margin: 0; grid-template-columns: minmax(0,1fr); }
+#adminApp .household-details-form > * { grid-column: 1/-1; }
+#adminApp .household-edit-section {
+  border: none;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+}
+#adminApp .household-edit-section > summary {
+  font-size: .95rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding-block: 12px;
+  min-height: 44px;
+}
+#adminApp .household-edit-section > .form-grid {
+  gap: 10px 14px;
+  min-width: 0;
+  margin: 0 0 14px;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+#adminApp .household-edit-section .household-session-selection { margin: 0; padding: 0; border: 0; }
+#adminApp .household-edit-section .household-contact-row { grid-column: auto; }
+#adminApp .household-edit-section .form-grid > .span-2 { grid-column: 1/-1; }
+#adminApp .guest-details-dialog .guest-salutation { padding: 0; border: 0; }
+#adminApp .guest-details-dialog .guest-name-display { grid-column: auto; align-self: end; }
+#adminApp .guest-details-dialog .guest-name-display[open] { grid-column: 1/-1; }
+#adminApp .guest-details-dialog .guest-edit-field,
+#adminApp .guest-details-dialog .guest-child-field { font-size: .85rem; }
+#adminApp .guest-details-dialog .guest-child-field { min-height: 44px; }
+#adminApp .guest-details-dialog .guest-edit-field > :is(input:not(.token-text-value), select, textarea) {
+  font-size: .9rem;
+}
+@media (max-width: 640px) {
+  #adminApp .household-edit-section > .form-grid { grid-template-columns: minmax(0,1fr); }
+  #adminApp .household-details-dialog > .form-actions { gap: 6px; }
+  #adminApp .household-details-dialog > .form-actions .btn { padding-inline: 10px; }
+}
+@media (max-height: 440px) {
+  #adminApp .household-details-dialog > h2 { font-size: 1rem; max-height: 16dvh; overflow: auto; }
+}
+@media (max-width: 640px) {
+  .household-compact-reading { grid-template-columns: minmax(0, 1fr); padding-inline: 4px; }
+  .household-history-row > summary small { display: block; margin: 3px 0 0; }
+  #householdTabs button { font-size: .86rem; }
+  #adminApp .household-details-dialog { padding: 14px; }
+  #adminApp .household-details-dialog .form-actions { flex-wrap: wrap; }
+}
 .form-actions .form-feedback { flex-basis: 100%; }
 
 /* Forms within one pane retain their own controls and draft boundaries. */
@@ -558,6 +782,26 @@
 .interface-date-example output {
   font-weight: 700;
 }
+#settingSessionDates:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#settingDefaults { min-width: 0; }
+#settingDefaults.session-defaults {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+#settingDefaults.session-defaults > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 10px;
+}
+#settingDefaults.session-defaults > .form-grid { padding-top: 6px; }
 .admin-fixed-clock-datetime {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

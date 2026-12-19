@@ -1,6 +1,6 @@
 # Backups
 
-Application backups are private downloads and may contain names, contacts, invitation codes, replies, commitments and the invitation background photo.
+Application backups are private downloads and may contain names, contacts, invitation codes, replies, accommodation requests, commitments and the invitation background photo.
 
 Open **Settings → Database**. **Backup** contains the export options and **Restore** imports a backup file. Full administrators can also review [Privacy cleanup](#privacy-cleanup) or open **Wipe** for **Wipe all**. Switching tabs or resizing preserves your selections and file options. Validation and confirmation are required before restoring.
 
@@ -59,6 +59,18 @@ Select **Households & guests** to enable **Drafts**. Eligible drafts return to *
 **Issued-code reservations** is off by default for Partial export. Enable it to include the record of codes already issued, including codes retired from use. A clean Partial restore can carry over those reservations without enabling any past invitation link. A planning restart uses the destination’s reservations. Full backups always include issued-code reservations.
 
 A food planning section without venues leaves venue-specific items unavailable until assigned again. Category/sub-category structure and Food Group membership are retained. Partial backups do not retain administrator-added food commitments.
+
+### Start with an existing guest list
+
+To add selected households and keep the destination event settings, use [Households → Import/Export](HouseholdsAndInvites.md#import-and-export-households). The Partial backup procedure below also transfers the source event settings.
+
+1. On the original event, open **Settings → Database → Backup**. Choose **Partial**, select only **Households & guests** and download the backup.
+2. On an empty, unpublished installation with the same backup schema, open **Settings → Database → Restore**. Choose the file and check that the action is **Restore planning to empty installation**. Validate, review and confirm the restore.
+3. Review the event name, website address, dates, languages and guest appearance before publishing. A clean restore brings the source event settings with the list. Set up the new sessions and assign invitations.
+
+The list includes archived households, guests, contacts, groups and parent relationships. Session assignments require **Venues & sessions** as well. Old replies, accommodation requests, food commitments and active invitation links do not carry over.
+
+**Restart planning replaces existing planning data.** To keep the destination event, cancel the [planning restart](#restart-planning-from-backup) and use **Households → Import/Export**.
 
 ## What the log option covers
 
@@ -123,14 +135,14 @@ Use **Restart planning** to refill an existing unpublished installation from a *
 
 1. Open the Partial backup, review the suggested **Restart planning** action, and select **Validate backup**. Review the sections carried over, the sections that will be cleared and the row count comparison.
 2. Select **Download safety backup** to save a fresh Full backup of this installation. Store it privately. If the destination changes or 30 minutes pass, validate and download a fresh copy.
-3. Select **Restart planning** and confirm. The event remains unpublished and food starts at Collect interest. Drafts, including drafts selected in the Partial file, delivery history, active invitation codes, replies and food commitments are cleared.
+3. Select **Restart planning** and confirm. The event remains unpublished and food starts at Collect interest. Drafts, including drafts selected in the Partial file, delivery history, active invitation codes, replies, accommodation requests and food commitments are cleared.
 4. If you need to undo the restart, open the downloaded Full safety backup on the same unpublished installation and use **Restore this installation**.
 
 The current installation keeps its administrator access, website address, runtime configuration and existing invitation-code reservations. The source registry stays out of the import. When you publish, eligible households receive new invitation codes.
 
 ## Current format and infrastructure recovery
 
-Current exports use application backup **format 3**, schema **20261114034908**, with a 45-table manifest. Full backups include separate session menus, household assignments and food answers. The 0.16.0 release used 44 tables. Restore its backups on a matching installation. Keep an earlier build with each backup and download a fresh Full backup after updating. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need.
+Current exports use application backup **format 3**, schema **20261114034908**, with a 46-table manifest. Full backups include accommodation access by venue, requests and organizer follow-up status, separate session menus, household assignments and food answers. Partial backups keep accommodation access when both Households and Venues & sessions are selected. Without the venues, the imported households start with access unchecked. Partial backups leave out accommodation answers. The 0.17.0 release used 45 tables. Restore its backups on a matching installation. Keep an earlier build with each backup and download a fresh Full backup after updating. Full files store each referenced picture and template revision once. Partial files read the selected sections and include the shared snapshots those sections need.
 
 Restore checks the exact columns in every table. The invitation queue now records deletions, cancellations, failures and device handoffs. A format 3 file from before that change needs a matching installation for recovery, even with the same table count. Beta.3 exports use format 2 and need a matching beta.3 recovery installation. Download a fresh Full backup after updating. [Language CSV exports](Languages.md#enabled-languages-and-interface-wording) are separate.
 

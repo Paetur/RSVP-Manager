@@ -27,10 +27,10 @@ for (const value of [
   assert.throws(() =>
     compose({ ...q, recipient_snapshot: { contact_value: value } }),
   );
-assert.equal(
+for (const channel of ["sms", "messages"]) assert.equal(
   compose({
     ...q,
-    channel: "sms",
+    channel,
     recipient_snapshot: { contact_value: "+298 123456" },
   }),
   "sms:+298123456",
@@ -66,6 +66,12 @@ console.log(
 
 const share = context.window.RSVP_DEVICE_DELIVERY.sharePayload;
 const shareRecord = { ...q, invitation_code_snapshot: "ABCDEFGH" };
+context.window.RSVP_INVITATION_IMAGE = { file: picture => picture.image };
+const photo = { ...shareRecord, channel: "messages", message_image: { image: "synthetic" } };
+assert.equal(share(photo).files[0], "synthetic");
+assert.equal(share(photo).text, message);
+assert.equal(share({ ...photo, channel: "sms" }).files, undefined, "a stored picture never enters Text-Only handoff");
+assert.equal(photo.message_image.image, "synthetic", "handoff preserves the saved snapshot");
 const payload = share(shareRecord);
 assert.equal(payload.url, "https://example.invalid/?ABCDEFGH");
 assert.equal(payload.text, "Hey Føroyskt & Deutsch?");

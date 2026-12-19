@@ -1,4 +1,3 @@
-const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
 // Actual UI with synthetic APIs only. No live accounts or event data.
 const { chromium } = require("playwright");
 const fs = require("node:fs"),
@@ -9,7 +8,12 @@ const { root, out, server, mock, extra, stageExtra } =
   createFoodHarness("group-controls");
 const groupingMock = `
 for(const row of fixtures.relation_groups)row.planning_group_id=null;
+let rejectFirstGuestArchive=true;
 const oldGroupRpc=client.rpc;client.rpc=async(name,a)=>{
+ if(name==='admin_set_archived'&&a.p_entity==='guests'&&a.p_archived&&rejectFirstGuestArchive){
+  rejectFirstGuestArchive=false;
+  return {error:{message:'Synthetic guest archive failure'}};
+ }
  if(name==='admin_manage_relation_group'){
   (window.__groupActions??=[]).push(a);let row=fixtures.relation_groups.find(g=>g.id===a.p_id);
   if(a.p_action==='save'){if(row)row.name=a.p_name;else{row={id:crypto.randomUUID(),name:a.p_name,planning_group_id:a.p_planning_group_id,sort_order:3};fixtures.relation_groups.push(row);}}
@@ -52,13 +56,15 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       );
       assert.equal(await page.locator("#statsGrid .overview-people-breakdown").innerText(), "1 Adults · 1 Children");
       await page.locator("[data-tab=households]").click();
-      assert.equal(await page.locator("#newHousehold").count(), 0);
-      assert.equal(
-        await page
-          .locator("#showArchived")
-          .evaluate((n) => n.closest(".household-toolbar") !== null),
-        true,
-      );
+      const add = page.locator("#householdAdd");
+      assert.ok(await add.isVisible());
+      const addBox = await add.boundingBox();
+      const orderBox = await page.locator("#householdOrder").boundingBox();
+      assert.ok(addBox.x + addBox.width <= orderBox.x && Math.abs(addBox.y - orderBox.y) < 2,
+        "Add household is to the left of Order in the same toolbar row");
+      assert.equal(await page.locator("#householdRows").getByRole("button", { name: "Add household", exact: true }).count(), 0);
+      assert.equal(await page.locator("#householdsActive").getAttribute("aria-selected"), "true");
+      assert.equal(await page.locator("#householdsArchived").isVisible(), true);
 
       const top = page.locator("#householdRows>.hierarchy-section").first();
       await top
@@ -92,25 +98,26 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
         () => fixtures.relation_groups.find((g) => g.name === "New helpers").id,
       );
       const group = top.locator('[data-relation-group-id="' + createdId + '"]');
-      await group
-        .locator(":scope>summary")
-        .getByRole("button", { name: "Add household", exact: true })
-        .click();
-      const form = group.locator(".hierarchy-create-household");
+      await add.click();
+      const dialog = page.locator("dialog.household-details-dialog");
+      const form = dialog.locator("form.hierarchy-create-household");
       await form.waitFor();
-      assert.equal(
-        await form
-          .getByRole("combobox", { name: "Top-level group", exact: true })
-          .inputValue(),
-        "group_a",
-      );
-      assert.ok(
-        await form
-          .getByRole("combobox", { name: "Relation group", exact: true })
-          .inputValue(),
-      );
-      await form.getByRole("button", { name: "Cancel", exact: true }).click();
-      assert.equal(await form.count(), 0);
+      assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      assert.ok(await form.getByLabel("Name", { exact: true }).evaluate(node => document.activeElement === node));
+      assert.equal(await dialog.getByRole("button", { name: /Archive household|Delete household/ }).count(), 0);
+      const planning = form.getByRole("combobox", { name: "Top-level group", exact: true });
+      const relation = form.getByRole("combobox", { name: "Relation group", exact: true });
+      await planning.selectOption("group_a");
+      await relation.selectOption({ label: "New helpers" });
+      assert.equal(await relation.inputValue(), createdId);
+      await planning.selectOption("group_b");
+      assert.equal(await relation.inputValue(), "", "switching top-level groups clears an incompatible relation");
+      assert.equal(await relation.locator('option[value="' + createdId + '"]').count(), 0);
+      await form.getByLabel("Name", { exact: true }).fill("Unused household");
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      assert.ok(await add.evaluate(button => document.activeElement === button));
+      assert.equal(await page.evaluate(() => fixtures.households.some(h => h.household_name === "Unused household")), false);
       await group
         .locator(":scope>summary")
         .getByRole("button", { name: "Edit group", exact: true })
@@ -149,12 +156,16 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       );
       await page.locator("#expandHouseholds").click();
       const guestEntry = page.locator(".household-guest-entry").first();
+      const archivedId = await guestEntry.getAttribute("data-guest-id");
       await guestEntry
         .locator(".household-guest-row")
         .getByRole("button", { name: /^Edit guest/ })
         .click();
-      const guestEditor = guestEntry.locator(".guest-edit-form");
+      const guestEditor = page.locator('dialog[data-popup-key="household-guest-editor"]');
       await guestEditor.waitFor({ state: "visible" });
+      const actions = guestEditor.locator(":scope > .guest-edit-actions");
+      const archive = actions.getByRole("button", { name: "Archive guest", exact: true });
+      const remove = actions.getByRole("button", { name: "Delete guest", exact: true });
       assert.equal(
         await guestEntry
           .locator(".household-guest-row")
@@ -162,13 +173,8 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
           .count(),
         0,
       );
-      assert.equal(
-        await guestEditor
-          .locator(".editor-lifecycle-actions")
-          .getByRole("button", { name: /Archive guest/ })
-          .count(),
-        1,
-      );
+      assert.ok(await archive.isEnabled());
+      assert.ok(await remove.isEnabled());
       assert.equal(
         await guestEditor.evaluate((f) => {
           const row = f.querySelector(".guest-edit-actions"),
@@ -183,37 +189,25 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
         }),
         true,
       );
-      await page.evaluate(() => {
-        window.__archivedGuestId = fixtures.guests[0].id;
-        fixtures.guests[0].archived_at = "2026-11-12T10:00:00Z";
-      });
-      await page.locator("#showArchived").check();
-      await refreshFixture(page);
-      await page.waitForFunction(
-        () => !document.querySelector("#refreshButton").disabled,
-      );
+      const firstName = guestEditor.getByLabel("First name", { exact: true });
+      const savedName = await firstName.inputValue();
+      await firstName.fill("Unsaved change");
+      assert.ok(await archive.isDisabled());
+      assert.ok(await remove.isDisabled());
+      await firstName.fill(savedName);
+      assert.ok(await remove.isEnabled());
+      await archive.click();
+      await actions.locator('.form-feedback[data-state="error"]').waitFor();
+      assert.equal(await page.evaluate(id => fixtures.guests.some(g => g.id === id && !g.archived_at), archivedId), true);
+      await archive.click();
+      await guestEditor.waitFor({ state: "detached" });
+      await page.waitForFunction(id => fixtures.guests.some(guest => guest.id === id && guest.archived_at), archivedId);
+      await page.locator("#householdsArchived").click();
       await page.locator("#expandHouseholds").click();
-      const archivedId = await page.evaluate(() => window.__archivedGuestId);
       const archived = page.locator('[data-guest-id="' + archivedId + '"]');
-      await archived
-        .locator(".household-guest-row")
-        .getByRole("button", { name: /^Edit guest/ })
-        .click();
-      const archivedEditor = archived.locator(".guest-edit-form");
-      assert.equal(
-        await archivedEditor
-          .getByRole("button", { name: "Restore guest", exact: true })
-          .isEnabled(),
-        true,
-      );
-      assert.equal(
-        await archivedEditor.locator("button[type=submit]").isDisabled(),
-        true,
-      );
-      assert.equal(
-        await archivedEditor.locator("input").first().isDisabled(),
-        true,
-      );
+      assert.ok(await archived.getByRole("button", { name: "Restore guest", exact: true }).isEnabled());
+      assert.ok(await archived.getByRole("button", { name: "Delete archived guest", exact: true }).isEnabled());
+      assert.equal(await archived.locator("input,button[type=submit]").count(), 0, "The archived guest is read-only");
       await page.locator("[data-tab=food]").click();
       assert.equal(
         await page
@@ -238,7 +232,7 @@ await require("./helpers/admin-toolbar.cjs").autoConfirmInline(page);
       await page.close();
     }
     console.log(
-      "PASS group UI: overview counts; contextual relational-group creation; scoped household form; guarded deletion; toolbar archive controls; mobile fit.",
+      "PASS group UI: overview counts, contextual relational-group creation, Add household dialog, group filtering, cancel, guarded deletion, archive controls and mobile fit.",
     );
   } finally {
     await browser.close();

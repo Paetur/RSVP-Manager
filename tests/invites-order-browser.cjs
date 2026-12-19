@@ -130,16 +130,17 @@ for(const h of fixtures.households.filter(h=>h.id!==h1&&!fixtures.guests.some(g=
           const id='service-scope-'+service,guest='service-guest-'+service;
           fixtures.households.push({id,household_name:'Service scope '+service,primary_guest_id:guest,language:'en',planning_group_id:'group_b',rsvp_state:'open',sort_order:200+index});
           fixtures.guests.push({id:guest,household_id:id,first_name:'Service',last_name:service,mobile:service==='email'?null:'+1202555010'+index,email:service==='email'?'synthetic@example.invalid':null,preferred_contact_method:service==='messages'?null:service==='none'?'manual':service});
-          expected.push({id,service});
+          expected.push({id,service:service==='whatsapp'?'messages':service});
         }
         return expected;
       });
       await refreshFixture(page);await page.waitForFunction(()=>!document.getElementById('refreshButton').disabled);
       await setInvitesGrouping(page,'service');
-      const serviceGroups=await page.locator('#inviteRows .invite-overview-group').evaluateAll(groups=>groups.map(group=>({service:group.dataset.inviteService,title:group.querySelector('h3').textContent,ids:[...group.querySelectorAll('[data-invite-household]')].map(row=>row.dataset.inviteHousehold),outlined:parseFloat(getComputedStyle(group).borderTopWidth)>0&&parseFloat(getComputedStyle(group).borderBottomLeftRadius)>0})));
-      assert.deepEqual(serviceGroups.map(group=>group.service),['messages','email','whatsapp','sms','none'],'service groups follow the stable service order');
-      assert.deepEqual(serviceGroups.map(group=>group.title),['Messages','Email','WhatsApp','SMS','None']);
+      const serviceGroups=await page.locator('#inviteRows .invite-overview-group').evaluateAll(groups=>groups.map(group=>({service:group.dataset.inviteService,title:group.querySelector('h3').firstChild.textContent, count:Number(group.querySelector('.invite-format-count').textContent),ids:[...group.querySelectorAll('[data-invite-household]')].map(row=>row.dataset.inviteHousehold),outlined:parseFloat(getComputedStyle(group).borderTopWidth)>0&&parseFloat(getComputedStyle(group).borderBottomLeftRadius)>0})));
+      assert.deepEqual(serviceGroups.map(group=>group.service),['messages','sms','email','none'],'service groups follow the stable service order');
+      assert.deepEqual(serviceGroups.map(group=>group.title),['Photo & Text','Text-Only','Email','Needs contact']);
       for(const item of expectedServices)assert.ok(serviceGroups.find(group=>group.service===item.service).ids.includes(item.id),'household belongs to its service group: '+item.service);
+      for(const group of serviceGroups)assert.equal(group.count,group.ids.length);
       const groupedIds=serviceGroups.flatMap(group=>group.ids);assert.equal(new Set(groupedIds).size,groupedIds.length,'service grouping has no duplicate households');
       assert.ok(serviceGroups.every(group=>group.outlined),'every service has its own outline box');
       await page.locator('#inviteSearchToggle').click();

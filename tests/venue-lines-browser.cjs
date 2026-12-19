@@ -122,7 +122,16 @@ async function checkHouseholdDates(browser, url) {
         const venueRpc = client.rpc;
         client.rpc = async (name, args) => {
           const result = await venueRpc(name, args);
+          if (name === "get_language_configuration") return {data:{
+            languages: ["en", "de", "fo"].map(language_code => ({language_code, display_name: language_code})),
+            default_language: "en", fallback_language: "en",
+            translations: [{
+              content_key: "ui:We look forward to celebrating our day with you.",
+              language_code: "de", content_value: "Wir freuen uns auf euch!"
+            }]
+          }};
           if (name === "get_public_event_v2") {
+            result.data.sessions[0].description = "Bring a jacket.";
             const venue = result.data.locations[0];
             venue.name = "Calvary Chapel Heidelberg";
             venue.welcome_en = "Welcome to our celebration.";
@@ -154,7 +163,10 @@ async function checkHouseholdDates(browser, url) {
       const time = page.locator(".guest-session-heading .guest-session-time");
       assert.equal(await time.innerText(), "10:30–19:00");
       assert.equal(await time.getAttribute("aria-label"), "Time: 10:30 to 19:00");
-      assert.equal(await page.locator(".venue-welcome").innerText(), "Welcome to our celebration.");
+      const introduction = page.locator("#householdName + #invitationDescription");
+      assert.equal(await introduction.innerText(), "We look forward to celebrating our day with you.");
+      assert.doesNotMatch(await page.locator("#invitationCard").innerText(), /Welcome to our celebration/);
+      assert.equal(await page.locator(".session-description").innerText(), "Bring a jacket.");
       assert.equal(await page.locator(".rsvp-session > p.micro").innerText(), "Enter through the garden.");
       const map = page.locator(".guest-map-thumbnail");
       const source = await map.locator("iframe").getAttribute("src");
@@ -167,7 +179,8 @@ async function checkHouseholdDates(browser, url) {
       await page.locator('.guest-session-time[aria-label="Zeit: 10:30 bis 19:00"]').waitFor();
       assert.match(await page.locator("#eventDate").innerText(), /Samstag,? 20\. Februar 2027/);
       assert.equal(await lines.first().innerText(), "Heidelberger Kapelle");
-      assert.equal(await page.locator(".venue-welcome").innerText(), "Treffpunkt für alle Gäste: Heidelberger Kapelle.");
+      assert.equal(await introduction.innerText(), "Wir freuen uns auf euch!");
+      assert.doesNotMatch(await page.locator("#invitationCard").innerText(), /Treffpunkt für alle Gäste/);
       assert.equal(await page.locator(".rsvp-session > p.micro").innerText(), "Eingang durch den Garten.");
       assert.match(await map.getAttribute("aria-label"), /Heidelberger Kapelle/);
       assert.equal(await map.locator("iframe").getAttribute("src"), source, "translating the label keeps the same map location");

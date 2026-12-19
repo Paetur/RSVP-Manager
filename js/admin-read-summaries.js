@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   function create({ R, T, getStore, adminTime, planningName }) {
-    let contactOpen = false;
+    let contactOpen = false, defaultsOpen = false;
     const language = () => window.RSVP_I18N?.language || "en";
     const value = input => input === null || input === undefined || input === "" ? "—" : String(input);
     function date(input) {
@@ -25,17 +25,31 @@
       host.append(list);
       return list;
     }
+    function eventDates(schedule) {
+      return schedule.days.map(date).join(" – ") || T("interface.messages.event_dates_incomplete");
+    }
     function event(host) {
-      const settings = getStore().settings || {};
+      const store = getStore(), settings = store.settings || {};
+      const schedule = window.RSVP_PLACEHOLDERS.eventSchedule(store);
+      const rsvp = ["Default RSVP deadline", stamp(settings.rsvp_deadline)];
+      const food = ["Food deadline", stamp(settings.food_deadline) + (settings.food_deadline ? " · " + T(settings.food_auto_close ? "Automatic closing" : "Reminder only") : "")];
       host.classList.add("compact-saved-view");
       rows(host, [
         ["Event", settings.event_name],
-        ["When", [date(settings.event_date), clock(settings.event_time)].filter(Boolean).join(" · ")],
-        ["Default RSVP deadline", stamp(settings.rsvp_deadline)],
+        ...(schedule ? [["Event dates", eventDates(schedule)]] :
+          [["When", [date(settings.event_date), clock(settings.event_time)].filter(Boolean).join(" · ")], rsvp]),
         ["Timezone", settings.timezone],
         ["Organizer", settings.organizer_name],
-        ["Food deadline", stamp(settings.food_deadline) + (settings.food_deadline ? " · " + T(settings.food_auto_close ? "Automatic closing" : "Reminder only") : "")],
+        ...(schedule ? [] : [food]),
       ]);
+      if (schedule) {
+        const details = R.dom("details", { class: "compact-contact-details" });
+        details.open = defaultsOpen;
+        details.append(R.dom("summary", {}, T("Default deadlines")));
+        rows(details, [rsvp, food]);
+        details.addEventListener("toggle", () => { if (details.isConnected) defaultsOpen = details.open; });
+        host.append(details);
+      }
       const contacts = [
         ["Email", settings.organizer_email],
         ["Phone", settings.organizer_phone],
@@ -66,6 +80,8 @@
       host.classList.add("compact-saved-view");
       rows(host, [
         ["Food", settings.food_enabled === false ? T("Disabled") : T(settings.food_stage === "selection" ? "interface.messages.food_stage_selection" : "interface.messages.food_stage_interest")],
+        ["Accommodation", T(!settings.accommodation_enabled ? "Disabled" : settings.accommodation_required ? "Required" : "Optional")],
+        ["Photo Sharing", T(settings.photos_enabled === false ? "Disabled" : "Enabled")],
         ["Other tasks", T(settings.other_enabled === false ? "Disabled" : "Enabled")],
       ]);
     }
@@ -85,7 +101,7 @@
         card.append(summary);
       }
     }
-    return { apply };
+    return { apply, eventDates };
   }
   window.RSVP_ADMIN_READ_SUMMARIES = Object.freeze({ create });
 })();

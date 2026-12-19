@@ -16,13 +16,13 @@
         encodeURIComponent(q.message_body || "")
       );
     }
-    if (!["sms", "whatsapp"].includes(q.channel)) return null;
+    if (!["messages", "sms", "whatsapp"].includes(q.channel)) return null;
     if (!/^(\+|00)[1-9][0-9 ()-]*$/.test(raw))
       throw Error("Use an international phone number, including country code.");
     const digits = raw.replace(/^00/, "+").replace(/[^0-9]/g, "");
     if (digits.length < 7 || digits.length > 15)
       throw Error("Use an international phone number, including country code.");
-    return q.channel === "sms"
+    return q.channel !== "whatsapp"
       ? "sms:+" + digits
       : "https://wa.me/" +
           digits +
@@ -31,7 +31,7 @@
   }
   function sharePayload(q, pictureOnly = false) {
     if (/[{}]/.test((q.message_body || "") + (q.message_subject || ""))) throw Error("Replace unresolved placeholders before sharing.");
-    if (q.message_image) {
+    if (q.channel !== "sms" && q.message_image) {
       const files = [window.RSVP_INVITATION_IMAGE.file(q.message_image)];
       // Keep the invitation link inside the caption when sharing a file: some
       // targets discard a separate URL when they also receive an attachment.
@@ -112,8 +112,9 @@
           T(testOnly ? "interface.messages.test_invitation_preview_help" : "interface.messages.share_invitation_help"),
         ),
       );
-      window.RSVP_INVITATION_IMAGE.preview(dialog, q.message_image, { R, T });
-      if (q.message_image)
+      const picture = q.channel === "sms" ? null : q.message_image;
+      window.RSVP_INVITATION_IMAGE.preview(dialog, picture, { R, T });
+      if (picture)
         dialog.append(R.dom("p", { class: "micro" }, T("interface.messages.invitation_picture_share_help")));
       const feedback = R.dom("p", { class: "micro", role: "status" }),
         actions = R.dom("div", { class: "form-actions" });
@@ -122,7 +123,7 @@
         { type: "button", class: "btn" },
         T("interface.messages.share_invitation"),
       );
-      if (q.message_image) share.textContent = T("interface.messages.share_picture_and_text");
+      if (picture) share.textContent = T("interface.messages.share_picture_and_text");
       const sharePicture = R.dom("button", { type: "button", class: "btn secondary" }, T("interface.messages.share_picture"));
       const copy = R.dom(
         "button",
@@ -138,7 +139,7 @@
       const supported =
         window.isSecureContext && typeof navigator.share === "function";
       share.classList.toggle("hidden", !supported);
-      sharePicture.classList.toggle("hidden", !supported || !q.message_image);
+      sharePicture.classList.toggle("hidden", !supported || !picture);
       if (!supported)
         feedback.textContent = T("interface.messages.share_unavailable");
       const retry = R.dom(

@@ -432,11 +432,11 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       );
       assert.equal(await page.evaluate(() => window.__calls.some(c => c.name === "admin_save_delivery")), false, "opening Invites does not save a delivery");
       if (width < 512) {
-        // The compact phone profile hides Service until an administrator shows it.
+        // The compact phone profile hides Contact until an administrator shows it.
         const view = page.locator("#inviteShownFieldsHost");
         await page.locator("#inviteViewOptions").click();
-        const service = view.locator('button[data-value="serviceInfo"]');
-        if (await service.getAttribute("aria-pressed") === "false") await service.click();
+        const contact = view.locator('button[data-value="serviceInfo"]');
+        if (await contact.getAttribute("aria-pressed") === "false") await contact.click();
         await page.keyboard.press("Escape");
       }
       await ensureInviteSelection(page);
@@ -508,7 +508,10 @@ const { server, mock, extra, cleanup } = createPublicFoodHarness("invitation-pic
       assert.deepEqual(readySave.p_values.message_image, savedDraft.message_image, "Making the invitation keeps the whole picture snapshot");
       await closeHouseholdPopup(popup);
       const recipientChip = householdRow.locator(':scope > summary [data-invite-copy="recipient"]');
-      assert.equal(await recipientChip.innerText(), "WhatsApp");
+      assert.equal(await recipientChip.innerText(), "Example");
+      assert.equal(await recipientChip.locator("svg").count(), 1, "copy icon accompanies the contact name");
+      if (await page.locator("#inviteRows").getAttribute("data-rows") === "2")
+        assert.equal(await householdRow.locator(":scope > summary .invite-overview-delivery .invite-delivery-format").innerText(), "Photo & Text");
       await recipientChip.click();
       assert.equal(await page.evaluate(() => window.__pictureCopied), "+12025550111");
       const text = householdRow.locator(':scope > summary [data-invite-copy="message"]');

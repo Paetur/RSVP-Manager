@@ -19,11 +19,21 @@ const { server, mock } = createFoodHarness("admin-guest-order");
     );
     await p.goto("http://127.0.0.1:" + server.address().port + "/admin/");
     await p.locator("[data-tab=households]").click();
+    const children = p.locator('[data-tree-key="household:11111111-1111-4111-8111-111111111111"] > .household-expanded > .household-children');
+    const guests = children.locator('[data-tree-key="household:22222222-2222-4222-8222-222222222222"] > .household-expanded > .household-guests');
+    const list = guests.locator(".household-guest-list");
+    for (const panel of [children, guests])
+      assert.equal(await panel.evaluate(node => node.open), false, "household submenus start collapsed");
     await p.locator("#expandHouseholds").click();
-
-    const list = p.locator(
-      '[data-tree-key="household:22222222-2222-4222-8222-222222222222"] > .household-expanded > .household-guest-list',
-    );
+    assert.equal(await list.isVisible(), true, "Expand all reveals the nested household's guests");
+    const order = p.locator("#householdOrder");
+    const arrows = p.locator("#householdRows :is(.guest-order-actions button, .household-actions button, .group-order)");
+    assert.equal(await order.getAttribute("aria-pressed"), "false");
+    assert.equal(await arrows.filter({ visible: true }).count(), 0);
+    await order.click();
+    assert.equal(await order.getAttribute("aria-pressed"), "true");
+    assert.ok(await arrows.count() > 8, "ordering includes hierarchy and guest controls");
+    assert.equal(await arrows.filter({ visible: true }).count(), await arrows.count());
     assert.deepEqual(
       await list.locator(".household-guest-info>strong").allTextContents(),
       ["Alice", "Zoe", "Charlie", "Ben"],
@@ -43,6 +53,18 @@ const { server, mock } = createFoodHarness("admin-guest-order");
           .isDisabled(),
         disabled,
       );
+    await p.locator("#householdSearchToggle").click();
+    await p.locator("#householdSearch").fill("Alice");
+    assert.ok(await list.isVisible());
+    assert.equal(await arrows.and(p.locator(":enabled")).count(), 0, "do not move across filtered-out siblings");
+    await p.locator("#householdSearchClose").click();
+    assert.ok(await arrows.and(p.locator(":enabled")).count() > 0);
+    await order.click();
+    assert.ok(await list.isVisible(), "hiding arrows preserves open panels");
+    assert.equal(await arrows.filter({ visible: true }).count(), 0);
+    await p.locator("#collapseHouseholds").click();
+    for (const panel of [children, guests])
+      assert.equal(await panel.evaluate(node => node.open), false, "Collapse all closes household submenus");
     console.log(
       "PASS admin: same adult-first crossed-order display and within-group movement buttons.",
     );

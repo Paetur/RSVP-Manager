@@ -8,7 +8,10 @@ const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
 const { server, mock, extra } = createFoodHarness("invites-views", { root: process.env.RSVP_TEST_SITE_ROOT });
 
 const seed = `
-Object.assign(fixtures.event_settings[0], { food_enabled: true, food_stage: "interest" });
+Object.assign(fixtures.event_settings[0], { food_enabled: true, food_stage: "interest", accommodation_enabled: true });
+const hall = { id:crypto.randomUUID(), name:"Harbour Hall", accommodation_enabled:true };
+fixtures.event_locations = [hall];
+fixtures.event_sessions[0].location_id = hall.id;
 fixtures.households = [];
 fixtures.guests = [];
 fixtures.household_session_defaults = [];
@@ -21,7 +24,7 @@ for (const [name, visits, status, replied, day] of [
   const id = crypto.randomUUID(), guest = crypto.randomUUID(), stamp = "2026-11-" + day + "T10:12:00Z";
   const code = "MNPQRS" + day;
   fixtures.households.push({
-    id, household_name: name, invite_code: code, primary_guest_id: guest, language: "en",
+    id, household_name: name, invite_code: code, primary_guest_id: guest, language: "en", accommodation_venues: [hall.id],
     planning_group_id: "group_a", relation_group_id: cat2, rsvp_state: replied ? "locked" : "open",
     visit_count: visits, last_visited_at: visits ? stamp : null, food_interest: replied ? true : null,
   });
@@ -33,7 +36,17 @@ for (const [name, visits, status, replied, day] of [
     revision: 1, invitation_code_snapshot: code, message_body: "Synthetic invitation",
     recipient_snapshot: { contact_name: "Robin " + name, contact_value: name + "@example.invalid", contact_type: "email" },
   });
-}`;
+}
+const loadInvites = client.rpc;
+client.rpc = async (...args) => {
+  const result = await loadInvites(...args);
+  if (args[0] === "admin_load_data" && result.data) result.data.accommodation = [{
+    household_id: fixtures.households.find(h => h.household_name === "Clarke").id,
+    venue_id: hall.id, venue_name: hall.name, eligible: true, interest: "yes", people: 2,
+    status: "requested", revision: "first", arrival: "2027-03-27", departure: "2027-03-29", notes: "Private details"
+  }];
+  return result;
+};`;
 
 async function exercise(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 950 }, hasTouch: width < 512 });
@@ -134,8 +147,80 @@ async function exercise(browser, width) {
   assert.equal((await more.innerText()).trim(), width < 512 ? "More" : "Filters");
   await tab("combined").press("ArrowRight");
   assert.equal(await tab("delivery").evaluate(node => document.activeElement === node), true);
+  const readyRow = rows.locator(".invite-household > summary").filter({ hasText: "Dahl" });
+  const readyFormat = readyRow.locator(".invite-overview-delivery .invite-delivery-format");
+  assert.equal(await readyFormat.innerText(), "Email", "Delivery places the format under the active invitation");
+  assert.equal(await readyRow.locator(".invite-activity time").getAttribute("datetime"), "2026-11-11T10:12:00Z",
+    "Delivery keeps the separate activity date for an unsent draft or invitation");
   await tab("delivery").press("Home");
   assert.equal(await rows.getAttribute("data-view"), "combined", "keyboard navigation changes the list");
+  if (await rows.getAttribute("data-rows") === "2") {
+    assert.equal(await readyFormat.innerText(), "Email");
+    const sent = rows.locator(".invite-household > summary").filter({ hasText: "Aster" });
+    const timestamp = sent.locator(".invite-overview-reply .invite-delivery-time");
+    assert.equal(await rows.locator(".invite-overview-delivery .invite-delivery-time").count(), 0);
+    assert.equal(await readyRow.locator("time:visible").count(), 0);
+    const seen = rows.locator(".invite-household > summary").filter({ hasText: "Berg" });
+    const visit = seen.locator(".invite-overview-reply .invite-delivery-time");
+    assert.match(await visit.getAttribute("aria-label"), /^Last visit · /);
+    assert.equal(await visit.getAttribute("datetime"), "2026-11-14T10:12:00Z");
+    assert.ok(await visit.evaluate(el => el.getBoundingClientRect().top >=
+      el.parentElement.querySelector(".invite-status").getBoundingClientRect().bottom - 1),
+      "visit time appears on a new line below the RSVP status");
+    assert.equal(await sent.locator(".invite-delivery-format:visible").count(), 0);
+    assert.equal(await timestamp.getAttribute("datetime"), "2026-11-10T10:12:00Z");
+    assert.doesNotMatch(await timestamp.innerText(), /Last sent|Last visit/);
+    assert.match(await timestamp.getAttribute("aria-label"), /^Last sent · /);
+  } else assert.equal(await readyFormat.isVisible(), false, "single-row layout stays compact");
+  const household = rows.locator(".invite-household").filter({ hasText: "Clarke" });
+  const compactAnswers = async compact => {
+    const main = household.locator(":scope > summary");
+    const details = household.locator(".invite-expanded-fields");
+    const stay = compact ? details.locator('[data-invite-field="accommodation"]') :
+      main.locator('[data-invite-column="accommodation"]');
+    const food = compact ? details.locator('[data-invite-field="food"]') :
+      main.locator('[data-invite-column="food"]');
+    await stay.waitFor({state:"attached"});
+    assert.equal(await household.locator(".invite-accommodation-answer").count(), 1);
+    assert.equal(await household.locator(".invite-food-interest").count(), 1);
+    assert.equal(await main.locator(".invite-accommodation-answer,.invite-food-interest").count(), compact ? 0 : 2);
+    if (compact) {
+      assert.equal(await household.evaluate(node => node.open), false, "household starts collapsed at " + page.viewportSize().width);
+      await main.locator(".invite-compact-name").click();
+      await stay.waitFor();
+      assert.match(await stay.innerText(), /Harbour Hall/);
+      assert.match(await stay.innerText(), /2 nights/);
+    }
+    assert.match(await stay.innerText(), /Requested/);
+    assert.equal(await household.locator(".invite-accommodation-answer").getAttribute("data-state"), "follow-up");
+    assert.match(await food.innerText(), /Yes/);
+    assert.doesNotMatch(await household.innerText(), /Private details/);
+    await checkLayout();
+    if (compact) {
+      const closed = household.evaluate(node => new Promise(resolve => {
+        node.addEventListener("toggle", () => resolve(!node.open), { once: true });
+      }));
+      await main.locator(".invite-compact-name").click();
+      assert.ok(await closed, "capture the saved closed state before rotating the tablet");
+      await stay.waitFor({state:"hidden"});
+    }
+  };
+  await compactAnswers(width < 512);
+  if (width === 1366) {
+    // Rotate without changing the saved tablet profile.
+    for (const [w,h] of [[912,700],[820,1100],[820,680],[1024,1366],[1366,950]]) {
+      await page.setViewportSize({width:w, height:h});
+      await compactAnswers(w < h);
+    }
+  } else if (width === 390) {
+    // Rotating a phone should not squeeze the two status columns into its summary.
+    await page.setViewportSize({width:844, height:390});
+    await rows.locator('.invite-household').first().waitFor();
+    await page.waitForFunction(() => document.getElementById("inviteRows").dataset.screen === "tablet");
+    await compactAnswers(true);
+    await page.setViewportSize({width, height:950});
+    await page.waitForFunction(() => document.getElementById("inviteRows").dataset.screen === "phone");
+  }
   await checkLayout();
   await more.click();
   assert.equal(await filters.isVisible(), true, "additional filters open independently of Overview");
@@ -165,8 +250,10 @@ async function exercise(browser, width) {
   assert.deepEqual(await names(), ["Berg"]);
   assert.equal(await page.locator("[data-bulk-mark-sent]").isDisabled(), true, "selecting a sent household cannot record it again");
   assert.deepEqual(await columns(), width < 512 ? ["identity", "delivery", "visits"] :
-    ["identity", "recipient", "serviceInfo", "delivery", "visits", "activity"]);
-  assert.match(await rows.innerText(), /Robin Berg/);
+    ["identity", "serviceInfo", "delivery", "visits", "activity"]);
+  assert.equal(await rows.locator(".invite-household > summary .invite-copy-recipient .invite-recipient-name").innerText(), "Robin Berg");
+  assert.equal(await rows.locator(".invite-household > summary .invite-delivery-format:visible").count(), 0,
+    "a sent invitation leaves its date in Last activity");
   assert.match(await rows.locator(".invite-visits").innerText(), /Seen \(2\)/);
   assert.equal(await rows.locator(".invite-activity time").getAttribute("datetime"), "2026-11-14T10:12:00Z");
   await openMenu(viewMenu);
@@ -187,6 +274,12 @@ async function exercise(browser, width) {
   assert.equal(await fields.isVisible(), false, "clicking outside closes View");
   assert.deepEqual(await names(), ["Berg"]);
   assert.equal(await followUp.isChecked(), true, "a sent household can be selected for follow-up");
+  await page.locator("#bulkInvitesHost").getByRole("button",{name:"Accommodation access"}).click();
+  const stayDialog = page.locator("dialog.stay-dialog");
+  assert.equal(await stayDialog.locator("[data-stay-household]").count(), 1);
+  assert.match(await stayDialog.locator("[data-stay-household]").innerText(), /Berg/);
+  await stayDialog.locator("#stayPopupCancel").click();
+  await stayDialog.waitFor({ state: "detached" });
   assert.equal(await page.locator("[data-bulk-export]").isEnabled(), true);
   const exported = await exportRows();
   assert.equal(exported.length, 2, "CSV contains a header and only the selected visible household");
@@ -333,6 +426,12 @@ async function exercise(browser, width) {
     const label = await selectedValue(menu);
     if (locale !== "en") assert.notEqual(label, english, locale + " has a translated menu choice");
   }
+  await page.evaluate(() => { window.__accessPermissions.sections.households = "none"; });
+  await refreshFixture(page);
+  await page.waitForFunction(() => !document.getElementById("refreshButton").disabled);
+  await changeView("combined");
+  assert.equal(await rows.locator(".invite-food-interest,.invite-accommodation-answer").count(), 0,
+    "the Combined view removes restricted answers from both the summary and details");
   assert.deepEqual(await page.evaluate(start => window.__calls.slice(start).map(c => c.name).filter(name =>
     /save|delete|send|record|create|publish/.test(name)), initialCalls), [], "list controls never write event data");
   assert.deepEqual(errors, []);
@@ -348,6 +447,6 @@ async function exercise(browser, width) {
         for (const width of [1366, 390, 320]) await exercise(browser, width);
       } finally { await browser.close(); }
     }
-    console.log("PASS Invites desktop + phone in Chromium and WebKit: views, filtering, search, grouping and sorting menus, selection and Food permissions.");
+    console.log("PASS Invites desktop, tablet rotation and phone in Chromium and WebKit: RSVP dates, Food and Accommodation, views, filters, selection and permissions.");
   } finally { await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

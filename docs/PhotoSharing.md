@@ -4,6 +4,8 @@ RSVP uses the existing Supabase project for photo upload authorization and organ
 
 ## Enable Photo Sharing
 
+Use **Home → Events → Features → Photo Sharing** to switch guest photo access and the organizer Photos tab on or off for the event. The switch starts on. **Settings → Photos** and **Settings → Storage** keep their choices, including the separate upload and album rules before and after RSVP. Turning the feature off keeps existing files, albums and comments. Requests already authorized by storage providers may continue transferring data until their upload links expire. RSVP blocks guest completion while sharing is off.
+
 1. Set up RSVP and its normal Supabase backend. A fresh installation includes the Photo Sharing database definitions and creates the private RSVP photo bucket. For an existing installation, apply the Photo Sharing database changes after backing up the project. The clean installer is for empty projects.
 2. Deploy the **photo-sharing** Edge Function from this release. On hosted Supabase you can paste the complete generated function into Studio. [Download the function](../supabase/studio/photo-sharing.ts)
 3. Set the Edge Function secret **RSVP_SITE_ORIGIN** to the exact origin of the RSVP website. The optional **RSVP_PHOTO_SITE_ORIGINS** accepts a comma-separated list of additional exact origins for installations with several website addresses. The function validates administrator sessions or invitation codes internally. Deploy it with platform **Verify JWT** off, as for the guest gateway.

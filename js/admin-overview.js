@@ -27,6 +27,7 @@
       responses: snapshot.responses,
       guestSubmissionCount: snapshot.submissions,
       claims: snapshot.claims,
+      ...(snapshot.accommodation ? { accommodation: snapshot.accommodation } : {}),
       sessionFood: snapshot.sessionFood ?? store.sessionFood,
       overrides: snapshot.overrides,
     };
@@ -41,17 +42,18 @@
   }
 
   function foodResponse(store, household, guests, sessionId) {
+    const claims = (store.claims || []).filter(claim => claim.household_id === household.id && claim.quantity > 0);
     const event = {
       interest: household.food_interest,
       confirmed: household.food_confirmed === true,
-      quantity: (store.claims || []).reduce((sum, claim) =>
-        claim.household_id === household.id ? sum + claim.quantity : sum, 0),
+      quantity: claims.reduce((sum, claim) => sum + claim.quantity, 0),
+      itemIds: claims.map(claim => claim.food_item_id),
     };
     const unavailable = { eligible: false, quantity: 0 };
     if (household.archived_at || !guests.length) return unavailable;
     const sessions = (store.sessions || []).filter(s => s.is_active);
     // Retain an existing answer in reports, but never chase a blocked household for a reply.
-    if (household.food === false && (sessionId || event.interest == null)) return unavailable;
+    const eligible = household.food !== false || (!sessionId && event.interest != null);
     const menus = [];
     let shared = false, sharedAttending = false, invited = false, independent = false;
     const answers = new Map((store.sessionFood || []).filter(row => row.household_id === household.id)
@@ -73,27 +75,51 @@
         continue;
       }
       const quantity = Object.values(row?.claims || {}).reduce((sum, c) => sum + c.quantity, 0);
-      if (!declined || quantity) menus.push({ interest: row?.interest, confirmed: !!row?.confirmed_at, quantity });
+      if (!declined || quantity) menus.push({ interest: row?.interest, confirmed: !!row?.confirmed_at, quantity,
+        itemIds: Object.keys(row?.claims || {}) });
     }
     if (!independent) {
       if (!invited) {
         const assigned = store.defaults?.some(row => row.household_id === household.id) ||
           store.overrides?.some(row => guests.some(g => g.id === row.guest_id));
-        return sessionId || assigned ? unavailable : { ...event, eligible: true };
+        return sessionId || assigned ? unavailable : { ...event, eligible };
       }
       if (!shared || (!sharedAttending && !event.quantity && event.interest == null)) return unavailable;
-      return { ...event, eligible: true };
+      return { ...event, eligible };
     }
     if (shared && (sharedAttending || event.quantity || event.confirmed)) menus.push(event);
     if (!menus.length) return unavailable;
     // Count a household once. A partial reply stays pending until all its menus
     // have answers. Declining to bring food is a completed answer for that menu.
     return {
-      eligible: true,
+      eligible,
       interest: menus.every(m => typeof m.interest === "boolean") ? menus.some(m => m.interest) : null,
       confirmed: menus.every(m => m.confirmed || (m.interest === false && !m.quantity)),
       quantity: menus.reduce((sum, m) => sum + m.quantity, 0),
+      itemIds: [...new Set(menus.flatMap(m => m.itemIds))],
     };
+  }
+  function accommodationResponses(store, household, guests, sessionId) {
+    if (!store.settings?.accommodation_enabled || household.archived_at) return [];
+    const venues = new Map();
+    for (const session of store.sessions) {
+      if (!session.is_active || sessionId && session.id !== sessionId || venues.has(session.location_id)) continue;
+      const venue = store.locations?.find(v => v.id === session.location_id && !v.archived_at && v.accommodation_enabled);
+      if (!venue || !household.accommodation_venues?.includes(venue.id)) continue;
+      // Before RSVP, an invitation is still pending. A declined session never
+      // creates a follow-up. Several invitations to the same venue share one answer.
+      const invited = guests.some(g => invitedTo(store, g, session) && !store.responses.some(
+        r => r.guest_id === g.id && r.session_id === session.id && r.rsvp_status === "declined",
+      ));
+      if (!invited) continue;
+      const answer = store.accommodation?.find(a => a.household_id === household.id && a.venue_id === venue.id && a.eligible);
+      const status = !answer ? "pending" : answer.interest === "maybe" && answer.status === "requested"
+        ? "maybe" : answer.status || "no";
+      venues.set(venue.id, { id: venue.id, name: venue.name, status, revision: answer?.revision });
+    }
+    // Lead with outstanding requests even when other venues are already arranged.
+    const priority = ["requested", "maybe", "contacted", "pending", "arranged", "no"];
+    return [...venues.values()].sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status));
   }
   function interestStatus(food) {
     if (!food.eligible) return "ineligible";
@@ -172,14 +198,28 @@
       ]).size,
     };
   }
+  // Formats control content and grouping. Routes control handoff and are
+  // captured on each delivery, independent of later contact changes.
+  function invitationFormat(service) {
+    if (service === "whatsapp" || service === "messages") return "messages";
+    return service === "email" || service === "sms" ? service : "none";
+  }
+  function templateMatches(channels, service) {
+    return channels.includes(service) || (invitationFormat(service) === "messages" &&
+      channels.some(channel => invitationFormat(channel) === "messages"));
+  }
+  function invitationRecipient(contact, guest, service) {
+    if (invitationFormat(service) === "none") return "";
+    const type = service === "email" ? "email" : "phone";
+    if (contact) return contact.contact_type === type ? contact.contact_value || "" : "";
+    return (type === "email" ? guest?.email : guest?.mobile) || "";
+  }
   function invitationService(contact, guest, delivery) {
     const preferred = contact ? contact.preferred_method : guest?.preferred_contact_method;
-    if (delivery === "email" || delivery === "whatsapp") return delivery;
-    if (delivery === "sms") return preferred === "sms" ? "sms" : "messages";
-    if (delivery) return "none";
+    if (delivery) return invitationFormat(delivery) === "none" ? "none" : delivery;
     if (contact?.contact_type === "email" || (!contact && preferred === "email" && guest?.email)) return "email";
     if (contact?.contact_type === "phone" || (!contact && guest?.mobile)) {
-      if (preferred === "whatsapp" || preferred === "sms") return preferred;
+      if (["messages", "whatsapp", "sms"].includes(preferred)) return preferred;
       if (!preferred) return "messages";
     }
     if (!contact && !preferred && guest?.email) return "email";
@@ -220,27 +260,19 @@
       );
     const last = sent[0],
       recipient = latest?.recipient_snapshot;
-    const channel =
-      latest?.channel ||
-      (primary ? contactChannel : guest?.preferred_contact_method) ||
-      "manual";
-    const preferred = primary ? primary.preferred_method : guest?.preferred_contact_method;
-    const phone = primary ? primary.contact_type === "phone" && primary.contact_value : guest?.mobile;
-    const templateService = phone && !preferred && (channel === "sms" || (!latest && channel === "manual"))
-      ? "messages"
-      : channel === "postal" ? "manual" : channel;
+    let service = invitationService(primary, guest, latest?.channel || h.invitation_method);
+    const channel = latest?.channel || (service === "none" ? contactChannel || "manual" : service);
+    const templateService = channel === "postal" ? "manual" : channel;
     const contactName =
       recipient?.contact_name ||
       primary?.contact_name ||
       [guest?.first_name, guest?.last_name].filter(Boolean).join(" ") ||
       window.RSVP_HOUSEHOLD_NAME(h);
-    let service = invitationService(primary, guest, latest?.channel);
-    const contactValue = recipient?.contact_value || primary?.contact_value ||
-      ({ email: guest?.email, messages: guest?.mobile, sms: guest?.mobile, whatsapp: guest?.mobile }[service]) ||
-      guest?.mobile || guest?.email || (channel === "postal" ? h.postal_address : "") || "";
+    const contactValue = recipient?.contact_value || invitationRecipient(primary, guest, service) ||
+      (service === "none" ? primary?.contact_value || (channel === "postal" ? h.postal_address : "") : "") || "";
     // Guest-mobile snapshots can store the delivery channel in place of "phone".
     const snapshotType = recipient?.contact_type;
-    const contactType = (snapshotType === "sms" || snapshotType === "whatsapp" ? "phone" : snapshotType) ||
+    const contactType = (["sms", "messages", "whatsapp"].includes(snapshotType) ? "phone" : snapshotType) ||
       (contactValue && contactValue === primary?.contact_value ? primary.contact_type : null) ||
       (contactValue && contactValue === guest?.email ? "email" : contactValue && contactValue === guest?.mobile ? "phone" : null) ||
       (/^[^\s@]+@[^\s@]+$/.test(contactValue) ? "email" : /^\+?[0-9][0-9 ().-]*$/.test(contactValue) ? "phone" : null);
@@ -265,6 +297,7 @@
     return {
       h,
       food,
+      accommodation: accommodationResponses(store, h, guests, sessionId),
       foodStatus: interestStatus(food),
       latest,
       sent: !!last,
@@ -276,6 +309,7 @@
       contactValue,
       contactType,
       service,
+      format: invitationFormat(service),
       guests: guests.length,
       total: answers + attendance.pending,
       answers,
@@ -286,6 +320,7 @@
     };
   }
   window.RSVP_ADMIN_OVERVIEW = {
+    invitedTo,
     replyComment,
     withGuestOverview,
     eventCounts,
@@ -293,6 +328,9 @@
     invitationOverview,
     invitationRecords,
     invitationService,
+    invitationFormat,
+    invitationRecipient,
+    templateMatches,
     foodInterestStatus,
     foodInterestCounts,
   };

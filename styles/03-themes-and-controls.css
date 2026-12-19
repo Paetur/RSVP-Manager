@@ -95,20 +95,15 @@ html[data-theme="dark"] #adminApp .tree-planning-group .tree-count,
 html[data-theme="dark"] #adminApp .tree-count {
   color: #c5d6cc;
 }
-html[data-theme="dark"] #adminApp .household-node,
 html[data-theme="dark"] #adminApp .household-guest-entry,
 html[data-theme="dark"] #adminApp .food-category,
 html[data-theme="dark"] #adminApp .food-manage-item,
 html[data-theme="dark"] #adminApp .admin-management,
-html[data-theme="dark"] #adminApp .guest-edit-form,
 html[data-theme="dark"] #adminApp .food-edit-form,
 html[data-theme="dark"] #adminApp .household-inline-editor {
   background: #1d2d27;
   color: var(--ink);
   border-color: var(--line);
-}
-html[data-theme="dark"] #adminApp .household-tree-node[open] > .household-node {
-  border-color: #4e7765;
 }
 html[data-theme="dark"] #adminApp .household-guest-row {
   background: transparent;
@@ -462,12 +457,6 @@ html[data-theme="dark"] code {
     font-size: 1rem;
   }
 }
-.venue-welcome {
-  font-size: 0.9rem;
-  margin: 8px 0;
-  white-space: pre-wrap;
-}
-
 .management-form input[type="checkbox"] {
   width: 16px;
   height: 16px;

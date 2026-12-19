@@ -5,6 +5,13 @@
   const salutationTokens = Object.freeze(["{titles}", "{firstname}", "{lastname}", "{relation}", "{nickname}"]);
   const salutationToken = /\{(titles|firstname|lastname|relation|nickname)\}/gi;
   const contactTypes = { email: "email", messages: "phone", sms: "phone", whatsapp: "phone", postal: "postal", manual: "other" };
+  function formatOptions(T) {
+    return [
+      ["messages", T("Photo & Text"), T("iMessage, RCS, WhatsApp and social apps")],
+      ["sms", T("Text-Only"), "SMS"],
+      ["email", T("interface.messages.email"), T("Subject and message")],
+    ];
+  }
 
   function validateSalutationPattern(pattern) {
     return typeof pattern === "string" && Array.from(pattern).length <= 200 && !/[\r\n]/.test(pattern) &&
@@ -94,6 +101,8 @@
       .some(match => match[0].replace(/[).,!?;]+$/, "") === link) ? message : null;
   }
   window.RSVP_INVITATION_TEXT = {
+    formatOptions,
+    contactType: channel => contactTypes[channel],
     defaultSalutationPattern,
     salutationTokens,
     validateSalutationPattern,

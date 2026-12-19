@@ -82,80 +82,135 @@
   }
 }
 
-/* Choose one food stage; the full card is its native radio label. */
-.feature-stage-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+/* A feature switch controls availability. Its disclosure only controls visibility. */
+#eventFeaturesHost > .settings-card-heading {
+  min-height: 0;
+  margin-bottom: 6px;
+}
+#eventFeaturesHost > .muted {
+  font-size: .85rem;
+}
+#eventFeaturesHost form {
+  row-gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#eventFeaturesHost form > * {
+  grid-column: 1 / -1;
   min-width: 0;
-  border: 0;
-  border-radius: 10px;
-  padding: 0;
-  margin: 12px 0 0;
 }
-.feature-stage-options > legend {
-  padding: 0;
-  margin-bottom: 12px;
-  font-size: 0.9rem;
-  font-weight: 700;
+.feature-group, .feature-switches {
+  border-top: 1px solid var(--line);
 }
-#adminApp .feature-stage-options > .feature-stage-card {
+.feature-header, .feature-switches {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
+  align-items: center;
+  gap: 6px 12px;
+  padding-block: 6px;
+}
+.feature-switches {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.feature-switches label {
+  flex: 1 1 auto;
+}
+#eventFeaturesHost .checkbox-label {
+  margin: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#eventFeaturesHost .feature-summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 0 auto;
+  max-width: 58%;
+  margin-inline-start: auto;
+  min-height: 44px;
+  gap: 11px;
+  border: 0;
+  background: transparent;
+  color: var(--action-text);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 650;
+  text-align: end;
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+#eventFeaturesHost input {
+  accent-color: var(--action-text);
+}
+.feature-summary:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#eventFeaturesHost .feature-summary:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.feature-summary:enabled::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+.feature-summary[aria-expanded="true"]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.feature-options {
   min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0 0 16px 26px;
+}
+.feature-options:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.feature-options .micro {
   margin: 0;
 }
-#adminApp .feature-stage-card > input[type="radio"] {
-  margin-top: 3px;
+#adminApp .feature-options > .feature-choice {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+}
+#adminApp .feature-options > .feature-choice > input {
+  margin-top: 2px;
   align-self: flex-start;
 }
-.feature-stage-copy {
+.feature-choice-copy {
   display: grid;
-  gap: 6px;
+  gap: 3px;
   min-width: 0;
 }
-.feature-stage-copy strong {
-  font-weight: 700;
-}
-.feature-stage-copy > span {
-  font-size: 0.8rem;
-  line-height: 1.5;
+.feature-choice-copy .muted {
+  font-size: .8rem;
   font-weight: 400;
 }
-#adminApp .feature-stage-options > .feature-stage-card:has(input:checked) {
+#adminApp .feature-options > .feature-choice:has(input:checked) {
   border-color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 12%, var(--panel));
+  background: color-mix(in srgb, var(--teal) 12%, var(--white));
 }
-.feature-stage-options:disabled .feature-stage-card {
-  opacity: 0.65;
-}
-@media (max-width: 600px) {
-  .feature-stage-options {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 601px) {
+  #featureFood:not([hidden]), .feature-switches {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-
-.feature-stage-options input[type="radio"] {
-  appearance: none;
-  width: 19px;
-  height: 19px;
-  min-height: 19px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  display: grid;
-  place-content: center;
-  padding: 0;
-  flex-shrink: 0;
-}
-.feature-stage-options input[type="radio"]:checked:after {
-  content: "✓";
-  font-weight: bold;
-  color: var(--accent);
+@media (max-width: 600px) {
+  .feature-options { margin-inline-start: 0; }
+  #eventFeaturesHost .feature-summary { gap: 7px; font-size: .78rem; }
+  .feature-header { column-gap: 6px; }
 }
 
 /* Guest name preferences: compact choices with adjacent explanatory text. */

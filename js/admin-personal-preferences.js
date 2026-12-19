@@ -24,20 +24,19 @@
   const defaultOverviewOrder = ["households", "invites", "rsvp", "food", "services", "language"];
   const invitesFields = Object.freeze([
     ["householdInfo", "Household info"],
-    ["recipient", "Recipient"],
-    ["serviceInfo", "Service"],
+    ["serviceInfo", "Contact"],
     ["delivery", "Invitation"],
     ["reply", "RSVP"],
     ["food", "Food"],
   ].map(field => Object.freeze(field)));
   const invitesColumnGroups = Object.freeze([
-    ["serviceInfo", "Service", ["serviceInfo", "recipient"]],
+    ["serviceInfo", "Contact", ["serviceInfo"]],
     ["delivery", "Invitation", ["delivery"]],
     ["reply", "RSVP", ["reply"]],
     ["food", "Food", ["food"]],
   ].map(([key, label, members]) => Object.freeze([key, label, Object.freeze(members)])));
   const invitesRequiredFields = Object.freeze(["serviceInfo", "delivery"]);
-  const defaultInvitesShownFields = Object.freeze(["recipient", "serviceInfo", "delivery", "reply", "food"]);
+  const defaultInvitesShownFields = Object.freeze(["serviceInfo", "delivery", "reply", "food"]);
   const defaultInvitesTwoRowColumns = Object.freeze(invitesColumnGroups.map(([key]) => key));
   const invitesDefaultsKey = "rsvp_invites_defaults";
   const inviteScreens = [
@@ -61,29 +60,31 @@
     tablet: ["thumb", "household", "comments", "dateTaken", "storage", "status", "action"],
     desktop: photoColumnKeys,
   };
-  const shownFieldsWithoutRecipient = defaultInvitesShownFields.filter(key => key !== "recipient");
   const freshInvitesProfiles = {
-    phone: { rows: 1, showActions: false },
+    phone: { rows: 2, showActions: false, twoRowColumns: ["householdInfo", "delivery", "reply"], expandedFields: ["recipient"] },
     tablet: {
       rows: 2,
-      shownFields: shownFieldsWithoutRecipient,
       showActions: false,
       showInlineActions: true,
       expandedFields: [],
     },
-    desktop: { shownFields: shownFieldsWithoutRecipient },
   };
-  const inviteExpandedFields = invitesFields.filter(([key]) => ["householdInfo", "recipient", "reply", "food"].includes(key));
+  // Expanded rows keep their own saved contact toggle.
+  const inviteExpandedFields = invitesFields.filter(([key]) => key !== "delivery" && key !== "food")
+    .map(([key, label]) => [key === "serviceInfo" ? "recipient" : key, label]);
   const inviteSecondLines = {
-    household: "Household info", serviceInfo: "Recipient", delivery: "Last sent / last visit", reply: "Food",
+    household: "Household info", delivery: "Format", reply: "Last sent / last visit",
   };
+  const inviteFeatures = { food: false, accommodation: false };
+  const portrait = matchMedia("(orientation: portrait)");
+  portrait.addEventListener("change", () => { if (inviteScreen === "tablet") syncInviteScreen(); });
   const inviteGroupingChoices = [
     ["none", "Alphabetic", false],
     ["relational", "Relational", true],
-    ["service", "Service", "service"],
+    ["service", "Format", "service"],
   ];
   // Silently drop retired fields when reading a saved layout that used them.
-  const inviteFieldKeys = new Set([...invitesFields.map(([key]) => key), "lastSent", "replyInfo"]);
+  const inviteFieldKeys = new Set([...invitesFields.map(([key]) => key), "recipient", "lastSent", "replyInfo"]);
   const inviteColumnKeys = new Set(defaultInvitesTwoRowColumns);
   const controlIds = {
     language: "interfaceLanguage",
@@ -165,16 +166,19 @@
     const fallbackProfiles = Object.keys(legacy).length ? {} : freshInvitesProfiles;
     const profiles = valid("invitesProfiles", value) ? value : fallbackProfiles;
     const legacyTwoRow = legacy.twoRowColumns;
-    // The old Food column is now part of RSVP. Keep it visible for accounts that had selected it.
+    // Preserve the paired RSVP column of legacy profiles that selected Food.
     const twoRowFallback = legacyTwoRow?.includes("food") ? [...legacyTwoRow, "reply"] : legacyTwoRow;
     return Object.fromEntries(inviteScreens.map(([screen, , defaultRows, legacyRows]) => {
       const saved = profiles[screen];
       function shown(kind, rows, fallback) {
         // An explicitly saved Phone profile may opt into more fields than the compact default.
         const fields = Array.isArray(saved?.[kind]) ? saved[kind] :
-          screen === "phone" ? fallback.filter(key => key === "delivery" || key === "reply") : fallback;
+          screen === "phone" ? fallback.filter(key => ["delivery", "reply", "food"].includes(key)) : fallback;
+        // Recipient and Format used to be separate columns. Either opts into Contact.
+        const selected = new Set(fields);
+        if (selected.has("recipient")) selected.add("serviceInfo");
         return inviteScreenFields(screen, rows).flatMap(([key]) =>
-          inviteFieldRequired(screen, key) || fields.includes(key) ? [key] : []);
+          inviteFieldRequired(screen, key) || selected.has(key) ? [key] : []);
       }
       return [screen, {
         rows: valid(legacyRows, saved?.rows) ? saved.rows : legacy[legacyRows] ?? defaultRows,
@@ -542,7 +546,10 @@
       input.checked = checked;
       input.disabled = fixed;
       text.replaceChildren(R.dom("span", {}, T(label)));
-      if (secondary) text.append(R.dom("small", { class: "muted" }, T(secondary)));
+      if (secondary) {
+        const lines = Array.isArray(secondary) ? secondary : [secondary];
+        text.append(R.dom("small", { class: "muted" }, lines.map(line => T(line)).join(" → ")));
+      }
     });
   }
   function renderInviteAppearanceSample(profile, visible) {
@@ -554,51 +561,50 @@
     const rows = R.dom("div", { class: "invite-appearance-sample-grid" });
     const extras = R.dom("div", { class: "invite-appearance-sample-grid invite-appearance-sample-extras" });
     const expanded = R.dom("dl", { class: "invite-appearance-sample-facts" });
-    const names = new Map([["household", "Household"], ...invitesFields]);
-    const food = new Intl.NumberFormat(window.RSVP_I18N.locale()).format(2);
+    const names = new Map([["household", "Household"], ...invitesFields, ...inviteExpandedFields, ["accommodation", "Accommodation"]]);
+    const compact = inviteScreen === "phone" || inviteScreen === "tablet" && portrait.matches;
+    const answers = [];
+    if (inviteFeatures.food && (paired || visible.includes("food"))) answers.push("food");
+    if (inviteFeatures.accommodation) answers.push("accommodation");
     const previewValues = {
       household: "Linden",
       householdInfo: T("interface.messages.count_guests", { count: 3 }) + " · EN",
       recipient: "Alex Linden",
-      serviceInfo: T("WhatsApp"),
+      serviceInfo: "Alex Linden",
       delivery: T("Ready"),
-      reply: T("Awaiting reply"),
-      food,
+      reply: T("No reply"),
+      food: T("Pending"),
+      accommodation: T("Pending"),
     };
     const secondary = paired ? {
       household: inviteScreen !== "phone" || visible.includes("householdInfo") ? previewValues.householdInfo : "",
-      serviceInfo: previewValues.recipient,
-      reply: T("interface.messages.invites_food_answer", { answer: food }),
+      delivery: T("Photo & Text"),
     } : {};
-    for (const key of ["household", ...visible]) {
+    for (const key of ["household", ...visible.filter(key => key !== "food"), ...(compact ? [] : answers)]) {
       if (paired && key === "householdInfo") continue;
       const cell = R.dom("div", { class: "invite-appearance-sample-field" });
       cell.dataset.inviteSampleField = key;
       cell.append(R.dom("strong", {}, T(names.get(key))));
       if (key === "delivery") {
         const chips = R.dom("span", { class: "invite-appearance-sample-chips" });
+        if (!paired) chips.title = T("Photo & Text");
         chips.append(R.dom("span", { class: "invite-copy-pill" }, previewValues.delivery));
         if (draft?.showText ?? true) chips.append(R.dom("span", { class: "invite-copy-pill" }, T("Text")));
         cell.append(chips);
-      } else cell.append(R.dom("span", {}, previewValues[key]));
-      if (paired && key === "delivery") {
-        const sent = "2026-11-24T18:20:00Z", timestamp = formatDate(sent, undefined, "UTC");
-        const time = R.dom("time", { class: "muted" }, timestamp);
-        time.dateTime = sent;
-        time.setAttribute("aria-label", T("Last sent") + " · " + timestamp);
-        cell.append(time);
-      } else if (secondary[key]) cell.append(R.dom("small", { class: "muted" }, secondary[key]));
+      } else if (key === "serviceInfo") cell.append(R.dom("span", { class: "invite-copy-pill" }, previewValues[key]));
+      else cell.append(R.dom("span", {}, previewValues[key]));
+      if (secondary[key]) cell.append(R.dom("small", { class: "muted" }, secondary[key]));
       const parent = inviteScreen === "phone" && !["household", "delivery", "reply"].includes(key) ? extras : rows;
       parent.append(cell);
     }
-    for (const key of profile.expandedFields) {
+    for (const key of [...profile.expandedFields, ...(compact ? answers : [])]) {
       expanded.append(R.dom("dt", {}, T(names.get(key))), R.dom("dd", {}, previewValues[key]));
     }
     const expandedActions = R.dom("div", { class: "invite-appearance-sample-actions" });
     expandedActions.dataset.inviteSampleActions = "";
     for (const label of ["Household", "Invitation", "RSVP", "Preview"])
       expandedActions.append(R.dom("span", { class: "invite-copy-pill" }, T(label)));
-    const grouping = { relational: "Family", service: "WhatsApp" }[groupingMode(draft?.grouped)];
+    const grouping = { relational: "Family", service: "Photo & Text" }[groupingMode(draft?.grouped)];
     const grouped = grouping ? R.dom("div", { class: "invite-appearance-sample-group" }, T(grouping)) : null;
     const sampleRow = element("inviteAppearanceSampleRow");
     sampleRow.replaceChildren(...(grouped ? [grouped, rows] : [rows]));
@@ -648,6 +654,11 @@
       return [key, label, checked, checked && visible.length === 1, secondary];
     });
     syncFieldCheckboxes(element("photoColumnChoices"), "photoColumn", choices);
+  }
+  function setInviteFeatures(food, accommodation) {
+    if (inviteFeatures.food === food && inviteFeatures.accommodation === accommodation) return;
+    Object.assign(inviteFeatures, { food, accommodation });
+    syncInviteScreen();
   }
   function stageInviteScreen(patch) {
     const profiles = draft?.invitesProfiles;
@@ -1156,6 +1167,7 @@
       return (baseline?.photoProfiles[profile] ?? defaultPhotoProfiles[profile]).slice();
     },
     get overviewLayout() { return normalizeOverviewLayout(baseline?.overviewLayout); },
+    setInviteFeatures,
     setOverviewCards,
     hasUnsaved,
     stage,

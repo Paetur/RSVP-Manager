@@ -53,7 +53,7 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
   let now = 1_800_000_000_000;
   let encrypted = null;
   let nextDriveId = 0;
-  const control = { published: true, denyQuota: false, badStorageSignature: false, invalidDriveResult: false,
+  const control = { published: true, photosEnabled: true, denyQuota: false, badStorageSignature: false, invalidDriveResult: false,
     submitted: new Set() };
   const preferences = { uploadsOpen: true, guestAlbumVisible: true, maxPerHousehold: 3,
     mode: "supabase", driveFolder: null, manualOrder: [] };
@@ -66,7 +66,8 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
   const backgroundTasks = [];
   const calls = [];
   const folder = { ...privateFolder };
-  const canUpload = (householdId, guest = true) => (!guest || (control.published && householdId !== null)) &&
+  const eventData = () => ({ event: { photos_enabled: control.photosEnabled } });
+  const canUpload = (householdId, guest = true) => control.photosEnabled && (!guest || (control.published && householdId !== null)) &&
     ((control.submitted.has(householdId) ? preferences.uploadsAfterRsvp : preferences.uploadsBeforeRsvp) ??
       preferences.uploadsOpen);
 
@@ -75,7 +76,8 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
     if (name === "guest_gateway_allow_request")
       return { data: !control.denyQuota };
     if (name === "get_invitation_v2")
-      return { data: control.published && households[args.p_code] ? { household: { id: households[args.p_code] } } : null };
+      return { data: control.published && households[args.p_code]
+        ? { eventData: eventData(), household: { id: households[args.p_code] } } : null };
     if (name === "rsvp_photo_bucket_usage")
       return control.usageUnavailable ? error("PGRST202") : { data: { bytes: 134, objects: 3 } };
     assert.equal(name, "rsvp_photo_state");
@@ -116,7 +118,7 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
       case "album_access":
         assert.equal(typeof params.guest, "boolean");
         assert.ok(params.householdId === null || Object.values(households).includes(params.householdId));
-        value = (!params.guest || (control.published && params.householdId !== null))
+        value = control.photosEnabled && (!params.guest || (control.published && params.householdId !== null))
           && ((control.submitted.has(params.householdId)
             ? preferences.guestAlbumAfterRsvp : preferences.guestAlbumBeforeRsvp) ?? preferences.guestAlbumVisible);
         break;
@@ -365,9 +367,9 @@ function rig({ disk = false, supabaseMetricsUrl, supabasePublicUrl, supabaseRegi
       if (name === "admin_guest_preview") {
         if (!level || token === inactiveToken || control.denyPreview) return error("PT403");
         if (args.p_sample && args.p_household_id === null)
-          return { data: { invitation: { household: { rsvp_state: "open" } } } };
+          return { data: { eventData: eventData(), invitation: { household: { rsvp_state: "open" } } } };
         if (!args.p_sample && Object.values(households).includes(args.p_household_id))
-          return { data: { invitation: { household: { id: args.p_household_id } } } };
+          return { data: { eventData: eventData(), invitation: { household: { id: args.p_household_id } } } };
         return { data: { invitation: null } };
       }
       assert.equal(name, "admin_get_access");
@@ -1159,6 +1161,38 @@ test("Guest Preview requires album and preview access, returns guest data, and n
   setup.prefs.guestAlbumVisible = true;
   setup.advance(301_000);
   assert.equal((await setup.get(thumbnailUrl)).status, 404);
+});
+
+test("the event Photo Sharing switch disables guest actions, previews and previously signed media", async () => {
+  const setup = rig();
+  const admin = { token: editToken };
+  const guest = { code: "ABCDEFGH" };
+  const sample = { action: "preview-state", householdId: null };
+  const view = { action: "state", ...guest };
+  setup.prefs.albumPreferences = { ...albumPreferences, allowDownloads: true };
+  const upload = await setup.ok({ action: "reserve", ...guest, ...file });
+  setup.objects.set(upload.path, jpeg);
+  await setup.ok({ action: "finish", ...guest, id: upload.id });
+  await setup.ok({ action: "approve", id: upload.id }, admin);
+  const access = await setup.ok(view);
+  const media = [access.photos[0], (await setup.ok(sample, admin)).photos[0]];
+  setup.control.photosEnabled = false;
+  const offset = setup.calls.length;
+  for (const action of ["state", "reserve", "finish", "add-comment", "guest-edit-details",
+    "guest-edit-photographer", "guest-delete"])
+    assert.equal((await setup.post({ ...guest, action })).status, 403);
+  assert.equal((await setup.post(sample, admin)).status, 403);
+  assert.equal((await setup.post({ ...sample, householdId: households.ABCDEFGH }, admin)).status, 403);
+  assert.ok(!setup.calls.slice(offset).some(call => call.name === "rsvp_photo_state"));
+  for (const row of media) for (const url of [row.url, row.thumbnailUrl, row.downloadUrl]) {
+    assert.ok(url);
+    assert.equal((await setup.get(url)).status, 404);
+  }
+  assert.equal((await setup.ok({ action: "state" }, admin)).photos[0].id, upload.id);
+  setup.control.photosEnabled = true;
+  const restored = await setup.ok(view);
+  assert.deepEqual(restored.settings, access.settings);
+  assert.equal(restored.photos[0].id, upload.id);
 });
 
 test("approved album access follows each household’s RSVP while uploads stay independent", async () => {

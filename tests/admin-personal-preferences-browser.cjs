@@ -303,14 +303,14 @@ client.auth.getUser=()=>window.profileRequest();client.auth.updateUser=values=>w
     const wideFields = ["serviceInfo", "delivery", "reply", "food"];
     const wideColumns = ["serviceInfo", "delivery", "reply"];
     assert.deepEqual(initialInvitesProfiles, {
-      phone: { rows: 1, shownFields: ["delivery", "reply"], twoRowColumns: ["delivery", "reply"],
-        showActions: false, expandedFields: ["householdInfo", "recipient", "reply", "food"] },
+      phone: { rows: 2, shownFields: ["delivery", "reply", "food"], twoRowColumns: ["householdInfo", "delivery", "reply"],
+        showActions: false, expandedFields: ["recipient"] },
       tablet: { rows: 2, shownFields: wideFields, twoRowColumns: wideColumns,
         showActions: false, showInlineActions: true, expandedFields: [] },
       desktop: { rows: 2, shownFields: wideFields, twoRowColumns: wideColumns,
         showActions: true, expandedFields: [] },
     }, "accounts without a saved Invites layout get the fresh screen profiles");
-    assert.equal(await page.locator('#inviteRowsPreference input[value="1"]').isChecked(), true);
+    assert.equal(await page.locator('#inviteRowsPreference input[value="2"]').isChecked(), true);
     assert.equal(await page.locator('#inviteDefaultFields [data-invite-default-field="reply"]').isChecked(), true);
     assert.equal(await page.locator("#inviteShowText").isChecked(), true);
     await page.locator('#inviteGroupBy input[data-invite-grouping="none"]').check();

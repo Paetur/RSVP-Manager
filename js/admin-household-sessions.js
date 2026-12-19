@@ -187,10 +187,12 @@
         value: () => check.checked,
       });
       const overrides = [];
+      const included = select => select.value === "inherit" ? check.checked : select.value === "true";
       sessions.push({
         session,
-        invited: () => overrides.some(select =>
-          select.value === "inherit" ? check.checked : select.value === "true"),
+        assigned: () => check.checked,
+        invited: () => overrides.some(included),
+        invitedIds: () => guests.filter((_, i) => included(overrides[i])).map(g => g.id),
       });
       for (const guest of guests) {
         const wrap = R.dom("label"),
@@ -240,10 +242,12 @@
       );
     const foodChanges = h.id && can("food") && can("households")
       ? appendFood(host, h, sessions, options) : null;
+    const accommodationChanges = options.accommodation?.householdInfo(host, h, sessions);
     form.append(host);
     const changed = c => !c.input.disabled && c.value() !== c.initial;
     return {
       foodChanges,
+      accommodationChanges,
       changed: () => editable && controls.some(changed),
       read: () => ({
         session_assignments_expected: expected,

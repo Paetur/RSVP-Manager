@@ -11,7 +11,6 @@
   gap: 8px;
   align-items: center;
 }
-#adminApp .invite-overview-row > .invite-overview-recipient,
 #adminApp .invite-overview-reply { font-size: .82rem; line-height: 1.25; }
 .invite-inactive-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; }
 .invite-inactive-row > span { min-width: 0; overflow-wrap: anywhere; }
@@ -47,7 +46,6 @@
 }
 .invite-overview-row > .invite-overview-identity,
 .invite-overview-row > .invite-overview-household-info,
-.invite-overview-row > .invite-overview-recipient,
 .invite-overview-row > .invite-overview-service-info,
 .invite-overview-row > .invite-overview-delivery,
 .invite-overview-row > .invite-overview-reply,
@@ -121,7 +119,42 @@
 .invite-household-meta {
   white-space: normal;
 }
-.invite-delivery-time { font-size: .74rem; }
+.invite-delivery-time,
+.invite-overview-row .invite-delivery-format { font-size: .74rem; }
+.invite-overview-reply .invite-delivery-time:not([hidden]),
+.invite-delivery-format:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.invite-overview-reply .invite-delivery-time {
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+#inviteRows .invite-answer {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  color: var(--muted);
+  font-size: .77rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+#inviteRows .invite-answer[data-state="answered"] { color: var(--action-text); font-weight: 600; }
+#inviteRows .invite-answer[data-state="follow-up"] { color: #80501b; font-weight: 600; }
+html[data-theme="dark"] #inviteRows .invite-answer[data-state="follow-up"] { color: #f3c986; }
+#inviteRows .invite-answer-key:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-block-start: 8px;
+}
+#inviteRows .invite-answer-key .invite-answer { font-size: .73rem; font-weight: 400; }
+#inviteRows .invite-answer-key .invite-answer > span { color: var(--muted); }
 #inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"] .invite-column-label { display: none; }
 #inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"][data-selecting="false"] > .invite-overview-heading { display: none; }
 #inviteRows[data-view="combined"][data-screen="phone"][data-rows="2"][data-selecting="false"] .invite-overview-group:first-child {
@@ -182,6 +215,13 @@
   gap: 4px 6px;
   margin: 0;
 }
+.invite-expanded-fields dd > small { flex-basis: 100%; font-size: .77rem; text-wrap: balance; }
+.invite-household-content .shortcut-facts dd { text-wrap: balance; }
+@media (max-width: 511px) {
+  .invite-expanded-fields { grid-template-columns: minmax(0, min(52%, 7.5rem)) minmax(0, 1fr); gap: 6px; }
+  .invite-expanded-fields dt { font-size: .76rem; }
+  .invite-expanded-fields dt:has(+ dd > small) { align-self: start; }
+}
 #adminApp .invite-expanded-popup-actions {
   display: flex;
   flex-wrap: wrap;
@@ -227,6 +267,44 @@
   margin-bottom: 12px;
   container-type: inline-size;
 }
+.invitation-formats {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.invitation-formats legend {
+  margin-block-end: 6px;
+  padding: 0;
+  font-size: .86rem;
+  font-weight: 650;
+}
+.invitation-format-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 8px;
+}
+#adminApp .invitation-format-choices label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 10px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  font-size: .86rem;
+}
+#adminApp .invitation-format-choices input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; }
+#adminApp .invitation-format-choices label:has(:checked) {
+  background: var(--light);
+  border-color: var(--action-text);
+}
+.invitation-format-choices small { display: block; font-size: .77rem; font-weight: 400; margin-top: 3px; }
+.invitation-formats .invitation-whatsapp { margin-top: 8px; }
+#adminApp .invitation-whatsapp[hidden] { display: none; }
 .invite-delivery-info, .invite-delivery-controls {
   display: flex;
   align-items: center;
@@ -236,6 +314,16 @@
   color: var(--muted);
   font-size: .84rem;
   overflow-wrap: anywhere;
+}
+.invite-recipient-address { display: block; margin-top: 2px; font-size: .8rem; }
+.invite-format-count {
+  display: inline-block;
+  border-radius: 20px;
+  margin-inline-start: 8px;
+  padding: 1px 7px;
+  background: var(--light);
+  color: var(--action-text);
+  font-size: .78rem;
 }
 .invite-delivery-state {
   flex: none;
@@ -564,7 +652,7 @@
 }
 .invite-appearance-sample-field { display: grid; align-content: start; gap: 3px; min-width: 0; }
 .invite-appearance-sample-field strong { color: var(--muted); font-size: .78rem; }
-.invite-appearance-sample-field time { font-size: .75rem; }
+.invite-appearance-sample-field > small { font-size: .75rem; }
 .invite-appearance-sample-chips, .invite-appearance-sample-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .invite-appearance-sample-expanded { padding-inline: 10px; border-block-start: 1px solid var(--line); }
 .invite-appearance-sample-expanded > summary { padding-block: 10px; cursor: pointer; }
@@ -578,9 +666,66 @@
 .invite-appearance-sample-facts > dt { color: var(--muted); }
 .invite-appearance-sample-facts > dd { margin: 0; }
 .invite-appearance-sample-actions + .invite-appearance-sample-facts { margin-block-start: 8px; }
-.template-choice-grid {
+.template-presets, .template-content-options {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.template-presets legend, .template-content-options legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: .88rem;
+  font-weight: 600;
+}
+.template-presets {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.template-presets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.template-presets svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#adminApp .template-presets button[aria-pressed=true] {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--light));
+  color: var(--action-text);
+  box-shadow: inset 0 -3px var(--teal);
+}
+.template-content-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.template-content-options .checkbox-label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+.template-content-options input { flex: none; margin: 0; }
+.template-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 12px;
 }
@@ -733,7 +878,8 @@
   color: var(--action-text);
 }
 @media (max-width: 650px) {
-  .template-choice-grid { grid-template-columns: minmax(0, 1fr); }
+  .template-choice-grid, .template-presets { grid-template-columns: minmax(0, 1fr); }
+  .template-presets button { justify-content: flex-start; }
 }
 .template-content { min-width: 0; }
 .template-content [hidden], .template-placeholder-issues[hidden] { display: none !important; }
@@ -946,7 +1092,6 @@
 #inviteRows .invite-status[data-tone="pending"] { color: var(--warning-text, var(--ink)); background: color-mix(in srgb, #cf9125 14%, var(--white)); }
 #inviteRows .invite-response-notes button { background: transparent; border: 0; color: var(--action-text); padding: 0; font-size: .78rem; overflow-wrap: anywhere; }
 #adminApp #inviteRows :is(.invite-column-label, .invite-status, .invite-attendance) { hyphens: auto; }
-#inviteRows .invite-overview-identity > .invite-overview-recipient { color: var(--muted); font-size: .77rem; }
 @media (max-width: 840px) {
   #adminApp .panel-heading.invite-box-heading { grid-template-columns: minmax(0, 1fr) auto auto; }
   #inviteOrderMenus { grid-column: 1 / -1; grid-row: 2; justify-content: end; }
@@ -1060,8 +1205,28 @@
 #adminApp .invite-copy-options:has(.invite-copy-text) .invite-copy-pill { padding-inline: 5px; white-space: nowrap; }
 #adminApp #inviteRows:not([data-screen="desktop"]) .invite-copy-options:has(.invite-copy-text) .invite-copy-pill { white-space: normal; }
 #adminApp .invite-copy-invitation { justify-self: start; }
-#adminApp .invite-copy-recipient > .invite-copy-pill { font-weight: 650; }
-.invite-overview-service-info > .invite-overview-recipient { grid-column: auto; grid-row: auto; font-size: .75rem; color: var(--muted); line-height: 1.25; }
+#adminApp .invite-copy-recipient > .invite-copy-pill { gap: 5px; font-weight: 650; }
+@media (min-width: 512px) and (max-width: 960px) {
+  #inviteRows[data-view="combined"] .invite-overview-heading { font-size: .74rem; }
+  #adminApp #inviteRows[data-view="combined"] :is(.invite-overview-row, .invite-overview-heading) { gap: 5px; }
+  #adminApp #inviteRows[data-view="combined"] .invite-copy-pill { padding-inline: 5px; }
+  #inviteRows .invite-answer { gap: 3px; font-size: .73rem; }
+}
+.invite-recipient-name { min-width: 0; overflow-wrap: anywhere; }
+.invite-copy-recipient svg,
+.invite-answer svg,
+.invite-delivery-time svg,
+.invite-delivery-format svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#adminApp .invite-copy-pill.invite-contact-missing { color: var(--muted); background: transparent; }
 #adminApp .invite-copy-action:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .filter-choice > summary {
   display: grid;

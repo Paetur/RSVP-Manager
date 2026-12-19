@@ -26,6 +26,8 @@ The setup wizard link disappears once setup is locked. Opening `setup.html` dire
 
 Invitation sending, managing administrator membership, revoking other administrators’ sessions, exporting backups and restoring backups are distinct powers. **Manage members** covers administrator membership management; only Full administrators change access permissions. A local pencil never overrides the account’s permissions.
 
+The [Accommodation menu](HouseholdsAndInvites.md#accommodation-assistance) requires the event feature and access to Venues, Households and Invites. To grant access or update requests, an organizer needs Edit access to both Households and Invites.
+
 Use the pencil beside a member to change their name or access. Save requires confirmation. Cancel discards the draft.
 
 ![A sample administrator’s View only access with per-section permissions](images/ipad-admin-access.png)
@@ -59,7 +61,7 @@ Use **Revoke session** to end that browser’s access on its next request. The s
 
 ## Logs
 
-Full administrators can open **Settings → Logs**. Search for a name or change, or select several categories and actions in their dropdowns. The **Guests** and **Admin** shortcuts in **Category** start with all recorded activity for that group. You can then narrow the results further.
+Full administrators can open **Settings → Logs → Activity**. Search for a name or change, or select several categories and actions in their dropdowns. The **Guests** and **Admin** shortcuts in **Category** start with all recorded activity for that group. You can then narrow the results further.
 
 Enter dates as **DD/MM/YYYY** or use the calendars in **From** and **Through**. Use **Search logs** to apply the dates and search text or **Reset** to clear the filters. Date filters use the event time zone, and the list shows your local time.
 
@@ -69,9 +71,17 @@ Enter dates as **DD/MM/YYYY** or use the calendars in **From** and **Through**. 
 
 For one household, open **Main → Invites**, expand the household, select **RSVP**, and open **RSVP history**. Organizers with Invites view access can see submissions and attendance changes for that household. Food history requires Food view access, and private notes require Full access.
 
+### Invitation codes
+
+As a Full administrator, open **Settings → Logs → Invitation codes** and search by household name, guest name or the complete code. Narrow the list by status or by the dates when codes were issued. Expand a result to see recorded events such as when the code was issued, sent, opened, replaced or retired. A send shows the saved delivery method where available, even if the household’s [preferred invitation format](HouseholdsAndInvites.md#choose-an-invitation-format) has since changed. Use the household button to open the corresponding active, archived or [deleted household](HouseholdsAndInvites.md#delete-an-unused-household) where available.
+
+![Invitation codes with a masked archived code expanded to show issue, delivery, opening and retirement](images/ipad-invitation-codes.png)
+
+Codes are masked. **Reveal code** shows one at a time. Closing the row hides it again. Retired codes stay reserved. Older records and backups without activity logs can have missing dates, reasons or household names. **Unknown** means the retained information cannot establish the status.
+
 ## Photo review
 
-Enable Photo Sharing in the existing Supabase project to accept photos from regular invitations. **Settings → Photos** holds guest uploads, the household limit and album visibility by RSVP stage. In **Guest gallery**, choose the opening view, thumbnail size, grouping and sort order. [Allow guests to change their view](PhotoSharing.md#guest-gallery) if you want them to set their own preferences. **Settings → Storage** holds the storage plan and provider details. [Photo Sharing setup](PhotoSharing.md)
+Configure the existing Supabase project and turn on **Home → Events → Features → Photo Sharing** to show the Photos tab and allow guest access. **Settings → Photos** holds guest uploads, the household limit and album visibility by RSVP stage. In **Guest gallery**, choose the opening view, thumbnail size, grouping and sort order. [Allow guests to change their view](PhotoSharing.md#guest-gallery) if you want them to set their own preferences. **Settings → Storage** holds the storage plan and provider details. [Photo Sharing setup](PhotoSharing.md)
 
 In **Settings → Storage → Uploads**, choose a maximum file size and whether to convert HEIC photos and resize large files for everyone. Set guest parallel uploads for the event. Under **Organizer uploads**, you can test and set the transfer limit for each provider in this browser. [Upload settings](PhotoSharing.md#set-upload-limits-and-test-bandwidth)
 

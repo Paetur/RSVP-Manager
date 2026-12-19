@@ -23,34 +23,12 @@
   margin: 0 0 11px;
   font-size: 0.9rem;
 }
-.household-node {
-  border-left: 3px solid #accfc0;
-  background: #f8faf7;
-  border-radius: 0 9px 9px 0;
-  padding: 10px 12px;
-  margin-top: 7px;
-}
-.household-node-main,
 .food-manage-main {
   display: flex;
   justify-content: space-between;
   gap: 13px;
   align-items: center;
 }
-.household-node-name {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.household-node-name small {
-  width: 100%;
-}
-.household-guests {
-  display: block;
-  margin-top: 6px;
-}
-.household-actions,
 .food-item-actions {
   display: flex;
   flex-wrap: wrap;
@@ -147,12 +125,10 @@
   font-size: 0.86rem;
 }
 @media (max-width: 730px) {
-  .household-node-main,
   .food-manage-main {
     align-items: flex-start;
     flex-direction: column;
   }
-  .household-actions,
   .food-item-actions {
     width: 100%;
   }
@@ -168,9 +144,6 @@
   }
   .hierarchy-section {
     padding: 11px;
-  }
-  .household-node {
-    padding: 9px;
   }
 }
 /* Settings navigation: keep event configuration and administrator access together. */
@@ -287,12 +260,10 @@
 .admin-layout .food-category {
   margin-bottom: 12px;
 }
-.admin-layout .household-node,
 .admin-layout .food-manage-item {
   padding: 9px 10px;
   border-radius: 8px;
 }
-.admin-layout .household-node-main,
 .admin-layout .food-manage-main {
   gap: 10px;
 }
@@ -616,36 +587,14 @@
   margin: 7px 0;
 }
 #adminApp .household-tree-node {
-  margin-top: 6px;
-}
-#adminApp .household-tree-node[open] > .household-node {
-  border-color: #bdd2c4;
+  border-top: 1px solid var(--line);
 }
 #adminApp .household-node {
   margin: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
-  background: white;
-  border-left-width: 1px;
+  padding: 10px 0;
 }
 #adminApp .household-tree-node > summary.household-node {
   cursor: pointer;
-}
-#adminApp
-  .household-tree-node
-  > summary.household-node
-  .household-node-name
-  strong::before {
-  content: "⌄ ";
-  color: var(--teal);
-}
-#adminApp
-  .household-tree-node:not([open])
-  > summary.household-node
-  .household-node-name
-  strong::before {
-  content: "› ";
 }
 #adminApp .household-node-main {
   display: flex;
@@ -653,20 +602,23 @@
   justify-content: space-between;
   gap: 9px;
   width: 100%;
+  min-height: 32px;
 }
 #adminApp .household-node-name {
   min-width: 0;
   display: flex;
-  align-items: baseline;
-  gap: 4px;
+  flex: 1;
+  align-items: center;
+  gap: 4px 10px;
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 #adminApp .household-node-name strong {
   font-size: 0.81rem;
   line-height: 1.4;
 }
 #adminApp .household-node-name small {
-  width: auto;
+  margin-inline-start: auto;
   font-size: 0.7rem;
 }
 #adminApp .household-actions {
@@ -675,10 +627,6 @@
   gap: 5px;
   flex-wrap: nowrap;
   margin-left: auto;
-}
-#adminApp .household-guests {
-  font-size: 0.68rem;
-  margin: 3px 7px 7px;
 }
 #adminApp .household-inline-editor {
   display: flex;
@@ -869,12 +817,6 @@
   #adminApp .tree-group {
     padding: 8px 9px;
   }
-  #adminApp .household-node {
-    padding: 7px;
-  }
-  #adminApp .household-node-name small {
-    font-size: 0.64rem;
-  }
   #adminApp .admin-row-icon {
     width: 26px;
     height: 26px;
@@ -887,17 +829,9 @@
 
 /* Expanded household guest list, restored after the compact tree redesign. */
 #adminApp .household-expanded {
-  margin: 3px 0 9px 11px;
-  padding: 1px 0 1px 12px;
+  margin: 0 0 14px 7px;
+  padding-left: 14px;
   border-left: 1px solid var(--line);
-}
-#adminApp .guest-list-heading {
-  color: var(--muted);
-  font-size: 0.67rem;
-  letter-spacing: 0.045em;
-  text-transform: uppercase;
-  font-weight: 800;
-  margin: 9px 0 5px;
 }
 #adminApp .household-guest-list {
   display: grid;
@@ -935,13 +869,6 @@
 }
 #adminApp .household-guest-row .admin-row-icon {
   flex: none;
-}
-#adminApp .guest-edit-form {
-  margin: 0 10px 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: #f7faf7;
 }
 #adminApp .guest-edit-fields {
   display: grid;
@@ -1119,7 +1046,7 @@
   gap: 9px;
   margin-top: 10px;
 }
-#adminApp .guest-edit-actions button {
+#adminApp .rsvp-guest-dialog .guest-edit-actions button {
   min-height: 35px;
   padding: 7px 13px;
   font-size: 0.76rem;

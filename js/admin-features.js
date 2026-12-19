@@ -23,60 +23,90 @@
           R.dom(
             "p",
             { class: "muted" },
-            T("Disabled features are hidden. Existing data is kept."),
+            T("interface.messages.features_preserve_data"),
           ),
         );
         const form = R.dom("form", { class: "form-grid edit-only" });
         form.dataset.formKey = "event-features";
-        function tick(text, checked) {
+        function tick(parent, text, checked) {
           const label = R.dom("label", { class: "checkbox-label" }),
             input = R.dom("input", { type: "checkbox" });
           input.checked = checked;
           label.append(input, document.createTextNode(T(text)));
-          form.append(label);
+          parent.append(label);
           return input;
         }
-        const food = tick("Food", e.food_enabled !== false),
-          other = tick("Other", e.other_enabled !== false);
-        const stages = R.dom("fieldset", {
-          class: "span-2 feature-stage-options",
-        });
-        stages.append(R.dom("legend", {}, T("interface.messages.food_stage")));
+        function feature(id, text, enabled) {
+          const section = R.dom("section", { class: "span-2 feature-group" });
+          const header = R.dom("div", { class: "feature-header" });
+          const input = tick(header, text, enabled);
+          const toggle = R.dom("button", { type: "button", class: "feature-summary" });
+          const options = R.dom("fieldset", { id, class: "feature-options" });
+          options.setAttribute("aria-label", T(text));
+          toggle.setAttribute("aria-controls", id);
+          header.append(toggle);
+          section.append(header, options);
+          form.append(section);
+
+          function expand(open) {
+            options.hidden = !open;
+            toggle.setAttribute("aria-expanded", String(open));
+          }
+          function update() {
+            toggle.disabled = options.disabled = !input.checked;
+            expand(input.checked);
+          }
+          toggle.addEventListener("click", () => expand(options.hidden));
+          input.addEventListener("change", update);
+          update();
+          function summary(value) {
+            const label = input.checked ? value : T("Disabled");
+            toggle.textContent = label;
+            toggle.setAttribute("aria-label", T(text) + " · " + label);
+          }
+          return { input, options, summary };
+        }
+        function choice(parent, attrs, checked, labelKey, helpKey) {
+          const label = R.dom("label", { class: "checkbox-label feature-choice" });
+          const input = R.dom("input", attrs);
+          input.checked = checked;
+          const copy = R.dom("span", { class: "feature-choice-copy" });
+          const title = R.dom("strong", { id: labelKey }, T("interface.messages." + labelKey));
+          const help = R.dom("span", { id: helpKey, class: "muted" }, T("interface.messages." + helpKey));
+          input.setAttribute("aria-labelledby", title.id);
+          input.setAttribute("aria-describedby", help.id);
+          copy.append(title, help);
+          label.append(input, copy);
+          parent.append(label);
+          return input;
+        }
+
+        const stages = feature("featureFood", "Food", e.food_enabled !== false);
+        const food = stages.input;
         for (const [value, key, help] of [
           ["interest", "food_stage_interest", "food_interest_question"],
-          ["selection", "food_stage_selection", "food_selection_help"],
+          ["selection", "food_stage_selection", "food_stage_help"],
         ]) {
-          const label = R.dom("label", {
-              class: "checkbox-label feature-stage-card",
-            }),
-            input = R.dom("input", {
-              type: "radio",
-              name: "food_stage",
-              value,
-            }),
-            copy = R.dom("span", { class: "feature-stage-copy" });
-          input.checked = value === (e.food_stage || "interest");
-          copy.append(
-            R.dom("strong", {}, T("interface.messages." + key)),
-            R.dom("span", { class: "muted" }, T("interface.messages." + help)),
-          );
-          label.append(input, copy);
-          stages.append(label);
+          choice(stages.options, { type: "radio", name: "food_stage", value },
+            value === (e.food_stage || "interest"), key, help);
         }
-        form.append(
-          stages,
-          R.dom(
-            "p",
-            { class: "micro span-2" },
-            T("interface.messages.food_stage_help"),
-          ),
-        );
-        const update = () => {
-          food.disabled = other.disabled = !can("settings", "edit");
-          stages.disabled = !food.checked || food.disabled;
-        };
-        food.addEventListener("change", update);
-        update();
+        const assistance = feature("featureAccommodation", "Accommodation", !!e.accommodation_enabled);
+        const stay = assistance.input;
+        const required = choice(assistance.options, { type: "checkbox" },
+          !!e.accommodation_required, "stay_require_answer", "stay_require_help");
+        assistance.options.append(R.dom("p", { class: "micro" }, T("interface.messages.stay_setup")));
+
+        const switches = R.dom("div", { class: "span-2 feature-switches" });
+        const photos = tick(switches, "Photo Sharing", e.photos_enabled !== false);
+        const other = tick(switches, "Other", e.other_enabled !== false);
+        form.append(switches);
+        function updateSummaries() {
+          const selection = form.elements.namedItem("food_stage").value === "selection";
+          stages.summary(T(selection ? "interface.messages.food_stage_selection" : "interface.messages.food_stage_interest"));
+          assistance.summary(T(required.checked ? "Required" : "Optional"));
+        }
+        form.addEventListener("change", updateSummaries);
+        updateSummaries();
         host.append(
           saveForm(form, T("interface.messages.save"), async () => {
             const stage =
@@ -92,11 +122,17 @@
               return false;
             await managementRpc("admin_save_features", {
               p_food: food.checked,
+              p_photos: photos.checked,
+              p_accommodation: stay.checked,
+              p_accommodation_required: required.checked,
               p_other: other.checked,
               p_stage: stage,
               p_introduction: e.food_introduction || {},
               p_expected: {
                 food_enabled: e.food_enabled !== false,
+                photos_enabled: e.photos_enabled !== false,
+                accommodation_enabled: !!e.accommodation_enabled,
+                accommodation_required: !!e.accommodation_required,
                 other_enabled: e.other_enabled !== false,
                 food_stage: e.food_stage || "interest",
                 food_introduction: e.food_introduction || {},

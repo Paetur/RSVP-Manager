@@ -199,13 +199,11 @@ const fs=require('node:fs');const assert=require('node:assert/strict');
    {channel:'whatsapp'}, {invitation_code:'WRONG'}, {body:'Wrong message'},
    {service:'messages'}, {recipient_value:'+15550105678'}, {recipient_type:'phone'},
  ]) await reject(confirmReviewed,[bulkQueue,2,{...reviewed,...changes}],/Delivery changed/);
+ // Changing the preferred route does not reclassify a prepared SMS.
  await db.exec('RESET ROLE');
- await q("UPDATE public.guests SET preferred_contact_method=NULL WHERE id=$1",[bulkGuest]);
+ await q("UPDATE public.guests SET preferred_contact_method='messages' WHERE id=$1",[bulkGuest]);
  await db.exec('SET ROLE authenticated');
- await reject(confirmReviewed,[bulkQueue,2,reviewed],/Delivery changed/);
- await db.exec('RESET ROLE');
- await q("UPDATE public.guests SET preferred_contact_method='sms' WHERE id=$1",[bulkGuest]);
- await db.exec('SET ROLE authenticated');
+ await reject(confirmReviewed,[bulkQueue,2,{...reviewed,service:'messages'}],/Delivery changed/);
  const newer = await scalar('select public.admin_save_delivery(null,$1,$2,null) value',[bulkHousehold,bulkValues]);
  await reject('select public.admin_save_delivery($1,$2,$3,2)',[
    bulkQueue,bulkHousehold,{status:'draft',only_if_ready:true},
@@ -223,6 +221,7 @@ const fs=require('node:fs');const assert=require('node:assert/strict');
  assert.equal(await scalar('select status value from public.invitation_send_queue where id=$1',[bulkQueue]),'ready');checks++;
  const confirmed = await scalar(confirmReviewed,[bulkQueue,2,reviewed]);
  assert.ok(confirmed);checks++;
+ assert.equal(await scalar("SELECT message_snapshot->>'channel' value FROM public.invitation_deliveries WHERE id=$1",[confirmed]),'sms');checks++;
  assert.equal(await scalar('select public.admin_record_delivery_sent($1,2,null) value',[bulkQueue]),confirmed);checks++;
  // Food access is independent of RSVP and never removes commitments.
  await reject("select public.admin_set_food_access($1,true,false,'')",[dh],/reason required/);

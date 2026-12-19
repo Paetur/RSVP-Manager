@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   window.RSVP_ADMIN_STATISTICS = {
-    create({ R, T, getStore, can, planningLabel, planningConfiguration, setOverviewCards }) {
+    create({ R, T, getStore, can, planningLabel, planningConfiguration, openAccommodation, setOverviewCards }) {
       const $ = R.byId;
       const grid = $("statsGrid"), previous = $("overviewPrevious"), next = $("overviewNext");
       const columns = grid.firstElementChild;
@@ -62,6 +62,7 @@
         const { invitedCount, children, available, full, hidden, contributingHouseholds } =
           window.RSVP_ADMIN_OVERVIEW.eventCounts(store, false);
         return {
+          stays: store.accommodation?.filter(window.RSVP_ADMIN_ACCOMMODATION.outstanding).length || 0,
           households: store.households.filter(h => !h.archived_at).length,
           guests: invitedCount,
           peopleBreakdown: `${invitedCount - children} ${T("Adults")} · ${children} ${T("Children")}`,
@@ -132,6 +133,12 @@
             heading.replaceChildren(householdTotal, R.dom("span", {}, " / "), guestTotal);
             heading.after(metric("peopleBreakdown", R.dom("p", { class: "overview-people-breakdown" }, metrics.peopleBreakdown)));
           } else heading.remove();
+          if (showInvites && showHouseholds && can("venues") && store.settings?.accommodation_enabled) {
+            const follow = R.dom("button", { type: "button", class: "stat-row stay-overview" });
+            follow.append(R.dom("span", {}, T("Accommodation follow-up")), metric("stays", R.dom("b", {}, metrics.stays)));
+            follow.addEventListener("click", openAccommodation);
+            people.append(follow);
+          }
           if (showInvites) {
             people.querySelector(".stat-counts")?.remove();
             people.append(R.dom("div", { id: "inviteGroupTrees" }));
@@ -172,7 +179,7 @@
         }
         if (showInvites) {
           filterCard("language", "inviteLanguageFilter", "Language");
-          filterCard("services", "inviteChannelFilter", "Services");
+          filterCard("services", "inviteChannelFilter", "Invitation formats");
         }
         const preferences = window.RSVP_ADMIN_PREFERENCES;
         setOverviewCards([...cards.values()].map(({ id, label }) => ({ id, label })));

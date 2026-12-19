@@ -2,19 +2,24 @@
 
 Apple Shortcuts is **disabled by default**. An administrator with Settings edit permission can open **Settings → Interface → General → Experimental**, select **Enable Apple Shortcuts** and choose **Save**. Event publication, sending permissions and HTTPS are configured separately. **Cancel** keeps the current setting.
 
-When enabled, open **Home → Main** and expand **iPhone Shortcuts** between the statistics boxes and invitation list. The optional panel
-uses the existing reviewed WhatsApp delivery drafts, messages, invitation links
-and JPEG snapshots. Email, SMS, ordinary WhatsApp and Manual delivery still use
-their existing controls.
+When enabled, open **Home → Main** and expand **iPhone Shortcuts** between the statistics boxes and invitation list. The panel uses the recipient, message, invitation link and optional JPEG saved with each eligible WhatsApp invitation.
+
+## Choose WhatsApp
+
+In **Main → Invites**, expand a household and open **Invitation**. Before choosing **Make draft**, select **Photo & Text** and check **Use WhatsApp**. This applies to [one invitation](HouseholdsAndInvites.md#prepare-one-invitation). To use WhatsApp for future drafts too, set the same choices under **Household → Preferred invitation format**.
+
+The **Photo & Text** group in Invites also includes invitations for iMessage, RCS and social apps. Only invitations saved for WhatsApp can appear in a Shortcuts batch. If a draft is missing, check **Edit delivery** for the selected format, **Use WhatsApp** and the mobile number. For a Ready invitation, choose **Change to Draft** before editing. Changing the household preference leaves existing invitations unchanged.
+
+Once an invitation belongs to a batch, create a new invitation to change its recipient, format or message. Reminders start with the household’s current preference. If you chose WhatsApp only for the original invitation, check **Use WhatsApp** again on the reminder before preparing it for a batch.
 
 ## Prepare a batch
 
-1. Review the household's delivery and mark it Ready using the normal workflow.
-2. On a trusted HTTPS installation with a configured HTTPS callback API, publish
+1. On a trusted HTTPS installation with a configured HTTPS callback API, publish
    the event when ready for guests. This panel never publishes it for you.
+2. Check the recipient, message and picture in the draft. Choose **Make invitation** to move it to Ready.
 3. Select at most ten eligible Ready WhatsApp drafts. Open each message/JPEG
    review, verify the recipients and confirm the review checkbox.
-4. Choose **Send with iPhone Shortcuts**. This prepares a batch; it does not send
+4. Choose **Send with iPhone Shortcuts**. This prepares a batch. It does not send
    a message, mark a handoff or mark Sent.
 5. Copy launch input, then open a compatible installed runner. Runtime batch
    authorization stays in memory until copied explicitly. Replace the clipboard

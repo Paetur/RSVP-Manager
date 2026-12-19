@@ -1,6 +1,6 @@
 // Current template options and guarded draft retirement on a disposable database.
 const assert = require("node:assert/strict");
-const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
+const { createDatabase, signIn, withRecordRevision } = require("./helpers/alpha-database.cjs");
 (async () => {
   const db = await createDatabase();
   const value = async (sql, args = []) => (await db.query(sql, args)).rows[0].v;
@@ -71,7 +71,7 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
       if (method !== "sms") await db.query("SELECT public.admin_save_guest_details($1,$2,$3)", [guest, id, { ...details, preferred_contact_method: method }]);
       return id;
     };
-    const generate = (household, template, channel = "sms", options = {}) => value("SELECT public.admin_save_delivery(NULL,$1,$2,NULL) v", [household, {
+    const generate = (household, template, channel = "messages", options = {}) => value("SELECT public.admin_save_delivery(NULL,$1,$2,NULL) v", [household, {
       channel, status: "draft", only_if_missing: true, template_id: template.id, template_revision: template.revision, message_body: "Matched {invitation_link}",
       ...options,
     }]);
@@ -80,12 +80,39 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     const germanFamily = await createFamily("German family", "de", null);
     const smsFamily = await createFamily("SMS family", "en", "sms");
     assert.equal(await generate(messagesFamily, sms), null, "SMS and Messages match distinct templates");
-    assert.equal(await generate(smsFamily, messages), null, "Messages and SMS share delivery channel but stay distinct");
+    assert.equal(await generate(smsFamily, messages, "sms"), null, "Text-Only cannot use Photo & Text templates");
+    assert.equal(await generate(messagesFamily, messages, "sms"), null, "a phone without a preference now uses Photo & Text");
+    assert.equal(await generate(messagesFamily, messages, "whatsapp"), null, "a shared template does not opt a household into WhatsApp");
     assert.equal(await generate(germanFamily, messages), null, "no exact language tag means no draft");
     assert.equal(await generate(messagesFamily, messages, "email"), null, "stale household channel cannot create a draft");
-    const duplicateId = await createTemplate({ ...messageTemplateValues, name: "Another Messages template" });
+    const whatsappFamily = await createFamily("WhatsApp family", "en", "whatsapp");
+    const whatsappDraft = await generate(whatsappFamily, messages, "whatsapp");
+    assert.ok(whatsappDraft, "generic Photo & Text templates match an explicit WhatsApp route");
+    assert.equal(await value("SELECT channel v FROM public.invitation_send_queue WHERE id=$1", [whatsappDraft]), "whatsapp");
+    const duplicateId = await createTemplate({ ...messageTemplateValues, name: "Legacy WhatsApp template", channels: ["whatsapp"] });
+    const legacy = await loadTemplate(duplicateId);
+    const explicitFamily = await createFamily("Photo & Text family", "en", "messages");
+    assert.equal(await generate(explicitFamily, legacy), null, "a legacy WhatsApp template and a Photo & Text template conflict");
+    const legacyDraft = await choose(explicitFamily, legacy);
+    assert.ok(legacyDraft);
+    assert.equal(await value("SELECT channel v FROM public.invitation_send_queue WHERE id=$1", [legacyDraft]), "messages");
+    const once = { format_override: true };
+    assert.equal(await generate(smsFamily, legacy, "messages", once), null, "a one-time override still requires a unique template");
+    assert.equal(await generate(germanFamily, legacy, "messages", { ...once, template_selected: true }), null, "an override still checks language");
+    assert.equal(await generate(smsFamily, { ...legacy, revision: messages.revision }, "messages",
+      { ...once, template_selected: true }), null, "an override still checks revision");
+    const oneTimeFamily = await createFamily("One-time choice", "en", "sms");
+    assert.ok(await generate(oneTimeFamily, legacy, "messages", { ...once, template_selected: true }));
+    assert.equal(await value("SELECT invitation_method v FROM public.households WHERE id=$1", [oneTimeFamily]), null);
+    assert.equal(await value("SELECT preferred_contact_method v FROM public.guests WHERE household_id=$1", [oneTimeFamily]), "sms");
+    assert.equal(await generate(oneTimeFamily, sms, "sms"), null, "one-time choices retain the duplicate guard");
+    for (const invalid of [false, "true", null, 1]) {
+      await assert.rejects(generate(smsFamily, messages, "messages", { format_override: invalid }), /valid delivery details/);
+    }
+    await assert.rejects(generate(smsFamily, messages, "manual", once), /valid delivery details/);
+    await assert.rejects(generate(smsFamily, messages, "messages", { ...once, only_if_missing: false }), /valid delivery details/);
     assert.equal(await generate(messagesFamily, messages), null, "a concurrent matching template prevents generation");
-    const alternateId = await createTemplate({ ...messageTemplateValues, name: "Third Messages template" });
+    const alternateId = await createTemplate({ ...messageTemplateValues, name: "Third Messages template", channels: ["messages", "whatsapp"] });
     const alternate = await loadTemplate(alternateId);
     const pickerFamily = await createFamily("Picker family", "en", null);
     for (const invalid of [false, "true", null, 1]) {
@@ -118,7 +145,59 @@ const { createDatabase, signIn } = require("./helpers/alpha-database.cjs");
     const updatedMessages = await loadTemplate(messageTemplateId);
     assert.ok(await generate(messagesFamily, updatedMessages), "two versions of one tagged template count as one match");
     assert.equal(await generate(messagesFamily, updatedMessages), null, "a second generation preserves the existing draft");
-    assert.ok(await generate(smsFamily, sms), "the untagged legacy template does not make the SMS match ambiguous");
+    const textOnly = await generate(smsFamily, sms, "sms", { message_image: { name: "stale.jpg" } });
+    assert.ok(textOnly, "the untagged legacy template does not make the SMS match ambiguous");
+    assert.equal(await value("SELECT message_image v FROM public.invitation_send_queue WHERE id=$1", [textOnly]), null,
+      "a stale client cannot attach a picture to a Text-Only draft");
+
+    const email = await loadTemplate(await createTemplate({ name: "Email", channels: ["email"], language_tags: ["en"] }));
+    const source = await createFamily("Shared primary", "en", "sms");
+    const guest = await value("SELECT primary_guest_id v FROM public.households WHERE id=$1", [source]);
+    const home = { household_name: "Different format", planning_group_id: "general", language: "en" };
+    const shared = await value("SELECT public.admin_save_household_with_food(NULL,$1,NULL,NULL) v",
+      [{ ...home, primary_guest_id: guest, invitation_method: "messages" }]);
+    await db.query("SELECT public.admin_create_guest($1,$2)", [shared, { first_name: "Example" }]);
+    const edit = async fields => value("SELECT public.admin_save_household($1,$2) v",
+      [shared, await withRecordRevision(db, "households", shared, { ...home, ...fields })]);
+    const method = () => value("SELECT invitation_method v FROM public.households WHERE id=$1", [shared]);
+    await edit({});
+    assert.equal(await method(), "messages", "unrelated household edits preserve the override");
+    await assert.rejects(edit({ invitation_method: "manual" }), /invitation_method/);
+    assert.equal(await generate(shared, sms, "sms"), null, "a shared guest's preference cannot replace the household format");
+    assert.equal(await generate(shared, email, "email", once), null, "no email address is available for this override");
+    await assert.rejects(edit({ invitation_method: "email" }), /Matching contact details required/);
+    assert.equal(await method(), "messages", "rejected format changes preserve the current override");
+    await edit({ invitation_method: "whatsapp" });
+    assert.equal(await method(), "whatsapp", "a compatible change does not require reselecting the primary");
+    const changePrimary = async primary_guest_id => value("SELECT public.admin_save_household_with_food($1,$2,NULL,NULL) v",
+      [shared, await withRecordRevision(db, "households", shared, { ...home, primary_guest_id })]);
+    await changePrimary(null);
+    assert.equal(await method(), "whatsapp", "removing a primary preserves the household's preference");
+    await edit({ invitation_method: "email" });
+    assert.equal(await method(), "email", "a household can save a preference before choosing a recipient");
+    assert.equal(await generate(shared, email, "email"), null, "a household preference alone cannot supply a missing recipient");
+    await edit({ invitation_method: null });
+    assert.equal(await method(), null);
+    await changePrimary(guest);
+    assert.ok(await generate(shared, updatedMessages, "messages", once), "one-time format changes can use a single matching template");
+    assert.equal(await method(), null);
+    assert.ok(await generate(source, sms, "sms"), "another household with that guest keeps its own default");
+
+    const contactFamily = await createFamily("Separate contact", "en", "sms");
+    const contact = await value("SELECT public.admin_save_contact(NULL,$1,$2) v", [contactFamily, {
+      contact_type: "phone", contact_value: "+15550109999", preferred_method: "messages",
+    }]);
+    await db.query("SELECT public.admin_set_household_primary_contact($1,$2)", [contactFamily, contact]);
+    const switchContact = async invitation_method => value("SELECT public.admin_save_household($1,$2) v",
+      [contactFamily, await withRecordRevision(db, "households", contactFamily,
+        { ...home, household_name: "Separate contact", invitation_method })]);
+    await assert.rejects(switchContact("email"), /Matching contact details required/);
+    await switchContact("messages");
+    assert.equal(await generate(contactFamily, email, "email", once), null, "a phone contact cannot receive an email override");
+    const contactDraft = await generate(contactFamily, updatedMessages);
+    assert.equal(await value("SELECT contact_id v FROM public.invitation_send_queue WHERE id=$1", [contactDraft]), contact);
+    assert.equal(await value("SELECT recipient_snapshot->>'contact_value' v FROM public.invitation_send_queue WHERE id=$1",
+      [contactDraft]), "+15550109999");
     assert.equal(await value("SELECT is_published v FROM public.event_settings WHERE id=1"), false, "generating drafts does not publish");
     await assert.rejects(db.query("SELECT app_private.matches_bulk_draft_template(NULL,'sms',NULL,NULL)"), /permission denied/);
     await assert.rejects(db.query("SELECT app_private.matches_draft_template(NULL,'sms',NULL,NULL,true)"), /permission denied/);

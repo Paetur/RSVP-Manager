@@ -77,57 +77,49 @@
       f.classList.add("delivery-review-form");
       f.dataset.formKey = "delivery:" + (q.id || h.id + (q.draft_key ? ":reminder:" + q.draft_key : ":new"));
       if (!q.id) f.dataset.initialDraft = "true";
-      const channel = field(
-        f,
-        T("interface.messages.delivery_channel"),
-        q.channel ||
-          (primary
-            ? primaryContactChannel(primary)
-            : guest?.preferred_contact_method) ||
-          "manual",
-        [
-          ["manual", T("interface.messages.manual_in_person")],
-          ["email", T("interface.messages.email")],
-          ["whatsapp", "WhatsApp"],
-          ["sms", "SMS"],
-          ["postal", T("interface.messages.postal")],
-        ],
-      );
+      const inferred = window.RSVP_ADMIN_OVERVIEW.invitationService(primary, guest);
+      const preferred = h.invitation_method || (primary ? primaryContactChannel(primary) : inferred === "none" ? null : inferred);
+      const initial = q.channel || preferred || "messages";
+      const formats = window.RSVP_INVITATION_TEXT.formatOptions(T);
+      // Keep an older delivery editable without creating a fourth format for new invitations.
+      if (initial === "manual") formats.push(["manual", T("interface.messages.manual_in_person")]);
+      if (initial === "postal") formats.push(["postal", T("interface.messages.postal")]);
+      const format = field(f, T("Invitation format"), initial === "whatsapp" ? "messages" : initial, formats);
+      const description = R.dom("small", { class: "micro" });
+      format.closest("label").append(description);
+      const activeContacts = () => getStore().contacts.filter(c => c.household_id === h.id && !c.archived_at);
       const contact = field(
         f,
         T("interface.messages.delivery_recipient"),
         q.contact_id || "",
         [
           ["", T("interface.messages.household_contact_details")],
-          ...getStore()
-            .contacts.filter((c) => c.household_id === h.id && !c.archived_at)
+          ...activeContacts()
             .map((c) => [
               c.id,
               (c.contact_name || c.contact_type) + " · " + c.contact_value,
             ]),
         ],
       );
+      const whatsapp = field(f, T("Use WhatsApp"), initial === "whatsapp", null, "checkbox");
+      const channel = () => format.value === "messages" && whatsapp.checked ? "whatsapp" : format.value;
       const recipient = R.dom("p", { class: "micro span-2" });
       function showRecipient() {
-        const c = getStore().contacts.find((c) => c.id === contact.value);
-        const primaryType = {
-          email: "email",
-          sms: "phone",
-          whatsapp: "phone",
-          postal: "postal",
-          manual: "other",
-        }[channel.value];
-        const value =
-          c?.contact_value ||
-          (primary?.contact_type === primaryType
-            ? primary.contact_value
-            : {
-                email: guest?.email,
-                sms: guest?.mobile,
-                whatsapp: guest?.mobile,
-                postal: h.postal_address,
-                manual: R.householdName(h),
-              }[channel.value]);
+        const route = channel();
+        description.textContent = formats.find(([key]) => key === format.value)?.[2] || "";
+        description.hidden = !description.textContent;
+        whatsapp.closest("label").classList.toggle("hidden", format.value !== "messages");
+        const type = window.RSVP_INVITATION_TEXT.contactType(route);
+        const contacts = new Map(activeContacts().map(c => [c.id, c]));
+        for (const option of contact.options) {
+          if (!option.value) continue;
+          option.disabled = route !== "manual" && contacts.get(option.value)?.contact_type !== type;
+          if (option.disabled && option.selected) contact.value = "";
+        }
+        const c = contacts.get(contact.value);
+        const value = c?.contact_value || (primary?.contact_type === type ? primary.contact_value
+          : route === "postal" ? h.postal_address : route === "manual" ? R.householdName(h)
+          : window.RSVP_ADMIN_OVERVIEW.invitationRecipient(primary, guest, route));
         recipient.textContent =
           T("interface.messages.recipient") +
           (value ||
@@ -136,17 +128,21 @@
             ));
       }
       showRecipient();
-      channel.addEventListener("change", showRecipient);
-      contact.addEventListener("change", showRecipient);
+      format.addEventListener("change", showRecipient);
+      contact.addEventListener("change", () => {
+        const selected = activeContacts().find(c => c.id === contact.value);
+        whatsapp.checked = (selected ? selected.preferred_method : preferred) === "whatsapp";
+        showRecipient();
+      });
       f.append(recipient);
       const useTemplate = !q.id && !q.message_body;
-      let automatic = useTemplate ? invitationDraft(h, channel.value, { templateId: q.template_id, contactId: contact.value }) : null;
+      let automatic = useTemplate ? invitationDraft(h, channel(), { templateId: q.template_id, contactId: contact.value }) : null;
       if (automatic?.hasTemplate) f.dataset.initialDraft = "true";
       const venueContext = field(f, T("Venue context"), automatic?.context?.venueId || "", [["", T("No specific venue")], ...getStore().locations.filter(v=>!v.archived_at).map(v=>[v.id,v.name])]);
       const sessionContext = field(f, T("Session context"), automatic?.context?.sessionId || "", [["", T("No specific session")], ...getStore().sessions.filter(s=>s.is_active).map(s=>[s.id,s.name])]);
       const resolvedText = text => {
         const resolved = window.RSVP_INVITATION_TEXT.context(getStore(), {
-          household: h, channel: channel.value, contactId: contact.value, language: h.language || "en",
+          household: h, channel: channel(), contactId: contact.value, language: h.language || "en",
           venueId: venueContext.value, sessionId: sessionContext.value,
         });
         try { return window.RSVP_PLACEHOLDERS.fill(text, resolved.values, resolved.options); } catch (_) { return text; }
@@ -185,19 +181,21 @@
       const picture = window.RSVP_INVITATION_IMAGE.editor(
         customFields, q.message_image ?? automatic?.image, { R, T },
       );
+      const pictureEditor = customFields.querySelector(".invitation-picture-editor");
       customFields.append(R.dom("p", { class: "micro span-2" }, T("Changes apply to this delivery only; the saved template stays unchanged.")));
       function renderPreview() {
         preview.replaceChildren(R.dom("h3", {}, T("Review delivery")));
         if (useTemplate && !automatic?.hasTemplate) preview.append(R.dom("p", { class: "micro" }, T("No custom template. New drafts use fallback wording.")));
-        if (channel.value === "email") preview.append(R.dom("strong", {}, resolvedText(subject.value)));
+        if (format.value === "email") preview.append(R.dom("strong", {}, resolvedText(subject.value)));
         preview.append(R.dom("pre", { class: "delivery-message" }, resolvedText(body.value)));
-        window.RSVP_INVITATION_IMAGE.preview(preview, picture.get(), { R, T });
+        pictureEditor.hidden = format.value === "sms";
+        if (!pictureEditor.hidden) window.RSVP_INVITATION_IMAGE.preview(preview, picture.get(), { R, T });
       }
       if (useTemplate) {
         const changeContext = () => {
           const session = getStore().sessions.find(s => s.id === sessionContext.value);
           if (session && venueContext.value && session.location_id !== venueContext.value) sessionContext.value = "";
-          const next = invitationDraft(h, channel.value, {
+          const next = invitationDraft(h, channel(), {
             templateId: q.template_id, contactId: contact.value, venueId: venueContext.value, sessionId: sessionContext.value,
           });
           if (subject.value === automatic.subject) subject.value = next.subject;
@@ -214,8 +212,8 @@
       // Required message controls remain reachable when native validation fails.
       custom.addEventListener("invalid", () => { custom.open = true; }, true);
       if (useTemplate)
-        channel.addEventListener("change", () => {
-          const next = invitationDraft(h, channel.value, { templateId: q.template_id, contactId: contact.value });
+        format.addEventListener("change", () => {
+          const next = invitationDraft(h, channel(), { templateId: q.template_id, contactId: contact.value });
           venueContext.value = next.context.venueId;
           sessionContext.value = next.context.sessionId;
           if (subject.value === automatic.subject) subject.value = next.subject;
@@ -278,6 +276,14 @@
         reason.closest("label").classList.add("hidden");
       }
       renderPreview();
+      if (q.shortcut_linked) {
+        // A Shortcuts batch owns the exact recipient and content snapshot.
+        for (const input of [format, contact, whatsapp, venueContext, sessionContext]) input.disabled = true;
+        custom.hidden = true;
+        custom.classList.add("hidden");
+        preview.append(R.dom("p", { class: "micro" },
+          T("This invitation belongs to a Shortcuts batch. Create a new invitation to change the recipient, format or message.")));
+      }
       f.append(
         R.dom(
           "p",
@@ -298,11 +304,11 @@
             p_household_id: h.id,
             p_expected_revision: q.revision ?? null,
             p_values: {
-              channel: channel.value,
-              contact_id: contact.value || null,
-              message_subject: resolvedText(subject.value.trim()),
-              message_body: resolvedText(body.value),
-              message_image: await picture.read(),
+              channel: q.shortcut_linked ? q.channel : channel(),
+              contact_id: q.shortcut_linked ? q.contact_id : contact.value || null,
+              message_subject: q.shortcut_linked ? q.message_subject : resolvedText(subject.value.trim()),
+              message_body: q.shortcut_linked ? q.message_body : resolvedText(body.value),
+              message_image: q.shortcut_linked ? q.message_image : format.value === "sms" ? null : await picture.read(),
               status: status.value,
               reason: reason.value.trim(),
               ...(!q.id && automatic?.templateId && automatic.templateRevision ? {
@@ -357,7 +363,7 @@
           contact_id: queue.contact_id || null,
           message_subject: window.RSVP_INVITATION_TEXT.deliverySubject(household, queue, R),
           message_body: body,
-          message_image: queue.message_image ?? null,
+          message_image: queue.channel === "sms" ? null : queue.message_image ?? null,
           expected_invitation_code: household.invite_code,
         },
       });
@@ -468,8 +474,9 @@
     function deliveryChannel(channel) {
       return ({
         email: T("interface.messages.email"),
-        sms: "SMS",
-        whatsapp: "WhatsApp",
+        sms: T("Text-Only") + " · SMS",
+        messages: T("Photo & Text"),
+        whatsapp: T("Photo & Text") + " · WhatsApp",
         postal: T("interface.messages.postal"),
         manual: T("interface.messages.manual"),
       })[channel] || channel;
@@ -518,7 +525,7 @@
         recipient: q.recipient_snapshot || {},
         subject: preparedBody ? window.RSVP_INVITATION_TEXT.deliverySubject(h, q, R) : q.message_subject,
         body: preparedBody || q.message_body,
-        picture: q.message_image,
+        picture: q.channel === "sms" && !historyOnly && !["sent", "cancelled", "failed"].includes(q.status) ? null : q.message_image,
       });
       let copy;
       if (!standalone && !prepareDraft) {
@@ -570,6 +577,7 @@
                 {
                   email: "Open email",
                   sms: "Open Messages",
+                  messages: "Open Messages",
                   whatsapp: "Open WhatsApp",
                 }[q.channel],
               ),
@@ -609,9 +617,11 @@
                 "p",
                 { class: "micro" },
                 T(
-                  q.channel === "sms"
-                    ? "Copy the message, open Messages, then paste and send."
-                    : "Review the message in your device app and tap Send.",
+                  q.message_image && q.channel !== "sms"
+                    ? "Use Share invitation to include the picture. Opening an app directly leaves it out."
+                    : q.channel === "sms" || q.channel === "messages"
+                      ? "Copy the message, open Messages, then paste and send."
+                      : "Review the message in your device app and tap Send.",
                 ),
               ),
             );
@@ -674,8 +684,8 @@
         followup.append(
           deliveryEditor(h, {
             draft_key: q.id,
-            channel: q.channel,
-            contact_id: q.contact_id,
+            // A one-time route or recipient must not carry over to a new invitation.
+            ...(["manual", "postal"].includes(q.channel) && { channel: q.channel, contact_id: q.contact_id }),
             message_subject: q.message_subject,
             message_body: message + "\n" + R.invitationURL(h.invite_code),
           }),

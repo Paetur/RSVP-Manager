@@ -352,10 +352,9 @@
     );
     sample.append(welcome);
     const session = make("section", { class: "customization-sample-box" });
-    session.append(
-      sampleSessionName,
-      make("p", {}, T("Please let us know who will attend.")),
-    );
+    const question = make("div", { class: "guest-session-answer" });
+    question.append(make("h4", {}, T("interface.messages.please_let_us_know_who_will_attend")));
+    session.append(sampleSessionName, question);
     const choices = make("div", { class: "rsvp-inline customization-sample-choices" }),
       person = make("div", { class: "rsvp-person-row" }),
       sampleOptions = make("div", { class: "response-options" });

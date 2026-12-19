@@ -5,6 +5,7 @@
   function create({
     R,
     T,
+    foodItemName,
     getStore,
     getOverviewStore = getStore,
     getActor,
@@ -31,6 +32,7 @@
     onVisibleHouseholds = () => {},
     getSentState = () => null,
     householdActions,
+    invitationChoices,
     actionGlyph,
     retrySent = () => {},
   }) {
@@ -41,9 +43,14 @@
     const groupSelections = { top: new Set(), relation: new Set() };
     const desktopScreen = matchMedia("(min-width: 1024px)");
     const tabletScreen = matchMedia("(min-width: 512px)");
+    const compactAnswers = matchMedia("(max-width: 1024px) and (orientation: portrait), " +
+      "(max-width: 1023px) and (max-height: 511px) and (pointer: coarse)");
     const detailScreen = matchMedia("(min-width: 820px)");
     const screenSize = () => desktopScreen.matches ? "desktop" : tabletScreen.matches ? "tablet" : "phone";
-    const serviceLabels = { messages: "Messages", email: "Email", whatsapp: "WhatsApp", sms: "SMS", none: "None" };
+    const formatLabels = { messages: "Photo & Text", sms: "Text-Only", email: "interface.messages.email", none: "Needs contact" };
+    const formatIcons = { messages: "photo", sms: "chat", email: "mail", none: "warning" };
+    const stayLabels = { requested: "Requested", contacted: "Contacted", arranged: "Arranged",
+      pending: "Pending", maybe: "Not sure yet", no: "No help" };
     const visibleFields = window.RSVP_ADMIN_PREFERENCES.invitesFields;
     const columnGroups = window.RSVP_ADMIN_PREFERENCES.invitesColumnGroups;
     const requiredFields = window.RSVP_ADMIN_PREFERENCES.invitesRequiredFields;
@@ -247,17 +254,27 @@
     function invitationToolbar(popup, transitions) {
       const { household, current, actor, canEdit, canSend } = popup.context;
       const { id, language } = household;
-      const model = currentModel(id), actions = householdActions(id);
+      if (current) popup.override = null;
+      const model = currentModel(id);
+      let actions = householdActions(id, popup.override);
       if (!model || !actions) return null;
       const status = current?.status, sending = getSentState(id);
       const labels = { draft: "Draft", ready: "Ready", sent: "Sent", failed: "Failed" };
       const bar = R.dom("div", { class: "invite-delivery-toolbar" });
       bar.dataset.inviteActions = "";
       const info = R.dom("div", { class: "invite-delivery-info" });
-      const service = actions.group === "none" ? "Manual" : serviceLabels[actions.group];
+      const recipient = R.dom("span");
+      const format = () => formatLabels[window.RSVP_ADMIN_OVERVIEW.invitationFormat(actions.method)];
       const languageName = languages(language).find(([code]) => code === language)?.[1];
-      info.append(actionGlyph("mail"), R.dom("span", {}, [T(service), model.contactName,
-        languageName || language?.toUpperCase()].filter(Boolean).join(" · ")));
+      const updateRecipient = () => {
+        const legacy = current?.channel === "manual" ? "Manual" : current?.channel === "postal" ? "interface.messages.postal" : null;
+        recipient.textContent = [(current || !canEdit) && T(legacy || format()), model.contactName,
+          languageName || language?.toUpperCase()].filter(Boolean).join(" · ");
+        if (!current && actions.recipient)
+          recipient.append(R.dom("small", { class: "invite-recipient-address" }, actions.recipient));
+      };
+      updateRecipient();
+      info.append(actionGlyph("mail"), recipient);
       const state = R.dom("span", { class: "invite-delivery-state" },
         T(sending === "pending" ? "Recording…" : sending === "retry" ? "Retry" : labels[status] || "No draft"));
       state.dataset.inviteActionState = "";
@@ -299,7 +316,7 @@
         let choice;
         if (actions.matches.length > 1) {
           choice = await chooseDraftTemplate(popup, button, actions,
-            [single("Make draft(s)"), T(service), languageName || language?.toUpperCase()].filter(Boolean).join(" · "));
+            [single("Make draft(s)"), T(format()), languageName || language?.toUpperCase()].filter(Boolean).join(" · "));
           if (popup !== invitationPopup || !popup.dialog.open || !button.isConnected) return;
           if (!choice) {
             if (popup.refreshPending) reconcileInvitation();
@@ -307,6 +324,8 @@
           }
         }
         button.disabled = true;
+        const choices = bar.querySelector(".invitation-formats");
+        if (choices) choices.disabled = true;
         bar.setAttribute("aria-busy", "true");
         note.textContent = T("Please wait while drafts are updated…");
         let created;
@@ -316,6 +335,7 @@
           note.textContent = R.safeError(error);
         } finally {
           bar.removeAttribute("aria-busy");
+          if (choices) choices.disabled = false;
           if (popup === invitationPopup && created) reconcileInvitation(created);
           else if (popup === invitationPopup && created === false) {
             // A concurrent delivery or template edit may have changed the available actions.
@@ -339,13 +359,30 @@
         if (!current || status === "draft") {
           if (canEdit) {
             const draft = action("draft", "edit", single("Make draft(s)"), !current, actions.canCreate, makeDraft);
-            if (actions.matches.length > 1) draft.setAttribute("aria-haspopup", "dialog");
+            if (!current) {
+              const choices = invitationChoices("Invitation format", actions.method);
+              bar.insertBefore(choices.box, info);
+              const updateMatches = () => {
+                draft.disabled = !actions.canCreate;
+                draft.classList.toggle("secondary", draft.disabled);
+                if (actions.matches.length > 1) draft.setAttribute("aria-haspopup", "dialog");
+                else draft.removeAttribute("aria-haspopup");
+                note.textContent = !actions.recipient && actions.method !== "none"
+                  ? T("Matching contact details required")
+                  : T("Invitation templates") + " · " + (actions.matches.length
+                    ? actions.matches.map(template => template.name).join(", ") : T("No matching entries."));
+              };
+              choices.box.addEventListener("change", () => {
+                popup.override = choices.read();
+                const fresh = householdActions(id, popup.override);
+                if (!fresh) return reconcileInvitation();
+                actions = fresh;
+                updateRecipient();
+                updateMatches();
+              });
+              updateMatches();
+            }
             add("ready", "mail", single("Make invitation(s)"), !!current, transitions.ready);
-          }
-          if (!current && canEdit) {
-            const { matches } = actions;
-            note.textContent = T("Invitation templates") + " · " + (matches.length
-              ? matches.map(template => template.name).join(", ") : T("No matching entries."));
           }
         } else {
           if (transitions.draft) add("draft", "edit", T("Change to Draft"), false, transitions.draft);
@@ -685,8 +722,8 @@
       }
     }
     function copyButton(model, kind, className) {
-      const picture = ["invitation", "sent"].includes(kind) && model.latest?.message_image;
-      const label = kind === "recipient" ? "Copy" : kind === "message" ? "Copy message" : picture ? "Copy picture and text" : "Copy Invitation";
+      const picture = ["invitation", "sent"].includes(kind) && model.latest?.channel !== "sms" && model.latest?.message_image;
+      const label = kind === "recipient" ? "Copy contact" : kind === "message" ? "Copy message" : picture ? "Copy picture and text" : "Copy Invitation";
       const control = R.dom("button", { type: "button", class: className,
         disabled: clipboardBusy || !getActor() || !can("invites") || !copyValue(model, kind) });
       control.dataset.inviteCopy = kind;
@@ -696,7 +733,8 @@
         event.preventDefault(); event.stopPropagation();
         const actor = getActor(), captured = currentModel(model.h.id), value = copyValue(captured, kind);
         if (clipboardBusy || !actor || !can("invites") || !value || control.disabled) return;
-        const attachment = ["invitation", "sent"].includes(kind) ? captured.latest?.message_image : null;
+        const attachment = ["invitation", "sent"].includes(kind) && captured.latest?.channel !== "sms"
+          ? captured.latest?.message_image : null;
         const image = attachment?.image, queueId = captured.latest?.id, revision = captured.latest?.revision;
         const current = () => {
           const fresh = currentModel(model.h.id);
@@ -733,6 +771,64 @@
       if (model.replied) return T("Replied");
       if (model.answers) return T("Incomplete");
       return model.sent ? T("Waiting") : unsent;
+    }
+    function answerBadge(badge, state, text) {
+      badge.dataset.state = state;
+      if (state === "unavailable") badge.textContent = "–";
+      else if (state === "assigned") badge.textContent = text;
+      else badge.replaceChildren(actionGlyph(state === "pending" ? "pending" : "answered"), R.dom("span", {}, text));
+    }
+    function renderFoodAnswer(model, store, badge, expanded, interestStage) {
+      const { interest, quantity, itemIds } = model.food;
+      const status = window.RSVP_ADMIN_INVITE_VIEWS.foodStatus(model, store.settings.food_stage);
+      const count = !interestStage && quantity
+        ? T(quantity === 1 ? "interface.messages.1_item" : "interface.messages.count_items", { count: quantity }) : "";
+      // A saved assignment remains visible even when no further reply is due.
+      const state = status === "food-confirmed" ? "answered" : status ? "pending" : count ? "assigned" : "unavailable";
+      const text = count || (state === "pending" ? T("Pending")
+        : typeof interest === "boolean" ? T(interest ? "Yes" : "No") : T("Food confirmed"));
+      answerBadge(badge, state, text);
+      badge.dataset.foodInterest = model.foodStatus;
+      // A household may already have items for one menu while another is still pending.
+      if (count && state === "pending") badge.setAttribute("aria-label", T("Food pending") + " · " + count);
+      else badge.removeAttribute("aria-label");
+      if (!expanded) return;
+      expanded.replaceChildren(badge);
+      if (count) {
+        const names = store.food.filter(item => itemIds.includes(item.id)).map(foodItemName);
+        if (names.length) expanded.append(R.dom("small", { class: "muted" }, names.join(", ")));
+      }
+    }
+    function renderAccommodationAnswer(model, badge, expanded) {
+      const answers = model.accommodation;
+      const status = answers[0]?.status;
+      const state = !status ? "unavailable" : status === "pending" ? "pending"
+        : status === "no" || status === "arranged" ? "answered" : "follow-up";
+      const text = status ? T(stayLabels[status]) : "";
+      answerBadge(badge, state, text);
+      const details = answers.map(answer => {
+        const parts = [answer.name];
+        if (answers.length > 1) parts.push(T(stayLabels[answer.status]));
+        // Live overview messages carry status and revision only. Never attach
+        // outdated dates or guest counts from an earlier request.
+        const saved = expanded && answer.revision && getStore().accommodation?.find(a =>
+          a.household_id === model.h.id && a.venue_id === answer.id && a.revision === answer.revision);
+        if (saved?.people) parts.push(T(saved.people === 1 ? "interface.messages.count_guest"
+          : "interface.messages.count_guests", { count: saved.people }));
+        if (saved?.arrival && saved.departure) {
+          // Date-only values use UTC midnight to avoid daylight-saving shifts.
+          const nights = (Date.parse(saved.departure + "T00:00:00Z") - Date.parse(saved.arrival + "T00:00:00Z")) / 86400000;
+          if (nights > 0) parts.push(T(nights === 1 ? "1 night" : "{count} nights", { count: nights }));
+        }
+        return parts.join(" · ");
+      });
+      if (expanded) {
+        expanded.replaceChildren(badge, ...details.map(line => R.dom("small", { class: "muted" }, line)));
+      } else {
+        badge.title = details.join("\n");
+        if (details.length > 1) badge.setAttribute("aria-label", details.join(", "));
+        else badge.removeAttribute("aria-label");
+      }
     }
     function overviewModels(store) {
       return ordered(store.households.filter(h => !h.archived_at &&
@@ -901,9 +997,9 @@
         if (!languageChoices.some(([key]) => key === code))
           languageChoices.push(languages(code).find(([key]) => key === code) || [code, code.toUpperCase()]);
       }
-      const serviceChoices = Object.entries(serviceLabels);
+      const serviceChoices = Object.entries(formatLabels);
       for (const [key, label, choices, selected, host, read] of [
-        ["service", "Services", serviceChoices, serviceSelection, serviceHost, row => row.service],
+        ["service", "Invitation formats", serviceChoices, serviceSelection, serviceHost, row => row.format],
         ["language", "Language", languageChoices, languageSelection, languageHost, householdLanguage],
       ]) {
         renderOptionFilter(host, choices, selected, all, read);
@@ -911,9 +1007,14 @@
         optionFacet(key, label, choices.map(([id, name]) => [id, T(name)]), selected);
       }
       optionFacet("group", "Group", planningConfiguration().groups.map(group => [group.id, groupLabel(group.id)]), groupSelections.top);
-      const showFood = rowLayout === 1 && displayedFields.has("food") && foodAvailable;
-      const showReplyFood = combined && displayedFields.has("reply") && (rowLayout === 2 ? foodAvailable : showFood);
-      const showFoodColumn = responses ? foodAvailable && displayedFields.has("food") : showFood && (showFoodItems || !showReplyFood);
+      const expandAnswers = combined && (phone || compactAnswers.matches);
+      const showFood = combined && foodAvailable && (rowLayout === 2 || displayedFields.has("food"));
+      const accommodationAvailable = can("households") && can("invites") && !!store.settings?.accommodation_enabled;
+      const showAccommodation = combined && accommodationAvailable;
+      window.RSVP_ADMIN_PREFERENCES.setInviteFeatures(foodAvailable, accommodationAvailable);
+      const showFoodColumn = responses ? foodAvailable && displayedFields.has("food") : showFood && !expandAnswers;
+      if (expandAnswers && showFood) expandedFields.add("food");
+      if (expandAnswers && showAccommodation) expandedFields.add("accommodation");
       const foodHost = $("inviteFoodCounts");
       if (!canInterestFilter || !foodHost) inviteInterestFilter = "all";
       if (foodHost) {
@@ -939,7 +1040,7 @@
         (!inviteSessionFilter || r.total > 0) &&
         (inviteAttendanceFilter === "all" || r.attendance[inviteAttendanceFilter] > 0) &&
         (!languageSelection.size || languageSelection.has(householdLanguage(r))) &&
-        (!serviceSelection.size || serviceSelection.has(r.service)) &&
+        (!serviceSelection.size || serviceSelection.has(r.format)) &&
         (!canInterestFilter || inviteInterestFilter === "all" ||
           r.foodStatus === inviteInterestFilter);
       const test = views.draw({ items: filters, models: all, phone, matches: matchesFilters, matchesSearch,
@@ -956,10 +1057,11 @@
         { key: "identity", label: "Household" },
         ...(available || visibleFields).flatMap(([key, label]) => {
           if (!combined) return displayedFields.has(key) ? [{ key, label }] : [];
-          if (key === "food" || !displayedFields.has(key) || rowLayout === 2 && ["householdInfo", "recipient"].includes(key)) return [];
+          if (key === "food" || !displayedFields.has(key) || rowLayout === 2 && key === "householdInfo") return [];
           return [{ key, label }];
         }),
         ...(combined && showFoodColumn ? [{ key: "food", label: "Food" }] : []),
+        ...(showAccommodation && !expandAnswers ? [{ key: "accommodation", label: "Accommodation" }] : []),
         ...(selecting && !stackedPhone ? [{ key: "selection", label: "" }] : []),
       ];
       const phonePrimaryKeys = combined ? ["identity", "delivery", "reply", "selection"]
@@ -972,6 +1074,10 @@
         col.key === "selection" ? (desktop ? "74px" : "44px") :
         !combined && compact ? (col.key === "identity" ? "minmax(0, 1.18fr)" : "minmax(0, 1fr)") :
         ["attending", "declined", "pending", "notes"].includes(col.key) ? "minmax(0, .8fr)" :
+        combined && col.key === "food" ? "minmax(0, .75fr)" :
+        col.key === "accommodation" ? "minmax(0, 1.2fr)" :
+        combined && col.key === "reply" ? "minmax(0, 1.27fr)" :
+        combined && col.key === "serviceInfo" ? "minmax(var(--invite-copy-track-min, 0px), 1.1fr)" :
         col.key === "identity" ? "minmax(0, 1.5fr)" :
         col.key === "householdInfo" ? "minmax(0, .8fr)" :
         col.key === "serviceInfo" ? "minmax(var(--invite-copy-track-min, 0px), .8fr)" :
@@ -1013,18 +1119,23 @@
         householdInfo.append(R.dom("small", { class: "muted invite-household-meta" }, meta));
         householdInfo.setAttribute("aria-label", T("Household info") + ": " + meta);
         const foodInterest = R.dom("span", { class: "invite-overview-interest" });
-        const foodBadge = R.dom("small", { class: "muted invite-food-interest" });
+        const foodBadge = R.dom("small", { class: "invite-answer invite-food-interest" });
         if (showFoodColumn) foodInterest.append(foodBadge);
-        const recipient = R.dom("span", { class: "invite-overview-recipient" });
-        recipient.append(R.dom("span", { class: "invite-recipient-name" }, model.contactName));
+        const stay = showAccommodation ? R.dom("span", { class: "invite-answer invite-accommodation-answer" }) : null;
         const serviceInfo = R.dom("span", { class: "invite-overview-service-info" });
         function recipientCopy() {
           const control = copyButton(model, "recipient", "invite-copy-action invite-copy-recipient");
-          control.append(R.dom("span", { class: "invite-copy-pill" }, T(serviceLabels[model.service])));
+          const available = !!copyValue(model, "recipient");
+          const pill = R.dom("span", { class: "invite-copy-pill" });
+          pill.append(actionGlyph(available ? "copy" : "warning"),
+            R.dom("span", { class: "invite-recipient-name" }, model.contactName));
+          if (!available) pill.classList.add("invite-contact-missing");
+          control.append(pill);
+          if (!available) control.title = T("Needs contact");
+          control.setAttribute("aria-label", control.title + " · " + model.contactName);
           return control;
         }
         serviceInfo.append(recipientCopy());
-        serviceInfo.setAttribute("aria-label", T("Service") + ": " + T(serviceLabels[model.service]));
         const delivery = R.dom("span", { class: "invite-overview-delivery" }),
           invitationActions = R.dom("span", { class: "invite-copy-options" }),
           sendFeedback = R.dom("span", { class: "invite-send-feedback" });
@@ -1032,11 +1143,19 @@
         const visitLabel = R.dom("span", { class: "invite-status" });
         visits.append(visitLabel);
         const activity = R.dom("span", { class: "invite-activity" });
+        const deliveryFormat = rowLayout === 2 ? R.dom("small", { class: "muted invite-delivery-format" }) : null;
         const deliveryTime = rowLayout === 2 || isDelivery ? R.dom("time", { class: "muted invite-delivery-time" }) : null;
-        function renderDeliveryTime() {
+        function renderDeliveryDetails() {
+          // A new draft or reminder may follow an earlier sent invitation.
+          const sent = model.latest?.status === "sent";
+          if (deliveryFormat) {
+            deliveryFormat.hidden = sent;
+            deliveryFormat.replaceChildren();
+            if (!sent) deliveryFormat.append(actionGlyph(formatIcons[model.format]), T(formatLabels[model.format]));
+          }
           if (!deliveryTime) return;
           const visit = model.seen && model.h.last_visited_at;
-          const instant = isDelivery ? window.RSVP_ADMIN_INVITE_VIEWS.latestActivity(model) : visit || model.lastSent;
+          const instant = isDelivery ? window.RSVP_ADMIN_INVITE_VIEWS.latestActivity(model) : sent && (visit || model.lastSent);
           if (isDelivery) {
             const count = Number(model.h.visit_count);
             visitLabel.textContent = model.seen ? (count > 1 ? T("interface.messages.invites_seen_count", { count }) : T("Seen")) :
@@ -1056,7 +1175,8 @@
           const label = T(instant === visit ? "Last visit" : instant === model.lastSent ? "Last sent" : "Last activity") + " · " + date;
           deliveryTime.title = label;
           deliveryTime.setAttribute("aria-label", label);
-          deliveryTime.textContent = date;
+          if (combined) deliveryTime.replaceChildren(actionGlyph(instant === visit ? "show" : "send"), date);
+          else deliveryTime.textContent = date;
         }
         let refreshInvitationLabel;
         sendFeedback.hidden = true;
@@ -1080,6 +1200,11 @@
             });
           } else {
             primary = copyButton(model, "invitation", "invite-copy-action invite-copy-invitation");
+          }
+          if (rowLayout === 1 && status !== "sent") {
+            const format = T(formatLabels[model.format]);
+            primary.title += " · " + format;
+            primary.setAttribute("aria-label", primary.getAttribute("aria-label") + " · " + format);
           }
           const actionName = primary.getAttribute("aria-label");
           const pill = R.dom("span", { class: "invite-copy-pill" });
@@ -1130,11 +1255,11 @@
         renderInvitationActions();
         renderSendFeedback();
         if (stackedPhone) delivery.append(R.dom("small", { class: "muted invite-phone-field-label" }, T("Invitation")));
-        delivery.append(invitationActions, sendFeedback);
-        if (deliveryTime) {
-          (isDelivery ? activity : delivery).append(deliveryTime);
-          renderDeliveryTime();
-        }
+        delivery.append(invitationActions);
+        if (deliveryFormat) delivery.append(deliveryFormat);
+        delivery.append(sendFeedback);
+        if (isDelivery) activity.append(deliveryTime);
+        renderDeliveryDetails();
         const reply = R.dom("span", { class: "invite-overview-reply" }),
           replyStatus = R.dom("span"),
           replyFood = R.dom("small", { class: "muted invite-rsvp-food-answer" });
@@ -1142,14 +1267,16 @@
         function expandedField(field, label, ...values) {
           if (!expandedFields.has(field)) return null;
           const term = R.dom("dt", {}, T(label)), value = R.dom("dd");
+          value.dataset.inviteField = field;
           value.append(...values);
           fields.append(term, value);
           return value;
         }
         expandedField("householdInfo", "Household info", meta);
-        if (expandedFields.has("recipient")) expandedField("recipient", "Recipient", model.contactName, recipientCopy());
+        if (expandedFields.has("recipient")) expandedField("recipient", "Contact", recipientCopy());
         const expandedReply = expandedField("reply", "RSVP");
-        const expandedFood = foodAvailable ? expandedField("food", "Food") : null;
+        const expandedFood = showFood && expandAnswers ? expandedField("food", "Food", foodBadge) : null;
+        const expandedStay = stay && expandAnswers ? expandedField("accommodation", "Accommodation", stay) : null;
         const attendanceCells = {};
         const notes = R.dom("span", { class: "invite-response-notes" });
         const numbers = R.dom("small", { class: "muted invite-attendance" });
@@ -1168,19 +1295,9 @@
           const { interest, quantity } = model.food;
           const interestAnswer = typeof interest === "boolean" ? T(interest ? "Yes" : "No") : "";
           const answer = showFoodInterest ? interestAnswer : quantity ? String(quantity) : "";
-          const replyAnswer = answer || interestAnswer;
-          const compactFood = showReplyFood && interestAnswer && rowLayout === 1
-            ? T(interest ? "interface.messages.invites_food_yes_short" : "interface.messages.invites_food_no_short") : "";
-          replyStatus.textContent = compactFood ? status + " · " + compactFood : status;
-          replyFood.hidden = !showReplyFood || !replyAnswer;
-          replyFood.textContent = !replyFood.hidden ? T("interface.messages.invites_food_answer", { answer: replyAnswer }) : "";
-          if (showFoodColumn && !responses) {
-            foodBadge.textContent = answer || "–";
-            if (showFoodInterest) {
-              foodBadge.dataset.foodInterest = model.foodStatus;
-              foodInterest.setAttribute("aria-label", T("Food interest") + ": " + foodBadge.textContent);
-            }
-          }
+          replyStatus.textContent = status;
+          if (showFood) renderFoodAnswer(model, foodStore, foodBadge, expandedFood, showFoodInterest);
+          if (stay) renderAccommodationAnswer(model, stay, expandedStay);
           if (combined || responses) {
             replyStatus.className = "invite-status";
             replyStatus.dataset.tone = model.replied ? "positive" : model.partial || model.answers || model.sent ? "pending" : "";
@@ -1213,15 +1330,13 @@
             }
           }
           if (expandedReply) expandedReply.textContent = status;
-          if (expandedFood) expandedFood.textContent = answer || "–";
         }
         if (stackedPhone) reply.append(R.dom("small", { class: "muted invite-phone-field-label" }, T("RSVP")));
         reply.append(replyStatus);
         renderReplyStatus();
         if (rowLayout === 2 && !combined) {
           if (compact && isDelivery) {
-            if (displayedFields.has("recipient")) identity.append(recipient);
-            if (displayedFields.has("serviceInfo")) delivery.append(serviceInfo);
+            if (displayedFields.has("serviceInfo")) identity.append(serviceInfo);
             if (displayedFields.has("activity")) (displayedFields.has("visits") ? visits : delivery).append(activity);
           } else identity.append(householdInfo);
           if (responses) {
@@ -1231,8 +1346,7 @@
           }
         } else if (rowLayout === 2) {
           if (displayedFields.has("householdInfo")) identity.append(householdInfo);
-          if (displayedFields.has("recipient")) serviceInfo.append(recipient);
-          reply.append(replyFood);
+          reply.append(deliveryTime);
         }
         const content = R.dom("div", { class: "invite-household-content" });
         content.append(expandedPopupActions(h, showEdit, showPreview));
@@ -1272,7 +1386,7 @@
             facts.replaceWith(next);
             facts = next;
             refreshInvitationLabel();
-            renderDeliveryTime();
+            renderDeliveryDetails();
             if (model.seen !== wasSeen) refreshOverviewCounts();
           } catch (_) {
             // Keep the dashboard's visit facts if the activity lookup is unavailable.
@@ -1300,8 +1414,8 @@
           selection.append(select);
           if (stackedPhone) identity.append(selection);
         }
-        const cells = { identity, householdInfo, recipient, serviceInfo, delivery, visits, activity, reply,
-          ...attendanceCells, notes, food: foodInterest, selection };
+        const cells = { identity, householdInfo, serviceInfo, delivery, visits, activity, reply,
+          ...attendanceCells, notes, food: foodInterest, accommodation: stay, selection };
         for (const col of columns) cells[col.key].dataset.inviteColumn = col.key;
         for (const col of primaryColumns) summary.append(cells[col.key]);
         if (phoneExtras.length) {
@@ -1321,7 +1435,7 @@
           if (next) {
             Object.assign(model, next);
             renderInvitationActions();
-            renderDeliveryTime();
+            renderDeliveryDetails();
             renderReplyStatus();
             const lastSent = facts?.querySelector('[data-shortcut-fact="last_sent"]');
             if (lastSent) lastSent.textContent = model.lastSent ? adminTime(model.lastSent) : T("Not yet");
@@ -1336,10 +1450,10 @@
               (next && !focused?.isConnected) || focused === current && current?.disabled)
             summary.focus({ preventScroll: true });
         }
-        function refreshGuestStatus({ h, seen, replied, partial, attendance, answers, total, food, foodStatus }, foodStore) {
-          Object.assign(model, { h, seen, replied, partial, attendance, answers, total, food, foodStatus });
+        function refreshGuestStatus({ h, seen, replied, partial, attendance, answers, total, food, foodStatus, accommodation }, foodStore) {
+          Object.assign(model, { h, seen, replied, partial, attendance, answers, total, food, foodStatus, accommodation });
           refreshInvitationLabel();
-          renderDeliveryTime();
+          renderDeliveryDetails();
           renderReplyStatus(foodStore);
         }
         renderedRows.set(h.id, { row, refreshSentRow, refreshGuestStatus });
@@ -1364,13 +1478,15 @@
       box.classList.toggle("is-grouped", grouping !== "none");
       if (grouping === "service") {
         const tree = R.householdTreeOrder(store.households.filter(h => !h.archived_at), ordered);
-        for (const service of Object.keys(serviceLabels)) {
-          const members = all.filter(model => model.service === service);
+        for (const service of Object.keys(formatLabels)) {
+          const members = all.filter(model => model.format === service);
           if (!members.length) continue;
           const section = R.dom("section", { class: "invite-overview-group" });
           section.dataset.inviteService = service;
-          section.setAttribute("aria-label", T(serviceLabels[service]));
-          section.append(R.dom("h3", {}, T(serviceLabels[service])));
+          section.setAttribute("aria-label", T(formatLabels[service]));
+          const title = R.dom("h3", {}, T(formatLabels[service]));
+          title.append(R.dom("span", { class: "invite-format-count" }, members.filter(m => visibleIds.has(m.h.id)).length));
+          section.append(title);
           drawGroup(section, inTreeOrder(members, tree));
         }
       } else if (grouping === "relational") {
@@ -1422,6 +1538,17 @@
           drawGroup(section, inTreeOrder(ungrouped, R.householdTreeOrder(ungrouped.map(model => model.h), ordered)));
         }
       } else drawGroup(list, all);
+      const legend = R.dom("div", { class: "invite-answer-key" });
+      if (showFood || showAccommodation) {
+        const entries = [["answered", "Answered"], ["pending", "Pending"]];
+        if (showAccommodation) entries.push(["follow-up", "Needs follow-up"]);
+        for (const [state, label] of entries) {
+          const badge = R.dom("small", { class: "invite-answer" });
+          answerBadge(badge, state, T(label));
+          legend.append(badge);
+        }
+        box.append(legend);
+      }
       let inactiveShown = false;
       if (can("invites") && !views.active.size && inviteInterestFilter === "all" && inviteAttendanceFilter === "all") {
         const activeIds = new Set(all.map(model => model.h.id));
@@ -1435,6 +1562,7 @@
       }
       const empty = R.dom("p", { class: "muted" });
       function renderEmpty(models) {
+        legend.hidden = !visibleHouseholdIds.length;
         empty.textContent = T(views.active.get("delivery") === "needs-draft" && models.every(model => model.latest)
           ? "No households need a draft."
           : "No households match these filters.");
@@ -1610,6 +1738,9 @@
     }
     desktopScreen.addEventListener("change", renderScreenChange);
     tabletScreen.addEventListener("change", renderScreenChange);
+    compactAnswers.addEventListener("change", () => {
+      if (views.current === "combined" && getActor() && getStore().settings && can("invites")) render();
+    });
     detailScreen.addEventListener("change", () => {
       if (views.current !== "combined" && getActor() && getStore().settings && can("invites")) render();
     });

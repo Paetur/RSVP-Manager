@@ -189,8 +189,13 @@ client.functions.invoke=async(name,request)=>{
     await page.locator("[data-tab=events]").click();
     const stage = page.locator("#eventFeaturesHost form");
     assert.ok(await stage.isVisible());
-    assert.equal(await stage.locator(".feature-stage-card").count(), 2);
+    const foodSummary = stage.locator('[aria-controls="featureFood"]');
+    assert.equal(await stage.getByRole("radio").count(), 2);
+    assert.equal(await foodSummary.innerText(), "Collect interest");
     await stage.locator("input[value=selection]").check();
+    await foodSummary.click();
+    assert.equal(await foodSummary.innerText(), "Choose food");
+    assert.ok(await stage.locator("input[value=selection]").isHidden());
     await stage.locator("button[type=submit]").click();
     await page.locator(".inline-confirmation").getByRole("button",{name:"Cancel",exact:true}).click();
     assert.equal(await page.evaluate(() => window.__stageWrites || 0), 0);

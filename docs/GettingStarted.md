@@ -59,22 +59,22 @@ When another administrator changes event data, **Event data has changed** appear
 
 ## Prepare the event
 
-1. Under **Home → Events → Event settings**, enter the event date, time zone and default RSVP and food deadlines. Enable the features you need under **Features**.
-2. Add venues, then sessions with their local times. Each session can use the [default RSVP deadline or its own](HouseholdsAndInvites.md#session-deadlines).
-3. Add households and guests, preserving any parent–child grouping you need.
-4. In **Households → Household details**, check the sessions each household is invited to. You can also use **Manage households** on a session.
+1. Under **Home → Events → Event settings**, enter the event name, time zone and website URL. For a single session, set the event date and optional time here. Choose the features you need under **Features**.
+2. Add venues, then sessions with their local start and end times. With two or more active sessions, **Event dates** shows their date range automatically. Before publishing, give every active session a start date and time. Each session can use the [default RSVP deadline or its own](HouseholdsAndInvites.md#session-deadlines).
+3. Add households and guests or [import selected households](HouseholdsAndInvites.md#import-and-export-households) from a CSV or JSON file. Review the grouping and primary contacts.
+4. In **Households → Household details**, check the primary contact, [preferred invitation format](HouseholdsAndInvites.md#choose-an-invitation-format) and invited sessions. Use the household pencil to make changes. You can also use **Manage households** on a session.
 5. If you’re collecting food, [choose a menu for each session](FoodAndRecipes.md#session-menus-and-food-deadlines), add dishes and quantities, then check which households have **Food access**.
-6. Review the guest-facing text and translations.
-7. [Preview a household’s invitation](HouseholdsAndInvites.md#preview-the-guest-experience) to check its dates, replies and food choices. Keep a protected backup.
+6. If you offer help finding a place to stay, enable it at each participating venue and [select eligible households](HouseholdsAndInvites.md#accommodation-assistance). Review the guest wording in each language.
+7. [Preview a household’s invitation](HouseholdsAndInvites.md#preview-the-guest-experience) to check its dates, replies, food choices and access to Accommodation and Photo Sharing. Keep a protected backup.
 8. Under **Settings → Application**, publish once you’ve reviewed and approved the event.
 
-![Event settings showing an RSVP deadline of 1 May, a food deadline of 7 May and the option to close food choices automatically](images/ipad-event-settings.png)
+![Event dates of 14–15 May, with Default deadlines expanded to show the RSVP and food cutoffs](images/ipad-event-settings.png)
 
 Adding a household does not automatically invite it to every session. Making a food item available at a venue does not send an invitation.
 
 Under **Home → Events**, administrators with edit access can change **Event settings**, **Event planning** and **Features** directly. **Save** and **Cancel** apply only to the card you’re working on. Anyone with read access alone sees the saved details.
 
-In the example above, RSVP closes on 1 May at 18:00 London time. The food deadline on 7 May is a reminder. Select **Close food choices at the deadline** to make it a cutoff. Sessions with their own deadlines keep those settings when you change the event defaults.
+With several active sessions, expand **Default deadlines** to change shared RSVP and food deadlines. In the example above, RSVP closes on 1 May at 18:00 London time. The food deadline on 7 May is a reminder. Select **Close food choices at the deadline** to make it a cutoff. Sessions with their own deadlines keep those settings when you change the event defaults.
 
 Under **Home → Venues**, switch between **Venues** and **Sessions** to work on places and activity schedules. If you have edit access, expanding a venue or session opens its form. Choose **Save** to apply changes or **Cancel** to return to the saved details. Switching tabs or resizing the window keeps open drafts.
 
@@ -90,13 +90,19 @@ Ask a Full administrator to review your access. Some actions, such as sending in
 
 ## Feature and guest appearance settings
 
-**Home → Events → Features** enables Food and Other without deleting their existing data. Guest food step chooses interest-only or detailed selection; changing it does not publish or send anything. Edit the food explanation and the reply after Yes under Languages globe → Guests.
+In **Home → Events → Features**, use the checkboxes to turn features on or off. Select the summary beside **Food** or **Accommodation** to expand or collapse its options. The summary shows your selection even when the options are closed. Turning a feature off keeps its data. Choose **Save** to apply the changes together.
+
+![Features with Collect interest selected for Food and Require an answer checked under Accommodation](images/ipad-event-features.png)
+
+- **Food** offers **Collect interest** or **Choose food**. Edit the explanation and the reply after Yes under **Languages → Guests**.
+- **Accommodation** starts off. After enabling it, choose participating venues and use **Home → Accommodation → Manage** to grant access. Select **Require an answer** if households with access should answer for each venue where someone will attend. The checkbox starts off.
+- **Photo Sharing** controls the organizer Photos tab and guest access together. Use [Settings → Photos](PhotoSharing.md#guest-access) to choose when guests can upload or view albums.
 
 **Settings → Interface** holds your personal preferences. Under **Settings → Invitations → Landing page → Invitation appearance**, choose **Phone** for screens below 512 px or **Wide** for screens 512 px and wider. Each profile summarizes its photo, colours, titles, names and appearance. Use the pencil to edit the selected profile. Replace/remove a private JPEG, crop and position it, adjust darkening and box opacity, and choose colors separately for Light/Dark. Open the single Preview to inspect the selected mode, including its unsaved changes. Save applies that mode, Cancel discards its draft, and Reset appearance restores the default treatment while keeping the photo. Photo dimensions, stored size and crop are available under Details. Choose whether guests see a light/dark toggle and their default Light, Dark or System appearance. Hiding the toggle enforces that default. System follows the device. Guest choices are separate from administrator choices.
 
-Edit the map URL and practical notes in **Home → Venues**. Use the **Languages** globe for the invitation headline and session descriptions. Edit the [invitation and session introductions](Languages.md#enabled-languages-and-interface-wording) under **Settings → Language → Translations**.
+Edit the map URL and practical notes in **Home → Venues**. Use the **Languages** globe for the invitation headline and session descriptions. Under [Languages → Household → Invitation introduction](Languages.md#event-content), edit the greeting that appears once beneath the household name.
 
-In **Main → Invites**, expand a household and choose **Preview**. The invitation uses the sessions assigned to that household and the local time at each venue. The event date remains available for planning and message templates.
+In **Main → Invites**, expand a household and choose **Preview**. The invitation uses the sessions assigned to that household and the local time at each venue. For events with multiple sessions, [message templates](Languages.md#placeholders) also use the household’s own dates.
 
 ## Temporary status messages
 

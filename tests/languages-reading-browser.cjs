@@ -5,7 +5,10 @@ const { createPublicFoodHarness, routeSyntheticSdk } = require("./helpers/public
 const { openBox } = require("./helpers/local-edit-ui.cjs");
 const { refreshFixture } = require("./helpers/admin-toolbar.cjs");
 const { server, mock, extra, cleanup } = createPublicFoodHarness("languages-reading");
+const introduction = 'We look forward to celebrating our day with you.';
+const introductionKey = 'ui:' + introduction;
 const fixture = `
+fixtures.event_content.push({content_key:'${introductionKey}',language_code:'de',content_value:'Wir freuen uns auf euch!'});
 fixtures.event_locations=[{id:'venue-a',name:'Synthetic first venue',welcome_en:'Venue welcome EN\\nSecond venue line',notes:'Synthetic entrance note'},{id:'venue-b',name:'Synthetic second venue'}];
 fixtures.event_sessions[0].description='Session description EN\\nSecond session line';
 fixtures.event_settings[0].food_introduction={en:'Guest explanation EN',de:'Guest explanation DE',fo:'Guest explanation FO'};
@@ -60,6 +63,9 @@ async function readings(page, key, expected) {
       await readings(page, 'welcome', ['en', 'de', 'fo'].map(code => 'Welcome ' + code.toUpperCase() + '\nLiteral <b>text</b>'));
       assert.equal(await card(page, 'welcome').locator('.local-editor-summary b').count(), 0, 'stored markup remains literal text');
       assert.equal(await card(page, 'welcome').locator('.translation-reading-field p').first().evaluate(n => getComputedStyle(n).whiteSpace), 'pre-wrap');
+      await tab('household').click();
+      await readings(page, 'household', [introduction, 'Wir freuen uns auf euch!', 'Vit gleða okkum at hátíðarhalda dagin saman við tykkum.']);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       await tab('venue').click();
       await readings(page, 'venue:venue-a', ['Synthetic entrance note']);
       assert.doesNotMatch(await card(page, 'venue:venue-a').innerText(), /Venue welcome/);
@@ -72,7 +78,16 @@ async function readings(page, key, expected) {
 
       // Exercise Cancel, failed Save and independent drafts once at each width.
       if (language === 'en' && theme === 'light') {
+        await tab('household').click();
+        const greeting = await openBox(page, 'translations:' + introductionKey);
+        assert.equal(await greeting.locator('.placeholder-help-toggle').count(), 0);
+        await greeting.locator('[data-language-code="en"] textarea').fill('Come celebrate with us!');
+        await greeting.locator('button[type=submit]').click();
+        await card(page, 'household').locator('.local-editor-summary').getByText('Come celebrate with us!', { exact: true }).waitFor();
+        await readings(page, 'household', ['Come celebrate with us!', 'Wir freuen uns auf euch!']);
+        assert.equal(await page.evaluate(() => window.RSVP_I18N.t('We look forward to celebrating our day with you.', {}, 'en')), 'Come celebrate with us!');
         await tab('welcome').click();
+        await readings(page, 'welcome', ['Welcome EN\nLiteral <b>text</b>']);
         let form = await openBox(page, 'translations:welcome');
         const english = () => form.locator('[data-language-code="en"] textarea.translation-field');
         await english().fill('Unsaved welcome text');
@@ -145,6 +160,9 @@ async function readings(page, key, expected) {
         await tab('welcome').click();
         await readings(page, 'welcome', ['Saved welcome update']);
         assert.equal(await page.locator('[data-local-edit="translations:welcome"]').isVisible(), false);
+        await tab('household').click();
+        await readings(page, 'household', ['Come celebrate with us!']);
+        assert.equal(await card(page, 'household').locator('[data-local-edit]').isVisible(), false);
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       assert.equal(await page.evaluate(() => fixtures.event_settings[0].is_published), false);
@@ -152,6 +170,6 @@ async function readings(page, key, expected) {
       cases.push({ language, width, theme });
       await page.close();
     }
-    console.log('PASS Languages reading and export header: ' + cases.length + ' language/width/theme cases, all four text views, safe multiline text, Save/Cancel/failure, retained drafts, viewer permissions and working CSV exports.');
+    console.log('PASS Languages reading and export header: ' + cases.length + ' language/width/theme cases, shared household greeting, safe multiline text, Save/Cancel/failure, retained drafts, viewer permissions and working CSV exports.');
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); cleanup(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

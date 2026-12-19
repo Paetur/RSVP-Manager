@@ -4,7 +4,7 @@ const assert = require("node:assert/strict"),
   vm = require("node:vm");
 const context = { window: {}, Intl, Date };
 vm.runInNewContext(fs.readFileSync("js/household-name.js", "utf8"), context);
-for (const file of ["text-placeholders", "food-interest-reply", "guest-names", "invitation-text", "admin-invitation-album"]) vm.runInNewContext(fs.readFileSync("js/" + file + ".js", "utf8"), context);
+for (const file of ["text-placeholders", "food-interest-reply", "guest-names", "invitation-text", "admin-invitation-album", "admin-overview"]) vm.runInNewContext(fs.readFileSync("js/" + file + ".js", "utf8"), context);
 vm.runInNewContext(
   fs.readFileSync("js/admin-invitation-templates.js", "utf8"),
   context,
@@ -97,10 +97,21 @@ assert.equal(
 );
 store.invitationTemplates.push({language_code: "en", channel: "whatsapp", body: "{invitation_link}", message_image: {image: "synthetic-picture"}});
 assert.equal(api.draft(household, "whatsapp").image.image, "synthetic-picture");
+assert.equal(api.draft(household, "messages").image.image, "synthetic-picture", "generic invitations can use a legacy WhatsApp template");
+store.invitationTemplates.push({
+  language_code: "en", channel: "messages", body: "Full {invitation_link}", short_body: "Short {invitation_link}",
+  options: ["message", "shortMessage", "picture"], message_image: { image: "full-picture" },
+});
+for (const channel of ["messages", "whatsapp"]) {
+  const rich = api.draft(household, channel, { templateId: "messages" });
+  assert.equal(rich.body, "Full https://example.invalid/?=ABCDEFGH");
+  assert.equal(rich.image.image, "full-picture");
+}
 assert.equal(api.draft(household, "sms").image, null, "pictures never spill across channels");
-store.invitationTemplates.push({language_code:"en",channel:"sms",subject:"Unused subject",body:"Long {invitation_link}",short_body:"Short {invitation_link}",options:["shortMessage"]});
+store.invitationTemplates.push({language_code:"en",channel:"sms",subject:"Unused subject",body:"Long {invitation_link}",short_body:"Short {invitation_link}",options:["message","shortMessage","picture"],message_image:{image:"ignored"}});
 assert.equal(api.draft(household,"sms").body,"Short https://example.invalid/?=ABCDEFGH");
 assert.equal(api.draft(household,"sms").subject,"");
+assert.equal(api.draft(household,"sms").image, null, "Text-Only never includes a picture");
 store.settings.is_published = false;
 assert.equal(api.draft(household, "whatsapp").body, "{invitation_link}");
 store.settings.rsvp_deadline = "2027-03-27T23:30:00Z";

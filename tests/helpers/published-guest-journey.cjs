@@ -23,10 +23,12 @@ const gatewayArguments = {
   set_session_food_interest: ["p_code", "p_session_id", "p_interest", "p_expected_interest"],
   set_session_food_claim: ["p_code", "p_session_id", "p_food_item_id", "p_quantity", "p_notes"],
   confirm_session_food: ["p_code", "p_session_id", "p_expected_claims"],
+  submit_guest_review: ["p_code", "p_accommodation", "p_request_id", "p_responses", "p_comment", "p_food_interest"],
+  save_accommodation: ["p_code", "p_venue_id", "p_values"],
   submit_household_rsvp: ["p_code", "p_request_id", "p_responses", "p_comment"],
   submit_household_response: ["p_code", "p_request_id", "p_responses", "p_comment", "p_food_interest"],
 };
-const jsonArguments = new Set(["p_expected_claims", "p_responses"]);
+const jsonArguments = new Set(["p_accommodation", "p_expected_claims", "p_responses", "p_values"]);
 
 function createGateway(origin, asService, refusals, bridgeErrors) {
   const file = join(__dirname, "../../supabase/studio/guest-gateway.ts");
@@ -192,6 +194,13 @@ async function createGuestJourneyFixture(origin) {
         [person.guest, sessions[0], status],
       ),
       enableFood: () => db.exec("UPDATE public.event_settings SET food_enabled=true WHERE id=1"),
+      enableAccommodation: async (...allowed) => {
+        await db.exec("UPDATE public.event_settings SET accommodation_enabled=true WHERE id=1");
+        await db.query("UPDATE public.event_locations SET accommodation_enabled=true WHERE id=$1", [venue]);
+        const changes = allowed.map(household => ({ household_id: household.id,
+          venues: [{ venue_id: venue, expected: false, enabled: true }] }));
+        await organizer("SELECT public.admin_save_accommodation_access($1::jsonb)", [JSON.stringify(changes)]);
+      },
       openFoodChoices: () => organizer("SELECT public.admin_set_food_stage('selection','interest') v"),
       separateFood: async session => {
         await db.exec("UPDATE public.event_settings SET food_deadline=now()-interval '1 hour',food_auto_close=true WHERE id=1");

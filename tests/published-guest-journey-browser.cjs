@@ -224,7 +224,7 @@ async function main() {
           assert.equal(url.pathname, "/functions/v1/guest-gateway", "Unexpected browser endpoint");
           const body = request.postData();
           const { action, args } = JSON.parse(body);
-          if (action === combinedAction && failNextCombined) {
+          if ((action === combinedAction || action === "submit_guest_review") && failNextCombined) {
             failNextCombined = false;
             requests.push({ action, args, status: 503, dropped: false });
             return route.fulfill({ status: 503, json: { error: "Synthetic request unavailable" } });
@@ -614,7 +614,7 @@ async function main() {
     assert.equal(await winningGuest.locator("#eventDate").isHidden(), true);
     assert.equal(await completedVenue(winningGuest).locator("summary time").first().isVisible(), true,
       "the collapsed Venue row keeps the session date after confirmation");
-    assert.deepEqual(await completedResponses(winningGuest).locator("details > summary .guest-completed-label").allTextContents(),
+    assert.deepEqual(await completedResponses(winningGuest).locator("details:not(.hidden) > summary .guest-completed-label").allTextContents(),
       ["Venue", "RSVP", "Food"], "the invitation includes all three disclosures in order");
     assert.equal(await completedRsvp(winningGuest).locator(".guest-completed-status").innerText(), "Confirmed");
     assert.equal(await completedFood(winningGuest).locator(".guest-completed-status").innerText(), "Confirmed");
@@ -673,6 +673,8 @@ async function main() {
       const foodYes = page.locator("#foodInterestYes");
       const foodNo = page.locator("#foodInterestNo");
       const selectedFood = foodInterest ? foodYes : foodNo;
+      const accommodation = page.locator("#guestAccommodation");
+      const reviewedAction = foodInterest ? "submit_guest_review" : combinedAction;
       const reviewNote = "Synthetic combined response";
       const editedNote = reviewNote + " after an edit";
       const commentSummary = page.locator("#rsvpCommentDisclosure summary");
@@ -682,6 +684,12 @@ async function main() {
       const narrow = page.viewportSize().width < 700;
       const focusIs = locator => locator.evaluate(node => node === document.activeElement);
       await assertPinnedReview(page, "reviewResponses");
+      assert.equal(await accommodation.isVisible(), true, "allowed households can ask before confirming attendance");
+      assert.equal(await accommodation.locator(".guest-stay:visible").count(), 1, "one answer per venue");
+      if (foodInterest) {
+        await accommodation.getByRole("button", { name: "Not sure yet" }).click();
+        assert.equal(calls(reviewedAction, person).length, 0);
+      }
       assert.equal(await edit.isVisible(), false, "Edit answers is hidden before review");
       assert.equal(await commentSummary.innerText(), "RSVP comment");
       assert.equal(await commentInput.isHidden(), true, "the optional comment starts collapsed");
@@ -708,6 +716,8 @@ async function main() {
 
       await foodNo.click();
       await nextFood.press("Enter");
+      assert.ok(await accommodation.evaluate(el => el.contains(document.activeElement)));
+      await page.locator("#accommodationNext").press("Enter");
       await assertCommentReachable(page);
       if (foodInterest) {
         await commentSummary.press("Enter");
@@ -732,7 +742,7 @@ async function main() {
         const box = selector => document.querySelector(selector).getBoundingClientRect();
         const content = box("#rsvpReviewRows"), food = box("#foodInterestPreview");
         const submit = box("#confirmRsvp"), edit = box("#editRsvp");
-        const bottom = Math.max(content.bottom, food.bottom);
+        const bottom = Math.max(content.bottom, food.bottom, box("#accommodationPreview").bottom);
         return {
           editRightDifference: edit.right - content.right,
           editBelowCards: edit.top >= bottom,
@@ -766,10 +776,18 @@ async function main() {
       assert.match(await preview.innerText(), /can’t bring food/i);
       if (foodInterest) assert.equal(await page.locator("#rsvpCommentPreview p").textContent(), reviewNote);
       else assert.equal(await page.locator("#rsvpCommentPreview").isHidden(), true, "a blank comment does not block review");
-      assert.equal(calls(combinedAction, person).length, 0, "Review leaves both answers unsaved");
+      assert.equal(calls(reviewedAction, person).length, 0, "Review leaves both answers unsaved");
       assert.deepEqual(await fixture.responseState(person), { rsvp: "open", food: null, submissions: 0 });
 
       if (foodInterest) {
+        await page.locator("#accommodationPreview").getByText("Not sure yet").waitFor();
+        assert.equal(await page.locator("#accommodationPreview button").count(), 0);
+        await edit.click();
+        assert.equal(await foodNo.getAttribute("aria-pressed"), "true");
+        assert.equal(await choice(page, 0, "attending").isChecked(), true);
+        assert.equal(await commentInput.inputValue(), reviewNote);
+        assert.equal(await accommodation.getByRole("button", { name: "Not sure yet" }).getAttribute("aria-pressed"), "true");
+        await review.click();
         failNextCombined = true;
         await submit.click();
         await error.waitFor();
@@ -787,7 +805,7 @@ async function main() {
         await submit.waitFor();
         assert.match(await preview.innerText(), /can bring food/i);
 
-        dropNextResponse.add(combinedAction);
+        dropNextResponse.add(reviewedAction);
         await submit.click();
         await error.waitFor();
         assert.deepEqual(await fixture.responseState(person), { rsvp: "locked", food: true, submissions: 1 },
@@ -815,7 +833,7 @@ async function main() {
       assert.equal(calls("submit_household_rsvp", person).length, 0);
       assert.equal(calls("set_household_food_interest", person).length, 0);
 
-      const attempts = calls(combinedAction, person);
+      const attempts = calls(reviewedAction, person);
       assert.deepEqual(
         attempts.map(({ status, dropped }) => [status, dropped]),
         foodInterest ? [[503, false], [200, true], [200, false]] : [[200, false]],
@@ -826,6 +844,10 @@ async function main() {
       assert.deepEqual(submission, {
         p_code: person.code, p_request_id: saved.p_request_id,
         p_comment: foodInterest ? editedNote : null, p_food_interest: foodInterest,
+        ...(foodInterest ? { p_accommodation: [{
+          venue_id: await accommodation.locator(".guest-stay").getAttribute("data-venue-id"),
+          interest: "maybe", expected_revision: null,
+        }] } : {}),
       });
       assert.equal(responses.length, 2);
       assert.deepEqual(new Map(responses.map(reply => [reply.guest_id + "/" + reply.session_id, reply.status])),
@@ -835,6 +857,25 @@ async function main() {
         assert.deepEqual(attempts[1].args, saved, "retry after a lost response uses the identical payload and request ID");
       }
 
+      await accommodation.locator(":scope > summary").waitFor();
+      assert.equal(await accommodation.locator(".guest-stay").count(), 1);
+      assert.equal(await completedResponses(page).locator("#guestAccommodation").isVisible(), foodInterest);
+      assert.equal(await page.locator("#accommodationStep").isVisible(), !foodInterest);
+      assert.equal(calls("save_accommodation", person).length, 0, "no separate accommodation write");
+      if (foodInterest) {
+        await openCompletedResponse(accommodation);
+        assert.equal(await accommodation.getByRole("button", { name: "Not sure yet" }).getAttribute("aria-pressed"), "true");
+        await accommodation.getByRole("button", { name: "Yes, please" }).click();
+        await accommodation.getByRole("spinbutton").fill("2");
+        await accommodation.locator("textarea").fill("Ground floor, please");
+        await review.click();
+        await page.locator("#accommodationPreview").getByText("Ground floor, please").waitFor();
+        await submit.click();
+        await accommodation.locator(":scope > summary").filter({ hasText: "Saved" }).waitFor();
+        assert.equal(await accommodation.evaluate(node => node.open), false);
+        assert.deepEqual(Object.keys(calls(reviewedAction, person).at(-1).args).sort(), ["p_accommodation", "p_code"]);
+      }
+
       await page.reload();
       await page.locator("#codeCard").waitFor();
       await page.locator("#inviteCode").fill(person.code);
@@ -842,6 +883,14 @@ async function main() {
       await openCompletedResponse(completedRsvp(page));
       await page.locator("#rsvpReview").waitFor();
       await assertSavedFoodAnswer();
+      if (foodInterest) {
+        await openCompletedResponse(accommodation);
+        assert.equal(await accommodation.getByRole("spinbutton").inputValue(), "2");
+        assert.equal(await accommodation.locator("textarea").inputValue(), "Ground floor, please");
+      } else {
+        assert.equal(await accommodation.evaluate(node => node.open), true);
+        assert.equal(await accommodation.locator("textarea").inputValue(), "");
+      }
       assert.equal(await review.isVisible(), false);
       assert.equal(await page.locator("#guestResponseFooter").isHidden(), true, "reopening locked answers keeps the footer hidden");
       assert.equal(await submit.isVisible(), false);
@@ -851,6 +900,7 @@ async function main() {
     }
 
     const bringsFood = await guestPage(390);
+    await fixture.enableAccommodation(bringingFood, decliningFood);
     await checkCombinedResponse(bringsFood, bringingFood, true);
     await fixture.denyFoodAccess(bringingFood);
     await fixture.startNextVisit();
@@ -879,6 +929,7 @@ async function main() {
     await noFood.locator("#foodReview [role=status]").waitFor();
     await noFood.locator("#invitationCard #guestAttendingVenues").waitFor();
     assert.equal(await completedResponses(noFood).isHidden(), true, "the event can keep completed answers expanded");
+    assert.equal(await noFood.locator("#guestAccommodation").isVisible(), false, "other households have no access by default");
 
     const preparedUploads = new Map();
     const photoGuest = await guestPage(390, async () => ({ json: {

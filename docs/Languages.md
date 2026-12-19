@@ -5,23 +5,28 @@ Choose where to work based on whose language or wording you want to change.
 | I want to… | Where to go |
 |---|---|
 | Change the language I use to operate the app | Settings → Interface |
+| Change the greeting beneath the household name | Languages → Household → Invitation introduction |
 | Translate the invitation headline, venue information and session descriptions | The Languages globe |
 | Enable and order languages or choose defaults | Settings → Language → General |
-| Edit invitation and session introductions or shared interface wording | Settings → Language → Translations |
+| Edit shared interface wording | Settings → Language → Translations |
 
-Under **Settings → Interface → General → Appearance**, select your language and choose **Save**. This preference follows your account across devices. Use the **Languages** globe for event content and **Settings → Language → Translations** for introductions.
+Under **Settings → Interface → General → Appearance**, select your language and choose **Save**. This preference follows your account across devices. Use the **Languages** globe for event content and **Settings → Language → Translations** for shared interface wording.
 
 ## Event content
 
-In the top bar, press **Tab** from **Home** to reach the **Languages** globe, then press **Enter**. You can also click the globe. The main tabs are **Invitation headline**, **Venues**, **Sessions**, **Guests** and **Food**. An underline marks the selected tab. On phones, swipe along the row to see more tabs. Under **Food**, use the second row to switch between **Food**, **Categories** and **Units**.
+In the top bar, press **Tab** from **Home** to reach the **Languages** globe, then press **Enter**. You can also click the globe. The main tabs are **Invitation headline**, **Household**, **Venues**, **Sessions**, **Guests** and **Food**. An underline marks the selected tab. On phones, swipe along the row to see more tabs. Under **Food**, use the second row to switch between **Food**, **Categories** and **Units**.
 
 With a tab focused, press **Left** or **Right** to switch sections. Focus stays on the selected tab. **Home** returns to Invitation headline and **End** goes to Food. Press **Tab** to continue into the controls for that section.
 
-Venues, Sessions, Food items, Categories and Units appear as expandable record cards, with their pencils consistently in the top-right of each card. Open a card to read its translations; use its pencil to edit all enabled languages. Save/Cancel are below the fields. Saving one record retains drafts still open in other records. Search/tab changes ask before discarding unsaved translations. Failed saves retain input for retry.
+Venues, Sessions, Food items, Categories and Units appear as expandable cards. Open a card to read its translations. Use the pencil at the top right to edit all enabled languages, then choose **Save** or **Cancel** below the fields. Saving one record keeps other drafts open. If a save fails, you can retry with your text intact.
 
-![Keyboard focus on Invitation headline above the English, Faroese and German translations and the edit pencil](images/ipad-languages.png)
+**Invitation headline** is the large title at the top of the guest page. If you leave it blank in all languages, guests see the event name.
 
-**Invitation headline** is the large title at the top of the guest page. If you leave it blank in all languages, guests see the event name. **Venues** holds the venue name and practical notes. Use **Sessions** for a description unique to one session.
+Under **Household → Invitation introduction**, use the pencil to edit “We look forward to celebrating our day with you.” in each enabled language. Select **Save**. All households see the same greeting in their chosen language. It appears once beneath the household name and stays visible after they reply. Clear a translation to restore its default wording.
+
+![The Household tab shows the Invitation introduction in English, Faroese and German. One pencil edits all three translations.](images/ipad-languages.png)
+
+**Venues** holds the venue name and practical notes. Use **Sessions** for a description unique to one session.
 
 The magnifying glass at the top right searches record names, source text and saved translations. Close search with × or Escape. Language columns sit side by side on wider screens and stack on phones.
 
@@ -51,6 +56,8 @@ RSVP replaces placeholders with values for the event, household or session. The 
 |---|---|---|
 | Settings → Templates | `{invitation_link}` | The household’s private invitation URL; required in a nonempty invitation message |
 | Settings → Templates | `{event_name}` | Event name |
+| Settings → Templates | `{event_date}` | For events with multiple active sessions, the household’s local date or date range, including overnight finishes. Otherwise the date in Event settings |
+| Settings → Templates | `{event_time}` | For events with multiple active sessions, the local start times, with dates when starts span different days. Otherwise the time in Event settings |
 | Settings → Templates | `{household_name}` | Household name |
 | Settings → Templates | `{contact_salutation}` | The selected contact’s salutation for a new draft |
 | Settings → Templates | `{rsvp_deadline}` | The event’s default RSVP deadline |
@@ -58,6 +65,8 @@ RSVP replaces placeholders with values for the event, household or session. The 
 | Languages globe → Guests → Food Interest Reply | `{food_deadline}` | The deadline for this menu |
 | Settings → Templates or Languages globe → Guests → Food Interest Reply | `{rsvp_deadline:+5}` | Five calendar days after that date |
 | Settings → Templates or Languages globe → Guests → Food Interest Reply | `{rsvp_deadline:-2}` | Two calendar days before that date |
+
+For events with multiple active sessions, choosing a venue or session narrows the dates and times to that selection. Preview a household to check how its assigned sessions appear. A calendar offset such as `{event_date:-1}` shifts both ends of a range.
 
 RSVP deadline offsets accept -366 through +366 days. Without a deadline, the food reply uses the configured no-deadline reply. Use its **{…}** help to see the tokens available there. Food Explanation accepts ordinary text. When editing shared interface wording, retain exactly the placeholders shown for the selected phrase.
 
@@ -69,12 +78,9 @@ Settings → Language → General controls the enabled languages and their order
 
 ![Language settings with General and Translations tabs, default and fallback choices, and enabled languages](images/ipad-language-settings.png)
 
-Under **Settings → Language → Translations**, choose a language and browse categories or search. Use the pencil on a row to change its wording. **Save** keeps the change. Clearing a shared wording override restores the underlying translation or fallback.
+Under **Settings → Language → Translations**, choose a language and browse categories or search. **Invites & RSVP** includes the shared question “Can you attend?” above each session’s attendance choices. Use the pencil on a row to change its wording. **Save** keeps the change. Clearing a shared wording override restores the underlying translation or fallback.
 
-- **Invites & RSVP → Invitation introduction** appears under the household name before and after submission.
-- **Venues & sessions → Session introduction** appears on each session at the named venue while guests answer. Each venue keeps its own wording. You can search by venue name. Existing venue introductions are already here.
-
-Session introductions stay with event content. CSV export downloads version 2 shared wording for the selected language (`rsvp-locales-v2-<language>.csv`). Each row identifies its format and exact catalog version. After an update, export a fresh file from the installation where you plan to import it. Transfer your changes to matching phrases in that file and keep its placeholders intact. Import requires the complete current catalog. Ask the installation owner to import the reviewed wording.
+The version 2 CSV export (`rsvp-locales-v2-<language>.csv`) includes shared wording and the household greeting for the selected language. Each row identifies its format and exact catalog version. After an update, export a fresh file from the installation where you plan to import it. Transfer your changes to matching phrases in that file and keep its placeholders intact. Import requires the complete current catalog. Ask the installation owner to import the reviewed wording.
 
 ## Time display
 

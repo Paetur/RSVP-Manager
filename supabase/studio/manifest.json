@@ -1,20 +1,20 @@
 {
   "format": 1,
-  "version": "0.17.0",
+  "version": "0.18.0",
   "functions": {
     "guest-gateway": {
       "file": "guest-gateway.ts",
-      "sha256": "69f7edea634ec095935b7cffb38eff24c37762cf01ef5809c040bddf2b35e827",
+      "sha256": "4b7f270db94ffee7b46bdab807b574c2115d840e590ecf7ade0a9f04e8d62012",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.ts": "a90123d285912a7db025281a0b1a4f1145ddb6427306d36d0ba0dca0e19c2394",
         "supabase/functions/_shared/request-body.ts": "87cb64e056724c207bc834859c67271d09494462b56920f411dad4a6528a6cd1",
-        "supabase/functions/guest-gateway/index.ts": "62f26c7bca89623d8be756452109742d471174d0ee6bf5472646b96a2d88a3e3"
+        "supabase/functions/guest-gateway/index.ts": "84d40dddcbb8f18d2919da78c6c926342949db9a3eef7db5a134afa40763ec70"
       }
     },
     "admin-invitations": {
       "file": "admin-invitations.ts",
-      "sha256": "fdfd5324a5381014de2eaa20b2bbd983447f9e3ed6c555e3de5ab373102f77ff",
+      "sha256": "d340a5662b0bc0d4668ff4aef07751af14ceb0f77c1ee3e612c1aa53a621f877",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.ts": "a90123d285912a7db025281a0b1a4f1145ddb6427306d36d0ba0dca0e19c2394",
@@ -25,7 +25,7 @@
     },
     "invitation-shortcuts": {
       "file": "invitation-shortcuts.ts",
-      "sha256": "1e8ce19924b3310f1fff59c22cc3c8a667543cb9a3564991f36b2ce28a14ceb6",
+      "sha256": "f068f395c61f5ac0ea79e96116ce84dc46d19b689c3d186f401b0c0c21a30137",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.ts": "a90123d285912a7db025281a0b1a4f1145ddb6427306d36d0ba0dca0e19c2394",
@@ -36,7 +36,7 @@
     },
     "photo-sharing": {
       "file": "photo-sharing.ts",
-      "sha256": "b666c10cb81d80631c179f6d5dd57637aa371813da7f4d22fd8338b7b296ad90",
+      "sha256": "26f7683e72b05fbb396b29b69561cec6531ab841d83f9615981462a3148bf1cc",
       "verify_jwt": false,
       "sources": {
         "supabase/functions/_shared/site-origin.ts": "a90123d285912a7db025281a0b1a4f1145ddb6427306d36d0ba0dca0e19c2394",
@@ -44,7 +44,7 @@
         "supabase/functions/_shared/photo-drive.ts": "c0139e7b8fe9f13e4dc9a9d5940abcbb03f32da48a8bc8c70ebbbfe68fe7e77f",
         "supabase/functions/photo-sharing/disk.ts": "1dce5ef3a9b572f3b46e0864e4c406dbb6b064b8b17dde7f472d2138ac0212af",
         "supabase/functions/photo-sharing/thumbnail.ts": "eeafb36b01ef28e219293a5a26c562d476d454ee7f4e8f50d43f4cad86415ab1",
-        "supabase/functions/photo-sharing/handler.ts": "02d26d5765c9ac6fe0667c9e1af1587659f2687e75ba51b357614eafb7639ba8",
+        "supabase/functions/photo-sharing/handler.ts": "be0a18198ef1be1a6020b4a86eea16a1bb1da7746d6a354571c79ef642111b25",
         "supabase/functions/photo-sharing/index.ts": "160435975ca7f4f9f1aba915ccb8d336b7aed90e2bfb43d6508ef007b6572a99"
       }
     }

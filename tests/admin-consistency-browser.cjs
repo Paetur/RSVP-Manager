@@ -184,9 +184,10 @@ async function checkAdminChanges(page) {
   await selectWorkTab(page, "households");
   await page.locator("#expandHouseholds").click();
   const household = page.locator('[data-tree-key="household:22222222-2222-4222-8222-222222222222"]');
-  const editHousehold = household.locator(":scope > summary").getByRole("button", { name: /^Edit household:/ });
+  const editHousehold = household.locator(":scope > .household-expanded > .household-inline-editor > summary").getByRole("button", { name: /^Edit household:/ });
   await editHousehold.click();
-  const householdEditor = household.locator(":scope > .household-expanded > .household-inline-editor");
+  const householdEditor = page.locator("dialog.household-details-dialog");
+  await householdEditor.locator('[data-household-section="details"] > summary').click();
   const householdNote = householdEditor.getByLabel("Household notes", { exact: true });
   const householdSave = householdEditor.locator(".household-form-footer button[type=submit]");
   const householdEdit = { editor: householdEditor, input: householdNote, save: householdSave, revision: "household-1" };
@@ -206,9 +207,11 @@ async function checkAdminChanges(page) {
   await check("timer");
   assert.equal(await reads(), legacyReads, "old data payloads do not enable polling");
   await editHousehold.click();
+  await householdEditor.locator('[data-household-section="details"] > summary').click();
   await householdNote.fill("Legacy save works");
   await householdSave.click();
-  await householdEditor.getByText("Legacy save works", { exact: true }).waitFor();
+  await householdEditor.waitFor({ state: "detached" });
+  await household.getByText("Legacy save works", { exact: true }).waitFor();
   const legacyWrite = await page.evaluate(() => window.__eventChanges.writes.at(-1));
   assert.equal(legacyWrite.name, "admin_save_household");
   assert.ok(!Object.hasOwn(legacyWrite.args.p_values, "expected_revision"));
@@ -323,7 +326,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  if(preview&&type.name()==='webkit')await page.locator('[data-panel="venues"]').screenshot({path:preview+'/venues.png'});
 
  await selectContentTranslation(page,'welcome');
- assert.deepEqual(await page.locator('#contentTranslationTabs button').allTextContents(),['Invitation headline','Venues','Sessions','Guests','Food']);
+ assert.deepEqual(await page.locator('#contentTranslationTabs button').allTextContents(),['Invitation headline','Household','Venues','Sessions','Guests','Food']);
  await checkSectionTabs(page, 'Translation categories', '#foodTranslationGrid');
  assert.deepEqual(await tabIndicator(page.locator('#contentTranslationTabs')), homeIndicator, 'Languages categories use the Home tab indicator');
  assert.equal(await page.locator('#foodTranslationGrid textarea').count(),3);
@@ -460,20 +463,18 @@ async function run(type){const browser=await type.launch({headless:true});try{
  assert.deepEqual(categoryIndicator,await tabIndicator(categoryTabs),'food items and wording use the same compact category tabs');
  const counts=await categoryTabs.locator('.wording-category-count').allTextContents();assert.equal(counts.slice(1).reduce((sum,count)=>sum+Number(count),0),Number(counts[0]),'each phrase has exactly one category');
  assert.equal(await page.locator('.wording-row').count(),25);assert.equal(await page.locator('.wording-edit-form:visible').count(),0);
+ // Household introductions have a single editor in Languages. Legacy venue greetings stay stored.
+ if(!await page.locator('#translationSearch').isVisible())await page.locator('#translationSearchToggle').click();
  await categoryTabs.locator('[data-translation-tab="invites"]').click();
- const introduction=page.locator('[data-wording-key="interface.messages.invitation_custom_we_look_forward_to_celebrating_our_day_with_you"]');
- assert.match(await introduction.innerText(),/Invitation introduction/);
- await categoryTabs.locator('[data-translation-tab="venues"]').click();
- await page.locator('#interfaceLanguageTabs [data-translation-tab="de"]').click();
- const sessionIntro=page.locator('[data-wording-key="venue:venue:welcome"]');
- assert.match(await sessionIntro.innerText(),/Session introduction · Main hall/);
- assert.match(await sessionIntro.innerText(),/Im Saal/);
- await sessionIntro.locator('.wording-summary button').click();
- await sessionIntro.locator('textarea').fill('Treffen am Eingang');
- await sessionIntro.getByRole('button',{name:'Cancel',exact:true}).click();
- assert.equal(await sessionIntro.locator('textarea').inputValue(),'Im Saal');
- await page.locator('#interfaceLanguageTabs [data-translation-tab="en"]').click();
+ await page.locator('#translationSearch').fill('Can you attend?');
+ await page.locator('[data-wording-key="interface.messages.please_let_us_know_who_will_attend"] .wording-summary').waitFor();
  await categoryTabs.locator('[data-translation-tab="all"]').click();
+ for(const phrase of ['We look forward to celebrating our day with you.', 'Im Saal']){
+  await page.locator('#translationSearch').fill(phrase);
+  await page.locator('#foodTranslationGrid').getByText('No matching entries.',{exact:true}).waitFor();
+  await page.locator('#translationSearch').fill('');
+  await page.waitForFunction(()=>document.querySelectorAll('.wording-row').length===25);
+ }
  await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByText(/Page 2 of/).waitFor();
  await categoryTabs.locator('[data-translation-tab="households"]').click();await page.getByText(/Page 1 of/).waitFor();
  if(!await page.locator('#translationSearch').isVisible())await page.locator('#translationSearchToggle').click();
@@ -498,12 +499,7 @@ async function run(type){const browser=await type.launch({headless:true});try{
  await wording.locator('button[type="submit"]').click();await page.waitForFunction(()=>window.RSVP_I18N.t('Households',{},'de')==='Haushalte, "Familien"\nWeitere');
  await page.locator('#translationSearch').fill('');await page.waitForFunction(()=>document.querySelectorAll('.wording-row').length===10);
  await page.waitForFunction(()=>document.querySelector('.wording-row')?.dataset.wordingSource!=='Households');
- await categoryTabs.locator('[data-translation-tab="venues"]').click();
- await sessionIntro.locator('.wording-summary button').click();
- await sessionIntro.locator('textarea').fill('Treffen am Eingang');
- await sessionIntro.locator('button[type=submit]').click();
- await sessionIntro.locator('.wording-summary').getByText('Treffen am Eingang',{exact:true}).waitFor();
- assert.equal(await page.evaluate(()=>window.__fixtures.event_content.find(c=>c.content_key==='venue:venue:welcome'&&c.language_code==='de').content_value),'Treffen am Eingang');
+ assert.equal(await page.evaluate(()=>window.__fixtures.event_content.find(c=>c.content_key==='venue:venue:welcome'&&c.language_code==='de').content_value),'Im Saal');
  await categoryTabs.locator('[data-translation-tab="all"]').click();
  if(preview&&type.name()==='webkit')await page.locator('#translationEditor').screenshot({path:preview+'/settings-wording-categories.png'});
  await languageTab.click();

@@ -120,7 +120,7 @@
         R.dom(
           "p",
           { class: "micro" },
-          T("Shared across invitation templates and services."),
+          T("Shared across invitation templates and formats."),
         ),
       );
       body.append(heading, grid);
