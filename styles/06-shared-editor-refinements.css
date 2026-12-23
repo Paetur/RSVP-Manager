@@ -1,0 +1,1610 @@
+/* Admin dialogs can be mounted inside the workspace or directly under body. */
+:is(#adminApp, .record-popup) {
+  --editor-text: .83rem;
+}
+@media (max-width: 700px), (pointer: coarse) {
+  :is(#adminApp, .record-popup) { --editor-text: 1rem; }
+}
+:is(#adminApp, .record-popup) :is(.form-grid, .management-form, .food-edit-form, .guest-edit-field,
+  .task-fields, .type-manager-add, .photo-upload-settings, .photo-review-metadata-fields)
+  :is(input:not([type=checkbox], [type=radio], [type=file], [type=hidden], [type=color], [type=range], .token-text-value), select, textarea) {
+  font-size: var(--editor-text);
+  min-width: 0;
+  /* Keep the row count and resizing behavior of multiline notes. */
+  &:not(textarea) {
+    line-height: 1.35;
+    min-height: 44px;
+  }
+}
+#adminApp .management-form > label:not(.checkbox-label) {
+  align-content: start;
+}
+:is(#adminApp, .photo-review-metadata-popup) label:has(> input[type="checkbox"]),
+#adminApp label:has(> input[type="radio"]),
+.guest-add-person label:has(> input[type="checkbox"]) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:is(#adminApp, .photo-review-metadata-popup) label > input[type="checkbox"],
+#adminApp label > input[type="radio"] {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  align-self: center;
+}
+.stat-detail {
+  display: block;
+  white-space: pre-line;
+  line-height: 1.65;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.rsvp-submit-row {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+.rsvp-submit-row #rsvpHint {
+  flex: none;
+  min-width: 0;
+}
+.rsvp-submit-row #rsvpValidation {
+  margin: 0;
+}
+.guest-map-thumbnail {
+  height: auto;
+  aspect-ratio: 4/3;
+}
+.guest-map-thumbnail iframe {
+  width: 200%;
+  height: 200%;
+  left: 0;
+  top: 0;
+  transform: scale(0.5);
+  transform-origin: top left;
+}
+.venue-summary-content {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+#venueList > details > summary.venue-summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  list-style: none;
+}
+#venueList > details > summary.venue-summary::-webkit-details-marker {
+  display: none;
+}
+#venueList > details > summary.venue-summary::before {
+  content: "▸";
+  width: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  color: var(--teal);
+}
+#venueList > details[open] > summary.venue-summary::before {
+  content: "▾";
+}
+#venueList .venue-summary-layout {
+  display: flex;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+#venueList .venue-summary-content {
+  flex: 1 1 736px;
+  max-width: 736px;
+  align-items: center;
+}
+#venueList .venue-summary-links {
+  margin-left: auto;
+}
+#venueList .admin-venue-map {
+  width: clamp(88px, 16vw, 112px);
+}
+@media (max-width: 600px) {
+  .venue-summary-content {
+    gap: 10px;
+  }
+}
+
+.venue-form-actions > .form-actions {
+  margin-top: 0;
+}
+:is(#adminApp, .photo-review-metadata-popup) label:has(> input[type="checkbox"]),
+#adminApp label:has(> input[type="radio"]) {
+  min-height: 44px;
+}
+
+#rsvpEditor > .rsvp-rows {
+  margin-bottom: 8px;
+}
+
+.rsvp-session > #householdGuestHost {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.rsvp-session > #householdGuestHost .guest-add-person {
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.item-lifecycle-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Matching Food/Other editors and hierarchy controls. */
+.hierarchy-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.tree-planning-group,
+.tree-group {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hierarchy-inline-editor {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 10px 0;
+}
+.household-toolbar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+#adminApp .household-toolbar .archive-toggle {
+  margin: 0 0 0 8px;
+  min-height: 40px;
+}
+.other-edit-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.other-edit-actions .item-lifecycle-actions {
+  margin-inline: 0 auto;
+}
+.other-edit-form .other-field-item {
+  order: 0;
+}
+.other-edit-form .other-field-category {
+  order: 1;
+}
+.other-edit-form .other-field-notes {
+  order: 2;
+}
+.other-edit-form .other-field-assigned_to {
+  order: 3;
+}
+.other-edit-form .other-field-status {
+  order: 4;
+}
+.other-edit-form .other-edit-actions {
+  order: 5;
+}
+.other-edit-form label {
+  font-size: 0.8rem;
+}
+.other-edit-form .other-field-item input {
+  height: 44px;
+  min-height: 44px;
+}
+@media (max-width: 650px) {
+  .hierarchy-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .hierarchy-inline-editor {
+    padding: 10px;
+  }
+  .household-toolbar .archive-toggle {
+    flex-basis: auto;
+  }
+}
+
+/* Compact guest Add person editor; retain comfortable touch targets. */
+#householdGuestHost .guest-add-person {
+  padding: 0 12px;
+  margin-bottom: 0;
+}
+#householdGuestHost .guest-add-person[open] { padding-bottom: 10px; }
+#householdGuestHost .guest-add-person > summary {
+  min-height: var(--action-size);
+  padding: 10px 0;
+  margin: 0;
+}
+#householdGuestHost .guest-add-person form {
+  margin: 10px 0 0;
+  gap: 10px 14px;
+}
+#householdGuestHost .guest-add-person form > label {
+  margin: 0;
+  gap: 4px;
+  min-width: 0;
+}
+#householdGuestHost .guest-add-person .checkbox-label {
+  grid-column: 1/-1;
+  min-height: 32px;
+}
+#householdGuestHost .guest-add-person .form-actions {
+  margin: 0;
+  gap: 8px;
+}
+#householdGuestHost .guest-add-person form > p {
+  margin: 0;
+}
+#householdGuestHost .guest-add-person form > p:empty {
+  display: none;
+}
+
+/* Keep group metadata beside its name and actions at the trailing edge. */
+#householdRows .tree-planning-group > .tree-count,
+#householdRows .tree-group .tree-count {
+  margin-left: 0;
+  white-space: normal;
+}
+#householdRows .tree-planning-group > .hierarchy-actions,
+#householdRows .tree-group > .hierarchy-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* The DOM follows the visible order, including when record actions wrap. */
+#adminApp .form-actions:has(> [data-discard]),
+#adminApp .form-actions:has(> button[type="submit"]),
+#adminApp .record-popup .form-actions {
+  justify-content: flex-end;
+}
+#adminApp .editor-lifecycle-actions,
+#adminApp .form-actions .item-lifecycle-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: auto;
+  flex-basis: auto;
+  margin-inline: 0 auto;
+  flex-wrap: wrap;
+}
+#adminApp .guest-edit-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+#adminApp .other-edit-actions,
+#adminApp .household-form-footer {
+  flex-wrap: wrap;
+  align-items: center;
+}
+#adminApp .editor-lifecycle-actions .btn {
+  margin: 0;
+}
+
+/* Each settings/translation box owns its edit state. Permission gates remain separate. */
+#adminApp .local-editor-box > .local-editor-form {
+  display: none !important;
+}
+#adminApp .local-editor-box.local-editor-open > .local-editor-form {
+  display: grid !important;
+}
+#adminApp .local-editor-box.local-editor-open > .local-editor-summary,
+#adminApp .local-editor-box.local-editor-open > .local-editor-pencil {
+  display: none;
+}
+#adminApp .local-editor-box {
+  min-width: 0;
+  position: relative;
+}
+
+#adminApp .local-editor-feedback:empty {
+  display: none;
+}
+#adminApp .local-editor-box.local-editor-open > .local-editor-feedback {
+  display: none;
+}
+
+#adminApp .local-editor-summary {
+  padding-inline-end: var(--action-size);
+}
+#adminApp .local-editor-pencil {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  margin: 0;
+}
+
+/* Use the same scale in Settings and its detached dialogs. Guest samples keep their own theme. */
+#adminApp :is(.settings-page, .overview-appearance-popup, .backup-password-dialog) {
+  & :is(label, legend, dt, dd, summary, .launch-check-label, .overview-card-label,
+      .interface-date-example, .photo-provider-use, .log-choice-field, .log-filter-caption,
+      .admin-member .name, .preview-titleline, .placeholder-reference-row code,
+      dd code, .choice strong):not(:where(.customization-sample *)) {
+    font-size: var(--directory-name);
+  }
+
+  & :is(.micro, .small, small, p.muted, .application-publication-note,
+      .application-status-badge, .email, .state-tag, .tag, .wording-category-count,
+      .wording-heading, .photo-provider-badge, .code-date-label, .log-entry time,
+      .choice span, .database-tab-panel > p):not(:where(.customization-sample *)) {
+    font-size: var(--directory-detail);
+  }
+
+  & :is(button, summary, .quiet-link) {
+    min-height: var(--action-size);
+    min-width: var(--action-size);
+  }
+  /* The entire checkbox or radio label is a touch target. */
+  & label:has(> input:is([type=checkbox], [type=radio])) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  & :is(.btn, .small-tool, .session-revoke-action, .photo-provider-change, button[role=tab], .quiet-link) {
+    font-size: .86rem;
+  }
+
+  & :is(input:not([type=checkbox], [type=radio], [type=hidden], [type=color], [type=range]),
+      select, textarea) {
+    font-size: var(--editor-text);
+    &:not(textarea) {
+      line-height: 1.35;
+      min-height: 44px;
+    }
+  }
+
+  & .quiet-link:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Consistent settings cards and header pencils, including legacy record read views. */
+#adminApp [data-settings-panel="application"]:not(.hidden),
+#adminApp [data-settings-panel="interface"]:not(.hidden) {
+  display: grid;
+  gap: 16px;
+}
+#adminApp .settings-card {
+  margin: 0;
+  padding: 20px;
+  min-width: 0;
+  position: relative;
+  border-radius: 14px;
+}
+#adminApp .settings-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 14px;
+  min-height: 34px;
+}
+#adminApp .settings-card-heading h2,
+#adminApp .settings-card-heading h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+#adminApp .settings-card-heading .settings-card-pencil {
+  position: static;
+  inset: auto;
+  margin: 0;
+  flex: 0 0 auto;
+}
+#adminApp
+  .settings-card-editing
+  > .settings-card-heading
+  > :is(.settings-card-pencil, .settings-card-action) {
+  display: none;
+}
+#adminApp .settings-card > .muted {
+  margin: 0 0 16px;
+}
+#adminApp .settings-card .local-editor-summary {
+  padding: 0;
+}
+#adminApp .settings-card .record-read-grid {
+  margin: 0;
+  gap: 8px 18px;
+}
+#adminApp .settings-card form {
+  width: 100%;
+  max-width: none;
+}
+#adminApp .settings-card .management-form {
+  padding: 0;
+}
+#adminApp .settings-card .form-actions {
+  margin-top: 12px;
+  gap: 8px;
+}
+#adminApp .settings-card .planning-groups .form-actions {
+  margin-top: 0;
+}
+#adminApp .settings-card .publication-panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#adminApp .settings-card .customization-layout {
+  margin: 0;
+  align-items: start;
+}
+#adminApp .settings-card .customization-preview-header h4 {
+  margin-top: 0;
+}
+#adminApp .settings-card .notification-settings > .micro {
+  margin-top: 0;
+}
+#adminApp .settings-card .local-editor-summary .customization-photo-meta {
+  margin: 0 0 14px;
+}
+#adminApp .settings-language-card {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--light);
+}
+#adminApp .settings-language-card > .settings-card-heading {
+  margin-bottom: 10px;
+}
+#adminApp .settings-language-card .language-row-actions {
+  grid-column: 1/-1;
+}
+@media (max-width: 700px) {
+  #adminApp .settings-card {
+    padding: 16px;
+  }
+  #adminApp .settings-card-heading {
+    gap: 10px;
+  }
+}
+
+/* Inline editors belong to the represented record, without a modal backdrop. */
+.inline-editor-panel,
+#adminApp .inline-editor-panel {
+  position: static;
+  display: grid;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  overflow: visible;
+  margin: 14px 0;
+  padding: 16px 0 0 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-left: 3px solid var(--teal);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  gap: 12px;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.inline-editor-panel > p { white-space: pre-line; }
+.inline-editor-panel .form-actions { flex-wrap: wrap; }
+.recipe-print-view { display: none; }
+@media print {
+  body:has(> .recipe-print-view) > :not(.recipe-print-view) { display: none !important; }
+  body > .recipe-print-view { display: block; font: 16px/1.5 system-ui; color: black; background: white; }
+}
+
+/* The tree displays saved details. Creation and editing share a dialog. */
+#adminApp :is(#householdTools, #foodTools, #otherToolbar) .small-tool { min-height: var(--action-size); }
+.household-list-tools {
+  display: flex;
+  margin-inline-start: auto;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+#adminApp :is(#householdAdd, #foodItemAdd) { width: var(--action-size); justify-content: center; }
+#adminApp :is(#householdAdd, #householdOrder, #foodItemAdd, #foodOrder, #taskOrder, .list-disclosure):not([hidden]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+:is(#householdAdd, #householdOrder, #foodItemAdd, #foodOrder, #taskOrder, .list-disclosure) svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  fill: none;
+}
+#adminApp :is(#householdOrder, #foodOrder, #taskOrder)[aria-pressed="true"] {
+  color: var(--action-text);
+  border-color: currentColor;
+  background: var(--light);
+}
+#adminApp #householdRows:not(.show-order) :is(.group-order, .household-actions, .guest-order-actions) {
+  display: none;
+}
+#householdTabs button { padding-inline: clamp(7px, 2vw, 14px); }
+#householdTabs button:disabled { opacity: .55; cursor: default; }
+#adminApp [data-panel="households"] [role="tabpanel"][hidden] { display: none; }
+#householdActivePane { min-width: 0; }
+.directory-group-bar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.directory-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.directory-tabs button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  min-height: var(--action-size);
+  padding: 3px 15px 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: .86rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.directory-tabs button:focus-visible { outline-offset: -3px; }
+.directory-tabs button:hover { color: var(--ink); }
+.directory-tabs button span {
+  min-width: 1.6em;
+  padding-inline: .45em;
+  font-size: .85em;
+  border-radius: 99px;
+  background: var(--light);
+}
+#adminApp .directory-tabs button[aria-selected="true"] {
+  color: var(--action-text);
+  background: var(--light);
+  border-bottom-color: currentColor;
+}
+.directory-tabs button[aria-selected="true"] span {
+  color: var(--white);
+  background: var(--action-text);
+}
+#adminApp #householdRows > .hierarchy-section[hidden],
+#adminApp #householdGroupTools .group-order,
+#adminApp #householdGroupTools .icon-popup-control,
+#adminApp #householdAddTools[hidden] { display: none; }
+#householdAddTools { display: flex; }
+.household-add-options, .household-add-options label { display: grid; gap: 8px; min-width: 0; }
+.household-add-options label { gap: 4px; }
+.household-add-options select, .household-add-options button { min-width: 0; width: 100%; text-align: start; }
+#adminApp #householdRows > .tree-children { margin: 0; padding: 0; border: 0; }
+#householdGroupTools { flex: none; }
+#householdGroupTools .hierarchy-actions { vertical-align: middle; }
+@media (max-width: 700px) {
+  .directory-group-bar { gap: 2px; }
+  .directory-tabs button {
+    padding-inline: clamp(4px, 3vw - 8px, 10px);
+    gap: 4px;
+    font-size: .78rem;
+  }
+}
+.household-history-row .household-inline-editor > summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.household-compact-reading {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  padding: 6px 12px 10px;
+}
+.household-reading-line {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  font-size: .9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.household-reading-line > small { font-weight: 600; }
+#adminApp .household-contact-list { margin: 6px 0 0; }
+.household-list { border-top: 1px solid var(--line); }
+.household-list > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px 9px;
+  min-height: var(--directory-row-height);
+  font-size: var(--directory-name);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  list-style: none;
+}
+.household-list > summary::-webkit-details-marker { display: none; }
+.household-node-main::before,
+.household-list > summary::before {
+  content: "";
+  flex: 0 0 8px;
+  height: 8px;
+  margin: 0 4px 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  color: var(--action-text);
+}
+.household-tree-node[open] > .household-node > .household-node-main::before,
+.household-list[open] > summary::before { transform: rotate(45deg); }
+.household-list-label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+.household-list-label > strong { font-weight: 600; }
+.household-list-count {
+  padding: 1px 7px;
+  border-radius: 20px;
+  background: var(--light);
+  color: var(--action-text);
+  font-size: .75rem;
+  font-weight: 700;
+}
+.household-list-preview {
+  min-width: 0;
+  font-size: .75rem;
+  margin-inline-start: 4px;
+}
+.household-list[open] > summary .household-list-preview { display: none; }
+#adminApp .household-pencil { flex: none; margin-inline-start: auto; }
+#adminApp .household-list [data-add-guest] {
+  flex: none;
+  width: auto;
+  margin-inline-start: auto;
+  padding-inline: 9px;
+  gap: 5px;
+  font-size: .85rem;
+  font-weight: 650;
+}
+#adminApp :is(#householdTools, #foodTools, #otherToolbar) {
+  align-items: center;
+}
+#adminApp .household-toolbar [hidden] { display: none; }
+#adminApp .household-toolbar .list-view {
+  width: auto;
+  min-width: 0;
+  flex: none;
+}
+#adminApp .household-toolbar .list-view > summary {
+  padding: 4px 10px;
+  min-height: var(--action-size);
+}
+#adminApp .household-toolbar .list-view > .template-choice-menu {
+  inline-size: 10rem;
+  left: auto;
+  right: 0;
+}
+#householdRows[data-view="compact"] :is(.household-list:not([open]) .household-list-preview,
+  details:not([open]) > .household-node .household-node-name small) { display: none; }
+@media (max-width: 960px) {
+  #adminApp :is(#householdTools, #foodTools, #otherToolbar), .household-list-tools { gap: 4px; }
+  #adminApp :is(#householdOrder, #foodOrder, #taskOrder, .list-disclosure) {
+    width: var(--action-size);
+    padding-inline: 0;
+    justify-content: center;
+  }
+  :is(#householdOrder, #foodOrder, #taskOrder, .list-disclosure) span {
+    position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;
+  }
+  #adminApp :is(#householdTools, #foodTools, #otherToolbar) :is(.household-list-tools, .admin-search-control) { display: contents; }
+  :is(#householdAddTools, #foodItemTools, #taskOrder) { margin-inline-start: auto; }
+  #adminApp .household-toolbar .list-view > summary { padding: 2px 5px; column-gap: 3px; }
+  :is(#householdSearchPanel, #foodSearchPanel, #taskSearchPanel) { order: 1; flex-basis: 100%; width: 100%; }
+}
+@media (max-width: 380px) {
+  #adminApp :is(#householdTools, #foodTools, #otherToolbar) { gap: 2px; margin-inline: -4px; }
+  #adminApp .household-toolbar .list-view > summary { padding-inline: 3px; font-size: .75rem; }
+  #adminApp .household-toolbar .list-view > summary::after { grid-row: 1; }
+  #adminApp .household-toolbar .list-view .order-choice-value { grid-column: 1/-1; }
+}
+@media (max-width: 355px) {
+  #adminApp :is(#householdTools, #foodTools) { margin-inline: -12px; }
+  html:lang(de) #adminApp .household-toolbar .list-view .filter-choice-label {
+    position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;
+  }
+  html:lang(de) #adminApp .household-toolbar .list-view .order-choice-value { grid-column: 1; }
+  #adminApp .household-toolbar .list-view > summary { font-size: .72rem; padding-inline: 3px; letter-spacing: -.02em; }
+}
+@media (max-width: 700px) {
+  #adminApp #householdRows .tree-children .tree-children { margin: 0; padding: 0; }
+  .household-list-preview { flex-basis: 100%; margin: 0; }
+  #adminApp .household-list [data-add-guest] > span { display: none; }
+}
+#adminApp :is(#householdRows .tree-planning-group, #adminFoodList .food-category-heading, #otherRows .other-category > summary) {
+  min-height: 39px;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+#adminApp :is(#householdRows .tree-planning-group, #adminFoodList .food-category-title, #otherRows .other-category-title) {
+  font-size: var(--directory-heading);
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+#adminApp :is(#householdRows .tree-count, #adminFoodList .tree-count, #otherRows .other-category > summary > small) {
+  font-size: var(--directory-detail);
+  font-weight: 500;
+  white-space: normal;
+}
+#adminApp :is(#householdRows .household-node-name, #adminFoodList .food-item-text, #otherRows .task-title) > strong {
+  font-size: var(--directory-name);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* The group name, count and actions share a single unfilled line. */
+#adminApp :is(#householdRows .tree-group, #adminFoodList .food-subcategories .food-category-heading) {
+  display: flex;
+  align-items: center;
+  gap: 3px 8px;
+  padding: var(--directory-row-padding) 0;
+  min-height: var(--directory-row-height);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--action-text);
+  font-size: var(--directory-heading);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+#adminApp :is(#householdRows .tree-group, #adminFoodList .food-subcategories .food-category-heading)::after {
+  content: "";
+  flex: 1 1 0;
+  height: 1px;
+  background: var(--line);
+}
+#adminApp :is(#householdRows .tree-group, #adminFoodList .food-subcategories .food-category-heading)::before,
+#adminApp #adminFoodList .food-compact-item > summary.food-manage-main::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin: 0 4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translateY(-2px);
+}
+#adminApp :is(#householdRows .hierarchy-group, #adminFoodList .food-subcategories .food-category, #adminFoodList .food-compact-item):not([open]) > summary::before {
+  transform: rotate(-45deg);
+}
+#adminApp :is(#householdRows .tree-group, #adminFoodList .food-subcategories .food-category-heading) > :is(.hierarchy-actions,.food-heading-actions) {
+  order: 1;
+  width: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-inline-start: 0;
+}
+#adminApp :is(#householdRows .tree-group, #adminFoodList .food-subcategories .food-category-heading) .tree-count {
+  color: var(--muted);
+}
+#adminApp :is(#householdRows .tree-group, #adminFoodList .food-subcategories .food-category-heading, #adminFoodList .food-item-actions) .admin-row-icon:not(:hover) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+#adminApp #householdRows:not(.show-order) .tree-group { flex-wrap: nowrap; }
+#adminApp #householdRows .tree-group .tree-count { display: inline-block; }
+#adminApp #householdRows .hierarchy-group { margin: 0 0 5px; }
+#adminApp #householdRows .hierarchy-group > .tree-children,
+#adminApp #adminFoodList .food-subcategories .food-category-items:not(:empty) {
+  margin: 0 0 0 8px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+#adminApp #householdRows .household-tree-node:first-child { border-top: 0; }
+#adminApp #householdRows .household-node { padding: 0; }
+#adminApp #householdRows .household-node-main { gap: 6px; min-height: var(--directory-row-height); }
+#adminApp #householdRows .household-node-main::before { color: var(--muted); }
+#adminApp #householdRows .household-node-name { gap: 2px 7px; }
+#adminApp #householdRows .household-node-name small { flex-basis: auto; font-size: var(--directory-detail); }
+
+/* Category tabs sit above a single tree. Only All has main category headings. */
+#foodCategoryTools:not([hidden]) {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  align-items: center;
+}
+#adminApp #foodItemTools:not(:empty) { display: flex; }
+#adminApp #foodItemTools:empty { display: none; }
+#adminApp #foodCategoryTools .food-order,
+#adminApp #adminFoodList:not(.show-order) .food-order,
+#adminApp #adminFoodList .food-focused > summary,
+#adminApp #adminFoodList .food-category[hidden],
+#adminApp #foodAddCategory[hidden] { display: none; }
+#adminApp #adminFoodList .food-category {
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  margin: 0 0 6px;
+}
+#adminApp #adminFoodList .food-subcategories:not(:empty) {
+  gap: 0;
+  grid-template-columns: minmax(0,1fr);
+  margin: 4px 0 0;
+  padding-inline-start: 14px;
+  border: none;
+}
+#adminApp #adminFoodList .food-focused > .food-subcategories { margin: 0; padding: 0; }
+#adminApp #adminFoodList .food-category-items { padding: 0 0 0 14px; }
+#adminApp #adminFoodList .food-compact-item {
+  --food-label-width: 7.4rem;
+  --food-indent: 22px;
+  background: transparent;
+  border-color: var(--line);
+}
+#adminApp #adminFoodList .food-compact-item > summary.food-manage-main {
+  padding: var(--directory-row-padding) 0;
+  min-height: var(--directory-row-height);
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 6px;
+}
+#adminApp #adminFoodList .food-compact-item > summary.food-manage-main::before { color: var(--muted); }
+#adminApp #adminFoodList .food-compact-item .food-item-actions { grid-area: 1 / 3; gap: 3px; }
+#adminApp #adminFoodList .food-item-title {
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto fit-content(8rem);
+  gap: 6px 2px;
+  align-items: center;
+  line-height: 1.35;
+}
+#adminApp #adminFoodList .food-item-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+}
+#adminApp #adminFoodList .food-item-text > strong { min-width: 0; }
+#adminFoodList .food-household-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#adminFoodList .food-household-count.empty { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+#adminFoodList .food-compact-item[open] .food-household-count { display: none; }
+#adminApp #adminFoodList .food-item-links { grid-area: 1 / 2; }
+#adminApp #adminFoodList .food-item-links:empty { display: none; }
+#adminApp #adminFoodList .food-item-title small {
+  font-size: var(--directory-detail);
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#adminApp #adminFoodList .food-item-title .food-item-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  grid-area: 1 / 3;
+  margin: 0;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+#adminFoodList :is(.food-item-counter, .food-link-icon, .food-household-count, .food-detail-label) svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#adminApp #adminFoodList .food-item-links button:is(.food-inline-link, .food-note-shortcut) {
+  display: inline-grid;
+  place-items: center;
+  width: var(--action-size);
+  min-height: var(--action-size);
+  padding: 0;
+  text-decoration: none;
+}
+#adminApp #adminFoodList:not([data-view="compact"]) .food-item-links .food-note-shortcut,
+#adminApp #adminFoodList .food-compact-item[open] .food-item-links .food-note-shortcut { display: none; }
+#adminFoodList .food-link-icon { display: inline-flex; position: relative; }
+#adminFoodList .food-note-shortcut .food-link-icon > svg { width: 18px; height: 18px; }
+#adminFoodList .food-recipe-cookie > svg { width: 21px; height: 21px; }
+#adminFoodList .food-recipe-cookie > svg path:last-child { stroke-width: 3; }
+#adminFoodList .food-link-mark {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--action-text);
+  color: var(--white);
+  box-shadow: 0 0 0 2px var(--white);
+}
+#adminFoodList .food-link-mark svg { width: 11px; height: 11px; stroke-width: 3; }
+#adminFoodList .food-item-links .edit-only .food-link-icon { color: var(--muted); }
+#adminFoodList .food-item-links .edit-only .food-link-mark { background: var(--line); color: var(--ink); }
+@media (min-width: 1025px) and (pointer: fine) {
+  #adminApp #adminFoodList .food-item-links button:is(.food-inline-link, .food-note-shortcut) { min-height: 30px; }
+}
+#adminFoodList .food-item-counter.archived { color: var(--muted); }
+#adminFoodList .food-item-counter.hidden-dish svg { color: #94621b; }
+html[data-theme="dark"] #adminFoodList .food-item-counter.hidden-dish svg { color: #e1b976; }
+#adminFoodList .food-item-counter.fully-assigned svg { stroke-width: 2.8; }
+#adminApp #adminFoodList .food-item-title .food-item-counter.fully-assigned {
+  color: var(--action-text);
+  font-weight: 600;
+}
+@media (pointer: coarse), (max-width: 700px) {
+  #adminApp :is(#householdRows .tree-planning-group, #householdRows .tree-group, #adminFoodList .food-category-heading,
+    #adminFoodList .food-compact-item > summary.food-manage-main, #otherRows .other-category > summary) {
+    min-height: var(--directory-row-height);
+    padding-block: 0;
+  }
+}
+@media (max-width: 700px) {
+  /* Stack counts below names, leaving both rows for the disclosure and actions.
+     Order mode keeps its wrapping toolbar for the extra arrow buttons. */
+  #adminApp :is(
+    #householdRows:not(.show-order) .tree-planning-group,
+    #adminFoodList:not(.show-order) > .food-category:not(.food-focused) > .food-category-heading,
+    #otherRows .other-category > summary:not(:has([data-order-boundary]))
+  ) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 5px;
+    padding-inline: 5px;
+    &::before { grid-area: 1 / 1 / 3; }
+    & > :first-child { grid-area: 1 / 2; align-self: end; }
+    & > :first-child:has(+ small:empty) { grid-row: 1 / 3; align-self: center; }
+    & > small { grid-area: 2 / 2; align-self: start; line-height: 1.35; }
+    & > :is(.hierarchy-actions, .food-heading-actions, .other-category-actions) { grid-area: 1 / 3 / 3; }
+  }
+  #adminApp #adminFoodList .food-item-title { row-gap: 0; }
+  #adminApp #adminFoodList .food-category-items, #adminApp #adminFoodList .food-subcategories:not(:empty) { padding-inline-start: 5px; }
+  #adminApp #adminFoodList .food-subcategories .food-category-items:not(:empty),
+  #adminApp #householdRows .hierarchy-group > .tree-children { padding-left: 7px; }
+  #adminApp #adminFoodList .food-subcategories .food-category-heading { gap: 3px 5px; padding: 0; }
+  #adminApp #adminFoodList .food-subcategories .food-heading-actions { gap: 0; }
+}
+/* Keep one set of note controls as dishes open and the organizer changes views. */
+#adminFoodList .food-comment-grid {
+  --preview-lines: 3;
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  min-width: 0;
+}
+#adminApp #adminFoodList .food-note-row,
+#adminApp #adminFoodList .food-household-row {
+  display: flex;
+  align-items: start;
+  text-align: start;
+  gap: 6px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--muted);
+}
+#adminApp #adminFoodList :is(.food-note-row, .food-household-row, .food-note-row .small) {
+  font-size: var(--directory-detail);
+  font-weight: 400;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#adminFoodList .food-note-row .small { white-space: pre-wrap; color: inherit; text-align: start; min-width: 0; }
+#adminFoodList .food-detail-label {
+  display: flex;
+  align-items: start;
+  gap: 7px;
+  color: var(--muted);
+  font-weight: 600;
+}
+#adminFoodList .food-detail-label svg { margin-block-start: 2px; color: var(--action-text); }
+#adminApp #adminFoodList :is(button.food-note-row, summary.food-household-row):hover .food-detail-label {
+  color: var(--action-text);
+  text-decoration: underline;
+}
+#adminFoodList .food-compact-item:not([open]) .comment-preview .small {
+  max-height: calc(1lh * var(--preview-lines));
+  overflow: hidden;
+}
+#adminApp #adminFoodList .comment-more { grid-column: 2 / -1; justify-self: start; }
+#adminApp #adminFoodList .food-compact-item:not([open]) :is(.food-note-row.empty, .food-detail-label span),
+#adminApp #adminFoodList[data-view="compact"] .food-compact-item:not([open]) :is(.food-comment-grid, .comment-more),
+#adminApp #adminFoodList .food-compact-item[open] .comment-more { display: none; }
+@media (min-width: 541px) {
+  #adminApp #adminFoodList[data-view="compact"] .food-compact-item:not([open]) .food-item-text { flex-wrap: nowrap; }
+  #adminApp #adminFoodList[data-view="compact"] .food-compact-item:not([open]) .food-item-title strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+#adminFoodList .food-compact-item[open] .food-comment-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+#adminFoodList .food-expanded { padding: 0 0 6px var(--food-indent); }
+#adminApp #adminFoodList .food-compact-item[open] :is(.food-note-row, .food-household-row) {
+  display: grid;
+  grid-template-columns: var(--food-label-width) minmax(0, 1fr);
+  column-gap: 10px;
+  color: var(--ink);
+}
+#adminApp #adminFoodList .food-assignments { margin: 0; padding: 0; border: 0; background: transparent; }
+#adminFoodList .food-household-row { list-style: none; }
+#adminFoodList .food-household-row::-webkit-details-marker { display: none; }
+#adminFoodList summary.food-household-row { cursor: pointer; position: relative; }
+#adminApp #adminFoodList .food-assignments summary.food-household-row { padding-inline-end: 20px; }
+#adminFoodList .food-assignments summary.food-household-row::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 6px;
+  top: calc(50% - 5px);
+  width: 7px;
+  height: 7px;
+  border: solid var(--action-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+#adminFoodList .food-assignments[open] summary.food-household-row::after { transform: rotate(225deg); }
+#adminFoodList .food-claim-summary .muted { white-space: nowrap; }
+@media (pointer: coarse) {
+  #adminApp #adminFoodList :is(button.food-note-row, summary.food-household-row) { min-height: var(--action-size); padding-block: 8px; }
+}
+@media (max-width: 540px) {
+  #adminApp #adminFoodList .food-compact-item { --food-label-width: 7rem; }
+  #adminApp #adminFoodList .food-detail-label { gap: 5px; overflow-wrap: normal; }
+  #adminApp #adminFoodList .food-compact-item[open] :is(.food-note-row, .food-household-row) { column-gap: 7px; }
+  #adminApp #adminFoodList .food-item-title { grid-template-columns: minmax(0, 1fr) auto fit-content(clamp(4.25rem, 19vw, 6.35rem)); }
+  #adminFoodList .food-household-count { font-size: .7rem; padding-inline: 5px; gap: 2px; }
+  #adminApp #adminFoodList .food-item-text { display: block; }
+  #adminApp #adminFoodList .food-household-count { margin-inline-start: 4px; vertical-align: middle; }
+  #adminApp #adminFoodList .food-compact-item .food-item-title .food-item-text > strong {
+    display: inline;
+    white-space: normal;
+  }
+  /* Give the three shortcuts their own touch row without squeezing the name or quantity. */
+  #adminApp #adminFoodList[data-view="compact"] .food-compact-item:not([open]):has(.food-note-shortcut) {
+    & .food-item-title { display: contents; }
+    & .food-item-text { grid-area: 1 / 2 / auto / -1; }
+    & .food-item-text:has(~ .food-item-counter) { grid-column-end: 3; }
+    & .food-item-title .food-item-counter { max-width: 7rem; }
+    & .food-item-links { grid-area: 2 / 2 / auto / -1; justify-self: start; }
+    & .food-item-actions { grid-area: 2 / 3; justify-self: end; }
+  }
+  #adminApp #adminFoodList.show-order .food-compact-item .food-item-actions { grid-area: 2 / 2 / auto / -1; }
+  #adminApp #adminFoodList.show-order[data-view="compact"] .food-compact-item:not([open]):has(.food-note-shortcut) .food-item-actions {
+    grid-area: 3 / 2 / auto / -1;
+  }
+  #adminApp #adminFoodList.show-order .food-comment-grid { grid-row: 3; }
+  #adminApp #adminFoodList.show-order .comment-more { grid-row: 4; }
+}
+@media (max-width: 370px) {
+  #adminApp #foodCategoryTabs button { padding-inline: 4px; }
+  #adminApp #adminFoodList .food-compact-item > summary.food-manage-main { column-gap: 3px; }
+  #adminApp #adminFoodList .food-subcategories .food-category-items:not(:empty),
+  #adminApp #adminFoodList .food-subcategories:not(:empty) { padding-inline-start: 0; margin-inline-start: 0; }
+  #adminApp #adminFoodList .food-item-title { grid-template-columns: minmax(0, 1fr) auto fit-content(3.75rem); }
+  #adminApp #adminFoodList .food-item-title .food-item-counter { display: block; }
+  #adminFoodList .food-item-counter svg { vertical-align: middle; margin-inline-end: 2px; }
+  #adminFoodList .food-counter-unit { display: block; }
+  #adminApp #adminFoodList .food-compact-item { --food-label-width: 6.8rem; --food-indent: 19px; }
+}
+.household-history-row {
+  margin-top: 8px;
+  padding: 10px 14px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.household-history-row > summary { cursor: pointer; padding-block: 5px; }
+.household-history-row > summary small { margin-inline-start: 12px; }
+.household-history-row > .form-actions { justify-content: flex-end; margin: 12px 0 0; align-items: center; }
+.household-history-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.household-history-person > span { flex: 1 1 10em; }
+.household-independent-records > h3 { font-size: .95rem; margin: 16px 0 8px; }
+#adminApp .household-delete h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+.household-delete dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding-block: 14px;
+  border-block: 1px solid var(--line);
+}
+.household-delete dd { margin: 0; text-align: right; font-weight: 700; }
+.household-delete .form-feedback:empty { display: none; }
+
+/* Let the form scroll independently so the household actions stay in reach. */
+#adminApp .household-details-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+#adminApp .household-details-dialog > h2 { flex: none; font-size: 1.2rem; max-height: 22dvh; overflow: auto; }
+.household-editor-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px 4px 6px;
+  margin-inline: -4px;
+}
+#adminApp .household-details-dialog > .form-actions {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  max-height: 38dvh;
+  overflow: auto;
+}
+#adminApp .household-details-dialog > .form-actions .btn { margin: 0; }
+#adminApp .household-details-form { gap: 0; padding: 0; margin: 0; grid-template-columns: minmax(0,1fr); }
+#adminApp .household-details-form > * { grid-column: 1/-1; }
+#adminApp .household-edit-section {
+  border: none;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+}
+#adminApp .household-edit-section > summary {
+  font-size: .95rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding-block: 12px;
+  min-height: var(--action-size);
+}
+@media (pointer: coarse) {
+  #adminApp .household-edit-section > summary { padding-block: 5px; }
+}
+#adminApp .household-edit-section > .form-grid {
+  gap: 10px 14px;
+  min-width: 0;
+  margin: 0 0 14px;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+#adminApp .household-edit-section .household-session-selection { margin: 0; padding: 0; border: 0; }
+#adminApp .household-edit-section .household-contact-row { grid-column: auto; }
+#adminApp .household-edit-section .form-grid > .span-2 { grid-column: 1/-1; }
+#adminApp .guest-details-dialog .guest-salutation { padding: 0; border: 0; }
+#adminApp .guest-details-dialog .guest-name-display { grid-column: auto; align-self: end; }
+#adminApp .guest-details-dialog .guest-name-display[open] { grid-column: 1/-1; }
+#adminApp .guest-details-dialog .guest-edit-field,
+#adminApp .guest-details-dialog .guest-child-field { font-size: .85rem; }
+#adminApp .guest-details-dialog .guest-child-field { min-height: 44px; }
+@media (max-width: 640px) {
+  #adminApp .household-edit-section > .form-grid { grid-template-columns: minmax(0,1fr); }
+  #adminApp .household-details-dialog > .form-actions { gap: 6px; }
+  #adminApp .household-details-dialog > .form-actions .btn { padding-inline: 10px; }
+}
+@media (max-height: 440px) {
+  #adminApp .household-details-dialog > h2 { font-size: 1rem; max-height: 16dvh; overflow: auto; }
+}
+@media (max-width: 640px) {
+  .household-compact-reading { grid-template-columns: minmax(0, 1fr); padding-inline: 4px; }
+  .household-history-row > summary small { display: block; margin: 3px 0 0; }
+  #householdTabs button { font-size: .86rem; }
+  #adminApp .household-details-dialog { padding: 14px; }
+  #adminApp .household-details-dialog .form-actions { flex-wrap: wrap; }
+}
+.form-actions .form-feedback { flex-basis: 100%; }
+
+/* Forms within one pane retain their own controls and draft boundaries. */
+#adminApp .section-pane > .settings-card,
+#adminApp .panel.section-pane > .admin-sessions-panel {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+#adminApp .section-pane > .settings-card ~ :is(.settings-card, .admin-sessions-panel) {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+#adminApp .settings-interface-panel .notification-mode-tabs {
+  margin: 0;
+}
+#adminApp .settings-interface-panel .local-editor-summary {
+  min-width: 0;
+  margin-top: 0;
+}
+.interface-preference-controls,
+.interface-preference-pair {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.interface-preference-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.interface-edit-tabs {
+  margin-block-end: 12px;
+  font-size: .86rem;
+}
+.interface-edit-panel,
+#invitesAppearanceForm > .interface-preference-controls {
+  padding-block-end: 12px;
+}
+#adminApp .interface-edit-panel .interface-choice-group {
+  margin: 0;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+:is(#interfaceAppearanceHost, #interfaceLanguageHost) .interface-choice-group .checkbox-label {
+  display: flex;
+  align-items: center;
+  flex-basis: 100%;
+  gap: 8px;
+  padding-block: 5px;
+  font-weight: 650;
+}
+.interface-edit-panel .interface-choice-group > legend {
+  padding-inline: 4px;
+  font-weight: 650;
+}
+#adminApp .interface-edit-panel .interface-choice {
+  margin: 0;
+  padding-inline: 10px;
+  text-wrap: balance;
+}
+#adminApp .interface-edit-panel .interface-choice[aria-pressed="true"] {
+  color: var(--action-text);
+  border-color: var(--teal);
+  background: var(--light);
+}
+.interface-date-example > label {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.interface-date-example > :is(label, div) > span {
+  font-weight: 650;
+}
+.interface-date-example > div {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  padding: 8px 12px;
+  background: var(--light);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.interface-date-example output {
+  font-weight: 700;
+}
+#settingSessionDates:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#settingDefaults { min-width: 0; }
+#settingDefaults.session-defaults {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+#settingDefaults.session-defaults > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: var(--directory-row-height);
+  padding-block: var(--directory-summary-padding);
+  align-content: center;
+}
+#settingDefaults.session-defaults > .form-grid { padding-top: 6px; }
+.admin-fixed-clock-datetime {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  min-width: 0;
+  gap: 6px;
+}
+.admin-fixed-clock-datetime input {
+  width: 100%;
+  min-width: 0;
+}
+#adminApp .settings-interface-panel .interface-preference-actions {
+  justify-content: flex-end;
+  margin-block-start: 0;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+#adminApp .interface-preference-actions .interface-reset-defaults {
+  margin-inline-end: auto;
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+#overviewAppearanceForm { container: overview-editor / inline-size; }
+.overview-layout-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px 28px;
+  align-items: start;
+  margin-block-end: 12px;
+}
+.overview-layout-editor .overview-card-label {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  margin: 0;
+  cursor: pointer;
+}
+.overview-layout-editor .overview-card-setting:has(input:not(:checked)) .overview-card-label {
+  color: var(--muted);
+  font-weight: 400;
+}
+.overview-layout-editor .overview-layout-example {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.overview-layout-example > summary { padding-inline-end: 4px; }
+.overview-layout-example .micro { color: var(--muted); font-weight: 400; }
+#overviewLayoutPreview {
+  font-size: var(--directory-name);
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.overview-preview-grid {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  column-gap: calc(2 * var(--preview-gap, 10px));
+}
+.overview-preview-card {
+  min-width: 0;
+  position: relative;
+  grid-row: 1 / span 8;
+}
+.overview-preview-card strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.overview-preview-card svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: var(--action-text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.overview-preview-total {
+  font-size: var(--directory-detail);
+  color: var(--muted);
+  padding-top: 6px;
+}
+.overview-preview-total b { color: var(--ink); font-size: .92rem; }
+.overview-preview-card progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin: 6px 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--line);
+  appearance: none;
+}
+.overview-preview-card progress::-webkit-progress-bar { background: var(--line); border-radius: 4px; }
+.overview-preview-card progress::-webkit-progress-value { background: var(--action-text); border-radius: 4px; }
+.overview-preview-card progress::-moz-progress-bar { background: var(--action-text); border-radius: 4px; }
+.overview-preview-statuses {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 4px;
+  font-size: var(--directory-detail);
+  line-height: 1.3;
+  color: var(--muted);
+  hyphens: auto;
+}
+.overview-preview-card:where([data-preview-card="rsvp"], [data-preview-card="food"]) .overview-preview-statuses {
+  grid-template-columns: 1fr 1fr 1.23fr;
+}
+.overview-preview-card:where([data-preview-card="rsvp"], [data-preview-card="food"]):where(:lang(de)) .overview-preview-statuses {
+  grid-template-columns: .82fr .94fr 1.4fr;
+}
+.overview-preview-statuses span { max-width: 100%; }
+.overview-preview-statuses > div {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+  text-align: center;
+}
+.overview-preview-statuses b {
+  color: var(--action-text);
+  font-size: var(--directory-name);
+}
+.overview-preview-statuses .waiting b { color: var(--overview-waiting, #885513); }
+.overview-preview-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: var(--directory-detail);
+}
+.overview-preview-grid + .overview-preview-breakdown {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.overview-preview-breakdown strong { font-size: var(--directory-name); color: var(--ink); }
+@container overview-editor (min-width: 996px) {
+  .overview-layout-editor { grid-template-columns: clamp(264px, 27cqi, 328px) minmax(0, 1fr); }
+}
+@container overview-editor (min-width: 641px) {
+  .overview-preview-card[data-column="1"] { grid-column: 1; }
+  .overview-preview-card[data-column="2"] { grid-column: 2; }
+  .overview-preview-card[data-column="3"] { grid-column: 3; }
+  .overview-preview-card:not([data-column="1"])::before {
+    position: absolute;
+    content: "";
+    inset-block: 0;
+    inset-inline-start: calc(-1 * var(--preview-gap, 10px));
+    border-inline-start: 1px solid var(--line);
+  }
+  @supports (grid-template-rows: subgrid) {
+    .overview-preview-card { display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+    .overview-preview-card[data-stack="single"] .overview-preview-statuses { grid-row: 4 / -1; }
+  }
+  .overview-preview-card[data-stack="top"] { grid-row: 1 / span 4; padding-bottom: 14px; }
+  .overview-preview-card[data-stack="bottom"] {
+    grid-row: 5 / span 4;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .overview-preview-card[data-stack="single"] .overview-preview-statuses {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    align-content: start;
+  }
+  .overview-preview-card[data-stack="single"] .overview-preview-statuses > div {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+}
+@container overview-editor (min-width: 641px) and (max-width: 700px) {
+  #overviewLayoutPreview { padding-inline: 8px; --preview-gap: 7px; }
+  .overview-preview-statuses { gap: 3px; font-size: .72rem; }
+}
+@container overview-editor (max-width: 640px) {
+  .overview-preview-grid { grid-auto-flow: row; }
+  .overview-preview-card { grid-row: auto; }
+  .overview-preview-card + .overview-preview-card {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .overview-preview-card[data-preview-card="tasks"] .overview-preview-statuses { display: none; }
+}
+@container overview-editor (max-width: 420px) {
+  #adminApp #overviewAppearanceForm .interface-preference-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #adminApp #overviewAppearanceForm .interface-preference-actions > :is(.interface-reset-defaults, p) {
+    grid-column: 1 / -1;
+  }
+  #adminApp #overviewAppearanceForm .interface-preference-actions .btn { padding-inline: 6px; }
+}
+.overview-card-settings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.overview-appearance-popup { width: min(380px, calc(100vw - 24px)); }
+.overview-appearance-popup .form-actions > button { min-height: var(--action-size); }
+.overview-setting-heading h3 { font-size: .95rem; margin: 0 0 6px; }
+.overview-card-setting + .overview-setting-heading { margin-top: 18px; }
+.overview-card-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding-block: 1px;
+  font-size: .88rem;
+}
+.overview-card-setting + .overview-card-setting { border-block-start: 1px solid var(--line); }
+.overview-card-setting[data-overview-drop="before"] { box-shadow: inset 0 2px var(--action-text); }
+.overview-card-setting[data-overview-drop="after"] { box-shadow: inset 0 -2px var(--action-text); }
+.overview-card-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.overview-card-setting:has(.overview-card-grip) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+#adminApp .overview-card-grip {
+  width: var(--action-size);
+  height: var(--action-size);
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.1rem;
+  user-select: none;
+}
+#adminApp .overview-card-grip[draggable="true"] { cursor: grab; }
+#adminApp .overview-card-grip:hover:not(:disabled) { background: var(--light); color: var(--action-text); }
+#adminApp .overview-card-setting .overview-card-visibility {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}

@@ -1,0 +1,838 @@
+/* Content-language records, field token help and compact event statistics. */
+#adminApp .settings-language-card > .settings-card-heading {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#adminApp .settings-language-card > .settings-card-heading > h3 {
+  margin-inline-end: auto;
+}
+#adminApp .settings-language-card > .settings-card-heading > [data-read-only-action] {
+  margin: 0;
+  flex: 0 0 auto;
+}
+#adminApp .translation-editor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+#adminApp .translation-editor-heading .translation-tabs {
+  flex: 1;
+  margin: 0;
+}
+#adminApp .translation-editor-heading .small-tool {
+  flex: none;
+  margin: 0;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#adminApp .translation-editor-heading svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#adminApp .translation-search {
+  max-width: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#adminApp .translation-search input {
+  flex: 1;
+  min-width: 0;
+}
+#adminApp #foodTranslationGrid {
+  display: grid;
+  gap: 12px;
+}
+#adminApp .translation-record-card {
+  margin: 0;
+  padding: 14px 16px;
+}
+#adminApp .translation-record-card > .settings-card-heading {
+  margin: 0;
+  min-height: 34px;
+  align-items: center;
+}
+#adminApp .translation-record-card > summary {
+  list-style: none;
+  cursor: pointer;
+}
+#adminApp .translation-record-card > summary::-webkit-details-marker {
+  display: none;
+}
+#adminApp .translation-record-card > summary h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#adminApp .translation-record-card > summary h3::before {
+  content: "›";
+  color: var(--muted);
+}
+#adminApp .translation-record-card[open] > summary h3::before {
+  content: "⌄";
+}
+#adminApp .translation-record-card[open] > summary {
+  margin-bottom: 14px;
+}
+#adminApp .translation-record-body > .local-editor-box > .local-editor-summary {
+  padding: 0;
+}
+#adminApp .translation-language-grid,
+#adminApp .translation-record-card .food-translation-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    var(--translation-languages, 3),
+    minmax(0, 1fr)
+  );
+  gap: 18px;
+  overflow: visible;
+}
+#adminApp .translation-record-card .food-translation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  max-width: none;
+}
+#adminApp .translation-record-card .food-translation-row > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  width: 100%;
+}
+#adminApp .translation-record-card .food-translation-grid > .form-actions,
+#adminApp .translation-record-card .food-translation-grid > .form-feedback {
+  grid-column: 1/-1;
+}
+#adminApp .translation-record-card .food-translation-row > strong {
+  margin-bottom: 4px;
+}
+#adminApp .translation-reading-field {
+  margin-top: 12px;
+}
+#adminApp .translation-reading-field p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#adminApp .translation-record-body .local-editor-feedback {
+  margin: 0 0 10px;
+}
+#adminApp .placeholder-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+#adminApp .placeholder-help-toggle {
+  font-family: ui-monospace, monospace;
+  margin: 0;
+  flex-shrink: 0;
+}
+#adminApp .placeholder-help {
+  grid-column: 1/-1;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 0;
+}
+#adminApp .food-translation-row .placeholder-help {
+  grid-column: auto;
+}
+#adminApp .placeholder-help p {
+  margin: 0 0 10px;
+}
+#adminApp .placeholder-token-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+#adminApp .placeholder-token-row > div {
+  min-width: 0;
+}
+#adminApp .placeholder-token-row code {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+#adminApp .placeholder-token-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+#adminApp .placeholder-token-row button {
+  margin: 0;
+  flex-shrink: 0;
+}
+#adminApp .overview-panel {
+  min-width: 0;
+  background: var(--white);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+#adminApp .overview-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+#adminApp .overview-panel-heading h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+#adminApp .overview-panel { container-type: inline-size; }
+#adminApp #statsGrid [hidden], #adminApp .overview-panel[hidden] { display: none; }
+#adminApp #inviteSessionTree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 16px;
+}
+#adminApp #inviteSessionTree button {
+  min-width: 0;
+  min-height: 36px;
+  max-width: 100%;
+  margin: 0 0 -1px;
+  padding: 7px 13px;
+  font-size: .83rem;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 7px 7px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#adminApp #inviteSessionTree button[aria-pressed="true"] {
+  color: var(--action-text);
+  background: var(--light);
+  border-color: var(--action-text);
+}
+#adminApp .overview-card-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+#adminApp .overview-card-columns:empty,
+#adminApp .overview-card-columns:not(:has(> :not([hidden]))) { display: none; }
+#adminApp .overview-card-columns > .stat-card {
+  min-width: 0;
+  padding: 0 18px;
+  border: none;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+#adminApp .overview-card-columns > :nth-child(1 of :not([hidden])) {
+  border: none;
+  padding-inline-start: 0;
+}
+#adminApp .overview-card-columns > :nth-last-child(1 of :not([hidden])) { padding-inline-end: 0; }
+#adminApp .stat-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: .97rem;
+  line-height: 1.35;
+}
+#adminApp .stat-heading svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: var(--action-text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#adminApp .overview-progress-text, #adminApp .overview-progress-text b {
+  display: inline;
+  font-size: 1.18rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+#adminApp .overview-unit, #adminApp .overview-people-breakdown, #adminApp #overviewSubmissions,
+#adminApp #overviewSubmissions b, #adminApp #overviewBreakdownLabels {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: .78rem;
+  letter-spacing: normal;
+  margin: 0;
+}
+#adminApp .overview-unit { margin-inline-start: 6px; }
+#adminApp .overview-people-breakdown, #adminApp #overviewSubmissions { margin-bottom: 6px; }
+#adminApp #overviewSubmissions b { display: inline; }
+#adminApp #overviewProgress progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 6px 0 9px;
+  appearance: none;
+  background: var(--line);
+  color: var(--action-text);
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#adminApp #overviewProgress progress::-webkit-progress-bar { background: var(--line); }
+#adminApp #overviewProgress progress::-webkit-progress-value { background: var(--action-text); border-radius: 4px; }
+#adminApp #overviewProgress progress::-moz-progress-bar { background: var(--action-text); border-radius: 4px; }
+#adminApp #overviewProgress .overview-summary .stat-heading {
+  min-height: 24px;
+  margin-bottom: 4px;
+}
+#adminApp .overview-summary .invite-stat-check { display: none; }
+#adminApp #overviewStay {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-align: start;
+  font: inherit;
+  white-space: normal;
+}
+#adminApp #overviewStay:hover { color: var(--action-text); }
+#adminApp #overviewStay b {
+  margin-inline-start: auto;
+  padding: 2px 8px;
+  font-size: .84rem;
+  color: var(--action-text);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 1rem;
+}
+#adminApp .has-outstanding #overviewStay b { color: var(--overview-waiting, #885513); }
+#adminApp #overviewStay svg:last-child { margin-inline-start: -4px; }
+#adminApp #overviewBreakdown {
+  margin-top: 14px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+}
+#adminApp #overviewBreakdown > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 650;
+  font-size: .83rem;
+  min-height: 34px;
+}
+#adminApp #overviewBreakdown > summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  flex: none;
+  transform: rotate(-45deg);
+  border-right: 2px solid var(--action-text);
+  border-bottom: 2px solid var(--action-text);
+}
+#adminApp #overviewBreakdown[open] > summary::before { transform: rotate(45deg); }
+#adminApp #overviewBreakdown > summary::-webkit-details-marker { display: none; }
+#adminApp #overviewBreakdown .overview-card-columns { margin-block: 12px; }
+#adminApp #overviewDimensions:not(:empty) + #overviewDetails { padding-top: 14px; border-top: 1px solid var(--line); }
+#adminApp #statsGrid .stat-card .invite-stat-row b { color: var(--action-text); letter-spacing: normal; }
+#adminApp #overviewTasks .stat-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  min-height: 29px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+#adminApp #overviewTasks .task-overview-link { flex: 1 1 auto; }
+#adminApp #overviewTasks .task-overview-link:hover { text-decoration: underline; }
+#adminApp #overviewTasks .stat-heading .task-overview-toggle { display: none; }
+#adminApp #overviewTasks.has-overdue [data-task-filter="overdue"] span { color: var(--danger); }
+#adminApp #overviewTasks .invite-stat-row:is([data-task-filter="overdue"], [data-task-filter="today"]) b {
+  color: var(--overview-waiting, #885513);
+}
+@container (min-width: 641px) {
+  #adminApp #overviewProgress {
+    --overview-gutter: clamp(9px, 1.7cqi, 18px);
+    column-gap: calc(2 * var(--overview-gutter));
+  }
+  #adminApp #overviewProgress > .stat-card {
+    position: relative;
+    padding: 0;
+    border: 0;
+    grid-row: 1 / span 8;
+  }
+  #adminApp #overviewProgress > [data-column="1"] { grid-column: 1; }
+  #adminApp #overviewProgress > [data-column="2"] { grid-column: 2; }
+  #adminApp #overviewProgress > [data-column="3"] { grid-column: 3; }
+  #adminApp #overviewProgress > :not([data-column="1"])::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(-1 * var(--overview-gutter));
+    border-inline-start: 1px solid var(--line);
+  }
+  #adminApp #overviewProgress > [data-stack="top"] { grid-row: 1 / span 4; padding-bottom: 10px; }
+  #adminApp #overviewProgress > [data-stack="bottom"] {
+    grid-row: 5 / span 4;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  /* Only paired summaries need a horizontal strip. Solo counts use the same rows as Tasks. */
+  #adminApp #overviewProgress :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-rows {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  #adminApp #overviewProgress :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-row {
+    position: relative;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    text-align: center;
+    padding: 4px 0;
+    gap: 1px;
+  }
+  #adminApp :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-row + .invite-stat-row::before {
+    content: "";
+    position: absolute;
+    inset: 20% auto 20% -2px;
+    border-inline-start: 1px solid var(--line);
+  }
+  #adminApp #overviewProgress :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-row span {
+    flex: none;
+    max-width: 100%;
+    font-size: .78rem;
+    color: var(--muted);
+    hyphens: auto;
+  }
+  #adminApp #overviewProgress :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-row b { font-size: 1rem; }
+  #adminApp #overviewProgress :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-row[aria-pressed="true"] {
+    box-shadow: inset 0 -3px var(--action-text);
+  }
+  /* Align headings, totals, progress bars and counts even when translations wrap. */
+  @supports (grid-template-rows: subgrid) {
+    #adminApp #overviewProgress > :is(.overview-summary, #overviewTasks):not([hidden]) {
+      display: grid;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    #adminApp #overviewProgress > [data-stack="single"] .invite-stat-rows { grid-row: 4 / -1; align-content: start; }
+  }
+}
+@container (min-width: 641px) and (max-width: 940px) {
+  #adminApp #overviewProgress :is([data-stack="top"], [data-stack="bottom"]) .invite-stat-row span { font-size: .72rem; }
+  #adminApp #overviewProgress:lang(en) :not([data-stack="single"]) > :is(#inviteAttendanceCounts, #inviteFoodCounts) {
+    grid-template-columns: .9fr .9fr 1.2fr;
+  }
+  #adminApp #overviewProgress:lang(de) :not([data-stack="single"]) > :is(#inviteAttendanceCounts, #inviteFoodCounts) {
+    grid-template-columns: .8fr .8fr 1.4fr;
+  }
+  #adminApp #overviewStay { gap: 4px; font-size: .82rem; }
+  #adminApp #overviewStay b { padding-inline: 6px; }
+}
+@container (min-width: 641px) and (max-width: 785px) {
+  #adminApp #overviewStay:lang(de) svg:last-child { display: none; }
+}
+@container (max-width: 640px) {
+  #adminApp #overviewTasks .stat-heading .task-overview-toggle { display: inline-flex; justify-content: center; width: var(--action-size); min-height: var(--action-size); }
+  #adminApp #overviewTasks [aria-expanded="true"] svg { transform: rotate(180deg); }
+  #adminApp #overviewTasks[data-expanded="false"] #overviewTaskCounts { display: none; }
+}
+html[data-theme="dark"] :is(#overviewProgress, #overviewLayoutPreview) { --overview-waiting: #f2ca86; }
+#adminApp #overviewProgress .invite-stat-row:is([data-invite-filter="unsent"], [data-invite-attendance-filter="pending"],
+  [data-invite-food-filter="unanswered"], [data-stay-filter="requested"], [data-stay-filter="contacted"]) b {
+  color: var(--overview-waiting, #885513);
+}
+#adminApp #overviewProgress .invite-stat-row[aria-pressed="true"] {
+  border-color: transparent;
+  box-shadow: inset 3px 0 var(--action-text);
+}
+#adminApp #overviewProgress .invite-stat-row span, #adminApp #overviewProgress .invite-stat-row b { font-size: .84rem; }
+#adminApp .stat-counts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  margin: 0;
+  font-size: .8rem;
+}
+#adminApp .stat-counts dt { color: var(--muted); }
+#adminApp .stat-counts dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+@media (max-width: 650px) {
+  #adminApp .overview-panel { padding: 10px 12px; }
+}
+@container (max-width: 640px) {
+  #adminApp .overview-card-columns { grid-auto-flow: row; }
+  #adminApp .overview-card-columns > .stat-card {
+    padding: 10px 0 0;
+    margin-top: 9px;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+  #adminApp .overview-card-columns > :nth-child(1 of :not([hidden])) { padding: 0; margin: 0; border: 0; }
+  #adminApp #inviteSessionTree { margin-bottom: 12px; }
+  #adminApp #inviteSessionTree button { flex: 1 1 5rem; font-size: .78rem; padding: 6px 3px; }
+  #adminApp #overviewTasks:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+  #adminApp #overviewProgress .stat-heading { font-size: .9rem; margin: 0; gap: 5px; }
+  #adminApp #overviewProgress .overview-progress-text, #adminApp #overviewProgress .overview-progress-text b { font-size: .95rem; }
+  #adminApp #overviewProgress progress { height: 4px; margin: 3px 0; }
+  #adminApp #overviewProgress .invite-stat-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  #adminApp #overviewProgress .invite-stat-row {
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    text-align: center;
+    padding: 5px 0;
+    gap: 2px;
+  }
+  #adminApp #overviewProgress .invite-stat-row span { font-size: .75rem; flex: none; max-width: 100%; hyphens: auto; }
+  #adminApp #overviewProgress .overview-summary .invite-stat-row { position: relative; padding: 4px 0; gap: 1px; }
+  #adminApp #overviewProgress .overview-summary .invite-stat-row span { color: var(--muted); }
+  #adminApp .overview-summary .invite-stat-row + .invite-stat-row::before {
+    content: "";
+    position: absolute;
+    inset: 20% auto 20% -2px;
+    border-inline-start: 1px solid var(--line);
+  }
+  #adminApp #overviewProgress .overview-summary .invite-stat-row[aria-pressed="true"] {
+    box-shadow: inset 0 -3px var(--action-text);
+  }
+  #adminApp #overviewProgress .invite-stat-row b { font-size: .95rem; }
+  #adminApp #overviewBreakdownLabels { font-size: .72rem; text-align: end; margin-inline-start: auto; }
+  #adminApp #overviewBreakdown { margin-top: 10px; }
+}
+@container (max-width: 300px) {
+  #adminApp #overviewProgress:lang(de) .overview-summary .invite-stat-rows { grid-template-columns: .9fr .98fr 1.12fr; }
+  #adminApp #overviewProgress:lang(de) .overview-summary .invite-stat-row span { font-size: .7rem; }
+}
+@media (max-width: 650px) {
+  #adminApp .translation-record-card {
+    padding: 12px;
+  }
+  #adminApp .translation-language-grid,
+  #adminApp .translation-record-card .food-translation-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #adminApp .translation-language-reading + .translation-language-reading,
+  #adminApp
+    .translation-record-card
+    .food-translation-row
+    + .food-translation-row {
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
+}
+@media (pointer: coarse) {
+  #adminApp .placeholder-help button,
+  #adminApp #translationSearchToggle,
+  #adminApp #translationSearchClose {
+    min-width: var(--action-size);
+    min-height: var(--action-size);
+  }
+}
+
+/* Scoped token pickers share category tabs, search and compact rows. */
+.placeholder-category-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
+.placeholder-category-tabs button { min-height: 36px; font-size: .8rem; white-space: nowrap; }
+.placeholder-browser > input[type="search"] { width: 100%; max-width: 360px; margin: 0 0 10px; }
+.placeholder-no-results { color: var(--muted); }
+@media (pointer: coarse) { .placeholder-category-tabs button { min-height: var(--action-size); } }
+
+/* The Settings reference has its own copy controls. Editors retain their Insert rows. */
+.placeholder-reference-browser { container: placeholders / inline-size; }
+.placeholder-tools, .placeholder-reference-row {
+  display: grid;
+  align-items: center;
+  column-gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto 36px;
+}
+.placeholder-tools {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.placeholder-search { position: relative; max-width: 360px; }
+#placeholderReference .placeholder-search input { width: 100%; margin: 0; padding-inline-start: 36px; }
+.placeholder-search svg {
+  position: absolute;
+  inset-inline-start: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.placeholder-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.placeholder-guidance { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.placeholder-guidance p { margin: 3px 0; }
+#adminApp #placeholderReference .admin-row-icon {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+#adminApp #placeholderReference .admin-row-icon:is(:hover, .copied, [aria-expanded="true"]) {
+  background: var(--light);
+  color: var(--action-text);
+}
+.placeholder-reference-row {
+  min-height: 40px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 36px;
+  font-size: var(--directory-name);
+  overflow-wrap: anywhere;
+}
+.placeholder-reference-row + .placeholder-reference-row { border-top: 1px solid var(--line); }
+#placeholderReference .placeholder-reference-row code {
+  padding: 0;
+  background: transparent;
+  color: var(--action-text);
+}
+.placeholder-reference-row > input { grid-column: 1 / -1; margin-bottom: 6px; }
+.placeholder-disclosure { display: none; }
+@container placeholders (max-width: 510px) {
+  .placeholder-tools, .placeholder-reference-row { column-gap: 6px; }
+  .placeholder-count span, .placeholder-label,
+  .placeholder-disclosure[aria-expanded="false"] + code { display: none; }
+  .placeholder-reference-row { grid-template-columns: minmax(0, 1fr) 36px; }
+  #adminApp #placeholderReference .placeholder-disclosure {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 39px;
+    padding: 0 4px;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    text-align: start;
+    font: inherit;
+  }
+  .placeholder-disclosure::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid var(--action-text);
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+  }
+  .placeholder-disclosure[aria-expanded="true"]::before { transform: rotate(45deg); }
+  #placeholderReference .placeholder-reference-row code { grid-column: 1 / -1; margin: 0 0 7px 22px; }
+  .placeholder-reference-row .admin-row-icon { grid-area: 1 / 2; }
+}
+
+/* Invites owns the consolidated event summary and its read-only filters. */
+#adminApp .invite-group-tree + .invite-group-tree { margin-top: 10px; }
+#adminApp .invite-group-tree > summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: .76rem;
+  font-weight: 650;
+  color: var(--ink);
+  cursor: pointer;
+}
+#adminApp .invite-group-tree > summary::before { content: "›"; color: var(--action-text); }
+#adminApp .invite-group-tree[open] > summary::before { transform: rotate(90deg); }
+#adminApp .invite-group-tree > summary > b { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+#adminApp .invite-group-list {
+  list-style: none;
+  margin: 0 0 0 7px;
+  padding: 0 0 0 6px;
+  border-inline-start: 1px solid var(--line);
+}
+#adminApp .invite-group-list > li { min-width: 0; }
+#adminApp .invite-group-list > li button > span { overflow-wrap: anywhere; }
+#adminApp .invite-stat-rows {
+  display: grid;
+  gap: 2px;
+}
+#adminApp .stat-card .invite-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+#adminApp .stat-card .invite-stat-row > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#adminApp .stat-card .invite-stat-row span,
+#adminApp .stat-card .invite-stat-row b {
+  color: inherit;
+  font-size: .76rem;
+  line-height: 1.3;
+  letter-spacing: normal;
+}
+#adminApp .stat-card .invite-stat-row b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#adminApp .stat-card .invite-stat-check {
+  flex: 0 0 1em;
+  color: currentColor;
+  font-size: .76rem;
+  font-style: normal;
+  font-weight: 700;
+  text-align: center;
+  visibility: hidden;
+}
+#adminApp .stat-card .invite-stat-row[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--light);
+  color: var(--action-text);
+}
+#adminApp .stat-card .invite-stat-row[aria-pressed="true"] .invite-stat-check {
+  visibility: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  #adminApp .stat-card .invite-stat-row:hover { border-color: var(--action-text); }
+}
+#adminApp .stat-card .invite-stat-row:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+@media (max-width: 700px), (pointer: coarse) {
+  #adminApp #overviewStay, #adminApp #overviewTasks .stat-heading button,
+  #adminApp .stat-card .invite-stat-row, #adminApp .invite-group-tree > summary,
+  #adminApp #inviteSessionTree button, #adminApp #overviewBreakdown > summary { min-height: var(--action-size); }
+}
+
+/* Languages → Overview */
+#adminApp .coverage-header,
+#adminApp .coverage-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+#adminApp .coverage-header h3,
+#adminApp .coverage-entry .coverage-label {
+  flex: 1 1 12rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#adminApp .coverage-header label,
+#adminApp .coverage-entry label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  gap: 8px;
+}
+#adminApp #foodTranslationGrid:has(.coverage-header) {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#adminApp .coverage-scroll {
+  overflow-x: auto;
+}
+#adminApp .coverage-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  min-width: 100%;
+}
+#adminApp .coverage-grid th,
+#adminApp .coverage-grid td {
+  padding: 5px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+#adminApp .coverage-grid th:first-child {
+  width: 30%;
+  text-align: start;
+}
+#adminApp .coverage-grid button {
+  width: 100%;
+  min-height: var(--action-size);
+  padding: 6px 3px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--action-text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+#adminApp .coverage-grid button.needs-translation {
+  color: inherit;
+  background: var(--light);
+}
+#adminApp .coverage-grid button:hover,
+#adminApp .coverage-grid button[aria-expanded=true] {
+  border-color: var(--action-text);
+}
+#adminApp .coverage-grid button small,
+#adminApp .coverage-entry small {
+  display: block;
+  font-weight: 400;
+}
+#adminApp .coverage-entry {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+#adminApp .coverage-grid .language-code {
+  display: none;
+}
+@media (max-width: 620px) {
+  #adminApp .coverage-grid {
+    font-size: 0.875rem;
+  }
+  #adminApp .coverage-grid td,
+  #adminApp .coverage-grid th {
+    padding: 4px 2px;
+  }
+  #adminApp .coverage-grid .language-code {
+    display: inline;
+  }
+  #adminApp .coverage-grid .language-label {
+    display: none;
+  }
+  #adminApp .coverage-grid button small {
+    font-size: 0.75rem;
+  }
+}

@@ -1,0 +1,506 @@
+/* Database tabs and backup controls. */
+.database-tabs button[hidden] {
+  display: none;
+}
+.database-backend-current {
+  max-width: 36rem;
+  overflow-wrap: anywhere;
+}
+.database-connection-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.database-connection-heading h3 {
+  margin: 0;
+}
+.database-connection-heading [hidden] {
+  display: none;
+}
+.database-connection-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+  font-size: 0.82rem;
+}
+.database-connection-summary dt {
+  color: var(--muted);
+}
+.database-connection-summary dd {
+  margin: 0;
+  min-width: 0;
+}
+#databaseConnectionSource {
+  font-weight: 700;
+}
+.database-connection-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--action-size);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.database-connection-value:enabled:hover {
+  background: var(--light);
+}
+.database-connection-value:focus-visible {
+  outline: 2px solid var(--action-text);
+  outline-offset: 2px;
+}
+.database-connection-value svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted);
+}
+.database-connection-actions > .form-feedback {
+  flex-basis: auto;
+}
+[data-local-backend-recovery][hidden],
+[data-pages-backend-manager][hidden] {
+  display: none;
+}
+.database-backend-profiles {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#adminApp .database-backend-profiles[hidden],
+#adminApp .database-backend-profiles [hidden] {
+  display: none;
+}
+.database-backend-profiles > label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.database-backend-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:is(#adminApp, .hosted-backends) .database-backend-toolbar > select {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.database-backend-profiles :is(input, select) {
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+.database-backend-profiles .stacked-form {
+  margin-top: 10px;
+  gap: 10px;
+}
+.database-backend-profiles .stacked-form label {
+  gap: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.database-profile-fields {
+  display: grid;
+  gap: 10px;
+}
+.database-default-profile,
+.database-http-settings {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.database-http-settings {
+  min-width: 0;
+  margin: 0;
+}
+.database-http-settings legend {
+  padding-inline: 4px;
+  font-size: 0.875rem;
+}
+.database-http-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.database-backend-profiles .database-http-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.database-backend-profiles .database-http-options input {
+  min-height: auto;
+  width: auto;
+  margin: 0;
+}
+.database-backend-profiles .stacked-form .form-actions,
+.database-backend-profiles .stacked-form p {
+  margin: 0;
+}
+.database-backend-profiles .stacked-form #databaseProfileUrlError:not([hidden]) {
+  margin-top: 4px;
+}
+#databaseBackendStatus {
+  margin: 0;
+}
+#databaseBackendStatus:not(:empty) {
+  margin-top: 8px;
+}
+.backend-deployment {
+  max-width: 46rem;
+  padding-block: clamp(20px, 6vw, 56px);
+}
+.backend-deployment-back {
+  display: inline-block;
+  margin-bottom: 12px;
+}
+.backend-deployment-panel h1 {
+  margin: 0 0 16px;
+  font-size: clamp(1.4rem, 4vw, 2rem);
+}
+.backend-deployment-panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+.backend-deployment-panel :is(p, .notice) {
+  margin: 0;
+}
+.backend-deployment-panel [hidden] {
+  display: none;
+}
+.backend-deployment-panel > .notice:not([hidden]) {
+  margin-bottom: 14px;
+}
+.backend-deployment-summary {
+  margin: 0 0 14px;
+}
+.backend-deployment-section,
+.backend-deployment-footer {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.backend-deployment-section > :is(p, a) {
+  margin-block: 8px;
+}
+.backend-deployment-ack {
+  margin-top: 12px;
+}
+.backend-deployment [role="timer"] {
+  font-variant-numeric: tabular-nums;
+}
+.hosted-backends .backend-deployment-summary dd {
+  overflow-wrap: anywhere;
+}
+.hosted-backends .database-backend-toolbar > select,
+.hosted-backends .database-backend-profiles input {
+  min-height: 44px;
+}
+.hosted-backends #hostedBackendsLogin > .form-actions {
+  margin-top: 12px;
+}
+@media (max-width: 440px) {
+  .database-connection-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .database-connection-summary dd:not(:last-child) {
+    margin-bottom: 7px;
+  }
+}
+.backup-password-dialog {
+  width: min(30rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--ink);
+}
+.backup-password-dialog::backdrop {
+  background: #0008;
+}
+.backup-password-dialog form,
+.backup-password-dialog label {
+  display: grid;
+  gap: 8px;
+}
+.backup-password-dialog input {
+  width: 100%;
+}
+.backup-password-dialog .form-actions {
+  margin-top: 12px;
+}
+#backupEncryptionFields {
+  margin: 12px 0;
+}
+@media (max-width: 650px) {
+  #backupEncryptionFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.backup-protection { display: flex; flex-wrap: wrap; gap: 12px 22px; border: 1px solid var(--line); border-radius: 12px; margin: 14px 0; padding: 10px 14px; }
+.backup-protection label { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+
+.backup-restore-file > label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 700;
+}
+.backup-restore-file-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding-inline: 9px;
+}
+#adminApp .backup-restore-file-row input[type="file"] {
+  flex: 1 1 13rem;
+  min-width: 0;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+}
+.backup-file-type {
+  margin-block: 5px;
+  color: var(--action-text, var(--teal-dark));
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.backup-file-type:empty,
+.backup-restore-actions #replacementSafetyStatus:empty {
+  display: none;
+}
+.backup-restore-panel .backup-preview {
+  margin-block: 0;
+}
+.backup-restore-panel .backup-preview:has(#backupPreviewStatus:not(:empty)) {
+  margin-block: 14px 0;
+}
+.backup-restore-panel .backup-preview:has(#backupPreviewReport:not(:empty)) {
+  padding: clamp(10px, 2vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.backup-restore-result-name {
+  margin: 0 0 8px;
+}
+.backup-restore-result-success {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--success);
+}
+.backup-restore-result-check {
+  display: grid;
+  flex: 0 0 26px;
+  place-items: center;
+  height: 26px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--action-text);
+  font-weight: 700;
+}
+.backup-restore-result-success :is(h4, p) {
+  margin: 0;
+}
+#backupPreviewReport > h4 {
+  margin: 14px 0 3px;
+}
+#backupPreviewReport > p {
+  margin: 4px 0;
+}
+.backup-restore-counts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+}
+.backup-restore-counts :is(th, td) {
+  padding: 7px 0 7px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: end;
+  vertical-align: top;
+}
+.backup-restore-counts th:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+.backup-restore-counts thead th {
+  color: var(--muted);
+  font-size: .8rem;
+  overflow-wrap: normal;
+}
+.backup-restore-counts tbody th {
+  font-weight: 500;
+}
+.backup-restore-counts code {
+  font-size: .8rem;
+}
+.backup-restore-difference-symbol {
+  display: none;
+}
+.backup-restore-counts [data-restore-delta] {
+  white-space: nowrap;
+  font-weight: 700;
+}
+.backup-restore-counts [data-restore-delta="increase"] {
+  color: var(--action-text);
+}
+.backup-restore-counts [data-restore-delta="decrease"] {
+  color: var(--danger);
+}
+.backup-restore-table-details > summary {
+  width: fit-content;
+  min-height: var(--action-size);
+  padding: 10px 0;
+  color: var(--action-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.backup-restore-options,
+.backup-restore-route,
+.backup-restore-alternatives {
+  margin-top: 12px;
+}
+.backup-restore-route {
+  padding: 10px 12px;
+  border: 1px solid var(--teal);
+  border-radius: 8px;
+  background: var(--light);
+  overflow-wrap: anywhere;
+}
+.backup-restore-route h3 {
+  margin: 0;
+}
+.backup-restore-route p {
+  margin: 4px 0 0;
+}
+.backup-restore-options p {
+  margin: 0 0 6px;
+}
+.backup-restore-alternatives summary {
+  width: fit-content;
+  padding: 5px 0;
+  color: var(--action-text, var(--teal-dark));
+  cursor: pointer;
+}
+.backup-restore-alternatives .btn {
+  margin-top: 5px;
+  max-width: 100%;
+  white-space: normal;
+}
+.backup-restore-panel #backupRestoreSectionsTitle {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+.backup-restore-panel .backup-template-sections,
+.backup-restore-readonly-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 12px;
+  min-width: 0;
+  margin: 14px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.backup-restore-contents {
+  margin: 14px 0 0;
+}
+.backup-restore-contents > p {
+  margin: 0 0 6px;
+}
+.backup-restore-readonly-sections {
+  margin: 0;
+  list-style: none;
+}
+.backup-restore-readonly-sections li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.86rem;
+}
+.backup-restore-readonly-sections .check {
+  display: inline-grid;
+  flex: 0 0 15px;
+  place-content: center;
+  height: 15px;
+  border-radius: 4px;
+  background: var(--teal);
+  color: white;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.backup-restore-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.backup-restore-actions #replacementSafetyStatus {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+.backup-restore-actions .btn {
+  margin-inline-start: auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+@media (max-width: 480px) {
+  .backup-restore-counts :is(th, td) {
+    padding-inline-start: 5px;
+  }
+  .backup-restore-counts thead th {
+    font-size: .72rem;
+  }
+  .backup-restore-panel .backup-template-sections,
+  .backup-restore-readonly-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .backup-restore-actions .btn {
+    width: 100%;
+  }
+}
+@media (max-width: 400px) {
+  .backup-restore-difference-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .backup-restore-difference-symbol {
+    display: inline;
+  }
+}

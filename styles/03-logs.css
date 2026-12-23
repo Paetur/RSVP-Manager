@@ -1,0 +1,414 @@
+/* Shared Activity and Invitation codes filters, entries and calendar controls. */
+.log-filters {
+  container: log-fields / inline-size;
+  display: grid;
+  gap: 14px;
+  margin: 0 0 14px;
+}
+#adminApp .logs-panel .log-heading {
+  gap: 8px 16px;
+}
+#adminApp .logs-panel .log-heading h2 {
+  align-self: center;
+  margin: 0;
+}
+.log-heading .admin-search-panel {
+  width: min(23rem, 100%);
+}
+.log-filter-toolbar {
+  --log-filter-label-height: 1.2rem;
+  --log-filter-label-gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--light);
+}
+.log-choice-field,
+.log-date-field {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--log-filter-label-gap);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: var(--log-filter-label-height);
+}
+.log-date-field > input,
+#codeFilters .log-choice-field > :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+}
+.log-date-field,
+.admin-date-field {
+  position: relative;
+}
+.admin-date-field {
+  display: grid;
+  min-width: 0;
+}
+:is(.log-date-field, .admin-date-field) > input {
+  padding-inline-end: 2.75rem;
+  font-variant-numeric: tabular-nums;
+}
+:is(.log-date-field, .admin-date-field) > .log-date-calendar {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: var(--action-size);
+  block-size: var(--action-size);
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  border-radius: 0.5rem;
+}
+:is(.log-date-field, .admin-date-field) > .log-date-calendar::before {
+  content: "";
+  inline-size: 14px;
+  block-size: 12px;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-block-start-width: 4px;
+  border-radius: 2px;
+}
+:is(.log-date-field, .admin-date-field) > .log-date-calendar:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: -3px;
+}
+:is(.log-date-field, .admin-date-field) > .log-date-calendar > input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+:is(.log-date-field, .admin-date-field) > .log-date-calendar > input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.log-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+.log-filter-choice {
+  min-width: 0;
+  position: relative;
+}
+.log-filter-choice > summary {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  cursor: pointer;
+  list-style: none;
+}
+.log-filter-choice > summary::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.log-filter-choice[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.log-filter-choice > summary:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.log-filter-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-filter-menu {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  width: min(18rem, calc(100vw - 4rem));
+  max-height: min(21rem, 55vh);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.15);
+  overflow: auto;
+}
+.log-filter-options > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.log-filter-options > label:hover,
+.log-filter-options > label:focus-within {
+  background: var(--light);
+}
+.log-filter-options input {
+  flex: none;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--teal);
+}
+.log-actor-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 5px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.log-actor-choices > button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.log-actor-choices > button[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--light);
+  color: var(--action-text);
+}
+.log-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.log-result-meta > p {
+  margin: 0;
+}
+.log-rows:has(.log-entry) {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+}
+.log-entry + .log-entry {
+  border-top: 1px solid var(--line);
+}
+.log-entry > summary {
+  display: grid;
+  grid-template-columns: 0.75rem minmax(0, 1fr) fit-content(34%);
+  grid-template-areas: "arrow time kind" "arrow subject actor";
+  gap: 2px 8px;
+  align-items: center;
+  min-height: var(--directory-row-height);
+  padding: var(--directory-summary-padding) 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.log-filter-choice > summary::-webkit-details-marker,
+.log-entry > summary::-webkit-details-marker {
+  display: none;
+}
+.log-entry > summary::before {
+  content: "";
+  grid-area: arrow;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-inline-start: 2px;
+  border: solid var(--teal);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.log-entry[open] > summary::before {
+  transform: rotate(45deg);
+}
+.log-entry > summary:hover {
+  background: var(--light);
+}
+.log-entry:first-child > summary {
+  border-radius: 9px 9px 0 0;
+}
+.log-entry:last-child:not([open]) > summary {
+  border-end-start-radius: 9px;
+  border-end-end-radius: 9px;
+}
+.log-entry time {
+  grid-area: time;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.73rem;
+}
+.log-subject,
+.log-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.log-subject {
+  grid-area: subject;
+}
+.log-subject small {
+  font-size: 0.75rem;
+}
+.log-kind {
+  grid-area: kind;
+  justify-content: end;
+  text-align: end;
+}
+.log-kind .tag {
+  padding: 2px 6px;
+  white-space: normal;
+}
+.log-actor {
+  grid-area: actor;
+  color: var(--muted);
+  text-align: end;
+  font-size: 0.75rem;
+}
+.log-entry > summary > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.log-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  margin: 0 10px 8px;
+  padding: 6px 10px;
+  background: var(--light);
+  border-radius: 8px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.log-details .data-table :is(th, td) {
+  padding: 4px 6px;
+}
+.log-details td,
+.log-details pre {
+  white-space: pre-wrap;
+}
+.log-details td {
+  max-width: 320px;
+}
+.log-details p,
+.log-details pre {
+  margin: 0;
+}
+.log-details pre {
+  font: inherit;
+}
+.log-detail-note,
+.log-help > p {
+  max-width: 72ch;
+}
+.log-detail-value {
+  display: grid;
+  grid-template-columns: minmax(0, min(8rem, 38%)) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.log-detail-value strong {
+  color: var(--muted);
+}
+.log-technical > summary,
+.log-help > summary {
+  align-content: center;
+  cursor: pointer;
+}
+.log-technical > summary {
+  min-height: 32px;
+  color: var(--action-text);
+  font-weight: 700;
+}
+.log-details > * + .log-technical {
+  border-block-start: 1px solid var(--line);
+}
+.log-technical[open] > summary,
+.log-technical > .log-detail-value:not(:last-child) {
+  margin-block-end: 4px;
+}
+.log-entry > summary:focus-visible,
+.log-technical > summary:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+.log-footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.log-help {
+  flex: 1 1 14rem;
+  color: var(--muted);
+}
+.log-help > summary {
+  min-height: var(--action-size);
+  font-size: 0.8rem;
+}
+.log-help > p {
+  margin: 0 0 8px;
+}
+#logMore {
+  margin-inline-start: auto;
+}
+.log-date-field > input {
+  padding-inline: 6px var(--action-size);
+  font-size: .875rem;
+}
+.log-date-field > .log-date-calendar { block-size: 44px; }
+@container log-fields (width < 1020px) {
+  .log-filter-toolbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .log-filter-actions { grid-column: 1 / -1; }
+}
+@container log-fields (width < 760px) {
+  .log-filter-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #logAction > .log-filter-menu { inset-inline: auto 0; }
+}
+@container log-fields (314px <= width < 380px) {
+  .log-filter-toolbar { gap: 10px 6px; padding-inline: 8px; }
+  .log-date-field > input::placeholder { font-size: .78rem; }
+  .log-filter-choice > summary { padding-inline: 8px; gap: 4px; }
+}
+@container log-fields (width < 314px) {
+  .log-filter-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .log-filter-choice > .log-filter-menu { max-width: 100%; }
+}
+@media (pointer: coarse) {
+  .log-filter-options > label { min-height: 44px; }
+  .log-entry > summary,
+  .log-technical > summary,
+  .log-actor-choices > button {
+    min-height: var(--action-size);
+  }
+}

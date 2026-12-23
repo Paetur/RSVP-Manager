@@ -1,0 +1,41 @@
+{
+  "exifr-7.1.3": {
+    "package": "exifr",
+    "version": "7.1.3",
+    "tarball": "https://registry.npmjs.org/exifr/-/exifr-7.1.3.tgz",
+    "integrity": "sha512-g/aje2noHivrRSLbAUtBPWFbxKdKhgj/xr1vATDdUXPOFYJlQ62Ft0oy+72V6XLIpDJfHs6gXLbBLAolqOXYRw==",
+    "sha256": {
+      "LICENSE": "e32a745bc4816c774d8e26bb9f04acde451b54669079e8b728d22fe9805c1225",
+      "full.esm.js": "71e59a46f2d09263485da3d77cd7d9bf5c6a61f69e5e7e39a22a7b8e9066001c"
+    }
+  },
+  "libheif-1.23.5": {
+    "package": "libheif-js",
+    "version": "1.23.5",
+    "tarball": "https://registry.npmjs.org/libheif-js/-/libheif-js-1.23.5.tgz",
+    "integrity": "sha512-umXZPthnWZtF3iG/5mQG+AZ2V6i0UeYpo3z2CkggTEgL8dKmIIwJT6TDuAMuabXa1yTW8uJ1ZAgR+CxNTklYYw==",
+    "sha256": {
+      "LICENSE": "fa81ce652315b013359d6e8e4744335f31a50c7c192907176d3632f78a3b4596",
+      "LICENSE.libde265": "02cc1585a20677992e0ba578fa692635dc193735f2691dc81de924b51c4e8020",
+      "LICENSE.libheif-js": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+      "libheif.js": "376c0bb483c23ac458cd22d718074693748ea75eddc3e4929353d4153e365a2e",
+      "libheif.wasm": "184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80"
+    }
+  },
+  "sip-1.0.1": {
+    "package": "@standardagents/sip",
+    "version": "1.0.1",
+    "tarball": "https://registry.npmjs.org/@standardagents/sip/-/sip-1.0.1.tgz",
+    "integrity": "sha512-O09tH3mLuA8L3Ls9mJQVpXajAFg46uHoz8/RjFqWO3cZtdDyj6LCGtch/zBf8vZcS2zki2OPVNkNp38MLUsFkw==",
+    "sha256": {
+      "LICENSE": "74b1c6094f72652ecc5896cf30802a7cee3ef371462658661ed3ef32b9aec593",
+      "LICENSE.libjpeg-turbo": "e10114e6e40f3d0311c401ca25245ac5ef459a43c20f976fd63f03e816f5741f",
+      "LICENSE.libspng": "0622b0794d0fecde47d743f1bb70a03e6fdf082be8e71f39de672ed995d96ff9",
+      "LICENSE.miniz": "0115478d567121238cf6cc1c0c361926cf07a49d9e4c9e66da97fac6a01646b3",
+      "README.ijg": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
+      "index.js": "514921e08b813ef0901d9b69da08d6646ea4f44908a5ff7bf6a5d893c2bd4d3d",
+      "sip.js": "27af855873cbc0dac3bdac71401e93641f827a904c38db5347b4700a45153eca",
+      "sip.wasm": "22884c2c5383034b995c29b3b62e3b22b431a8d7957c99b8d4eeb0a5453a531d"
+    }
+  }
+}

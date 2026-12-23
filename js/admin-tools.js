@@ -1,0 +1,2169 @@
+(function () {
+  "use strict";
+  let databaseChangeCompleted = false;
+  const I = window.RSVP_I18N,
+    T = (text, params) => I.t(text, params);
+  let ctx,
+    backup = null,
+    restoreEligibility = null,
+    restoreUsingImport = false,
+    preview = null,
+    replacementToken = null,
+    restoreConfirmationPending = false,
+    restorePreparationPending = false,
+    restoreSelection = 0,
+    lastLanguageOrder = 0,
+    fileGeneration = 0,
+    translationScopeValue = "settings",
+    foodTranslationCategory = "all",
+    foodTypeTranslationKey = "",
+    translationLocaleSignature = "";
+  const contentTranslationIds = {};
+  // Keep the existing UI key so saved greetings and language CSVs still work.
+  const householdIntroduction = "We look forward to celebrating our day with you.";
+  const wordingDrafts = new Map();
+  const translationDrafts = new Map();
+  let contentTranslationGroup = "welcome",
+    foodTranslationSection = "food",
+    wordingLanguage = "",
+    wordingCategory = "all",
+    wordingPage = 0,
+    wordingPageSize = 25,
+    translationSearchTimer,
+    backupEncryption;
+  const $ = (id) => document.getElementById(id);
+  function enabled() {
+    const rows = ctx.getStore().languages;
+    return rows.length
+      ? rows
+          .filter((l) => l.enabled)
+          .sort(
+            (a, b) =>
+              (a.sort_order || 0) - (b.sort_order || 0) ||
+              a.language_code.localeCompare(b.language_code),
+          )
+      : I.languages;
+  }
+  function options(select, rows, selected) {
+    select.replaceChildren(
+      ...rows.map(([value, label]) => ctx.R.dom("option", { value }, label)),
+    );
+    if (rows.some(([value]) => value === selected)) select.value = selected;
+  }
+  async function rpc(name, args) {
+    const { data, error } = await ctx.R.adminRpc(name, args);
+    if (error) throw error;
+    return data;
+  }
+  const restoreActions = {
+    replace: {
+      preview: "admin_preview_event_replacement", prepare: "admin_prepare_event_replacement", apply: "admin_replace_event_data",
+      label: "Restore this installation", confirmation: "REPLACE ",
+      description: "Restore event data and keep current administrator access.",
+    },
+    wipe: {
+      preview: "admin_preview_wipe", prepare: "admin_prepare_wipe", apply: "admin_wipe_restore",
+      label: "Import event and suspend other administrators", confirmation: "WIPE ",
+      description: "Keep your access and this installation’s website address. Other administrators are suspended and their application sessions are revoked.",
+    },
+    restart: {
+      preview: "admin_preview_planning_restart", prepare: "admin_prepare_planning_restart", apply: "admin_restart_planning",
+      label: "Restart planning", confirmation: "RESTART ",
+      description: "Keep current administrator access and this installation’s issued-code reservations.",
+    },
+  };
+  const restoreTableLabels = {
+    "public.guests": "interface.messages.guests",
+    "public.households": "interface.messages.households",
+    "public.event_settings": "interface.messages.event_settings",
+    "public.rsvp_submissions": "interface.messages.database_wipe_rsvp_count",
+    "public.rsvp_response_audit": "interface.messages.restore_table_rsvp_response_audit",
+    "public.backup_restore_audit": "interface.messages.restore_table_backup_restore_audit",
+    "public.rsvp_household_audit": "interface.messages.restore_table_rsvp_household_audit",
+    "public.admin_membership_audit": "interface.messages.restore_table_admin_membership_audit",
+    "public.guest_session_responses": "interface.messages.restore_table_guest_session_responses",
+    "public.invitation_send_queue": "interface.messages.restore_table_invitation_send_queue",
+    "public.invitation_access_audit": "interface.messages.restore_table_invitation_access_audit",
+  };
+  const restoreFileMode = () => backup?.payload?.selection?.mode;
+  const canRestoreBackup = () => ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("restoreBackup");
+  function restorePlan() {
+    const check = restoreEligibility;
+    if (!backup || !canRestoreBackup() || !check || check.actor !== ctx.getActor()) return {};
+    if (check.pending) return { status: "Checking restore options…" };
+    if (!check.result) return { status: "Could not check restore options. Try again.", retry: true };
+    const { destination_empty, destination_unpublished, same_installation } = check.result;
+    if (!destination_unpublished)
+      return { status: "Unpublish the event before restoring a backup.", retry: true };
+    const full = window.RSVP_ADMIN_ACCESS.can("full"), fullFile = restoreFileMode() === "backup";
+    if (!destination_empty && !full)
+      return { status: "This backup would replace existing data. A Full administrator is required." };
+    const recommended = destination_empty ? "clean" : !fullFile ? "restart" : same_installation ? "replace" : "wipe";
+    const alternate = full && fullFile && recommended !== "wipe";
+    return {
+      recommended, alternate,
+      operation: alternate && restoreUsingImport ? "wipe" : recommended,
+      status: check.revised ? "Restore options changed. Review them before continuing." : "",
+    };
+  }
+  const restoreOperation = () => restorePlan().operation;
+  function restoreTitle(operation) {
+    if (operation !== "clean") return restoreActions[operation]?.label || "";
+    return restoreFileMode() === "template" ? "Restore planning to empty installation" : "Restore to empty installation";
+  }
+  function renderRestoreRoute(busy, restoring) {
+    const { operation, recommended, alternate, status, retry } = restorePlan();
+    const destination = $("backupRestoreDestination"), alternatives = $("backupRestoreAlternatives");
+    if (destination.dataset.restoreOperation !== (operation || "")) {
+      destination.dataset.restoreOperation = operation || "";
+      clearRestorePreview();
+      updateRestoreChoices();
+    }
+    const showText = (id, source) => {
+      const node = $(id), text = source ? T(source) : "";
+      if (node.textContent !== text) node.textContent = text;
+      node.hidden = !text;
+    };
+    destination.hidden = !operation;
+    showText("backupRestoreRouteHeading", restoreTitle(operation));
+    showText("backupRestoreRouteDescription", restoreActions[operation]?.description);
+    showText("replacementHelp", operation === "wipe"
+      ? "Unmatched historical activity is recorded under your account, with original attribution retained in the restore audit."
+      : "");
+    alternatives.hidden = !alternate;
+    if (!alternate) {
+      alternatives.open = false;
+      restoreUsingImport = false;
+    }
+    showText("backupUseAlternative", alternate && restoreTitle(operation === "wipe" ? recommended : "wipe"));
+    $("backupUseAlternative").disabled = restoring;
+    $("backupRestoreOptions").hidden = !status;
+    showText("backupRestoreOptionsStatus", status);
+    $("backupRetryRestoreOptions").hidden = !retry;
+    $("backupRetryRestoreOptions").disabled = busy;
+    return operation;
+  }
+  function restoreStep(operation) {
+    if (!preview?.can_restore) return "validate";
+    if (restoreActions[operation] && !replacementToken) return "safety";
+    return "restore";
+  }
+  function mode() {
+    const restoreForm = $("restoreBackupForm"),
+      restoring = restoreForm.getAttribute("aria-busy") === "true",
+      busy = restoring || restorePreparationPending || restoreConfirmationPending,
+      operation = renderRestoreRoute(busy, restoring), action = restoreActions[operation];
+    $("backupTemplateSections").disabled = restoring;
+    $("backupFile").disabled = restoring;
+
+    for (const form of document.querySelectorAll("#languageRows form"))
+      for (const control of form.elements)
+        control.disabled =
+          control.dataset.readOnlyAction === "true"
+            ? false
+            : !ctx.isEditing() ||
+              form.getAttribute("aria-busy") === "true" ||
+              control.dataset.orderBoundary === "true";
+    for (const control of $("foodTranslationGrid").querySelectorAll(
+      "form input,form textarea,form button,.wording-summary button",
+    ))
+      control.disabled = !ctx.isEditing() ||
+        (!!control.closest(".wording-row") && !canEditWording());
+    for (const row of $("foodTranslationGrid").querySelectorAll(
+      ".wording-row",
+    )) {
+      const model = wordingDrafts.get(
+        wordingLanguage + "\u0000" + row.dataset.wordingSource,
+      );
+      row
+        .querySelector("form")
+        .classList.toggle("hidden", !canEditWording() || !model?.open);
+    }
+    for (const form of $("foodTranslationGrid").querySelectorAll("form"))
+      form.updateSaveState?.();
+    for (const form of document.querySelectorAll(
+      "#languageRows form,#languagePreferences",
+    ))
+      form.cleanSaveUpdate?.();
+
+    const button = $("restoreBackupAction"), step = restoreStep(operation);
+    restoreForm.classList.toggle("hidden", !operation);
+    button.disabled = busy || !operation;
+    button.textContent = T(step === "validate" ? "Validate backup" : step === "safety"
+      ? "Download safety backup" : action?.label || "Restore backup");
+    button.classList.toggle("secondary", step === "restore");
+  }
+  function foodTypeTranslationKeys() {
+    return [
+      ...ctx.R.foodTypes.map((type) => ["ui:" + I.unitSource(type), T(type)]),
+      ...ctx
+        .getStore()
+        .foodTypes.filter((type) => !ctx.R.foodTypes.includes(type.name))
+        .map((type) => ["ui:Food type: " + type.name, type.name]),
+    ];
+  }
+  function renderFoodTranslations(search) {
+    const R = ctx.R,
+      host = $("foodTranslationGrid");
+    host.replaceChildren();
+    const tabs = $("foodTranslationCategoryTabs");
+    const groups = ctx.foodMenuCategories()
+      .map(({ name, displayName }) => ({
+        value: "category:" + name,
+        label: displayName || name || T("interface.messages.uncategorized"),
+        items: ctx.foodMenuItems(name),
+      }))
+      .filter(({ items }) => items.length > 0);
+    const selected = groups.find((group) => group.value === foodTranslationCategory);
+    if (!selected) foodTranslationCategory = "all";
+    const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+    const entries = groups.map(({ value, label, items }) => [value, label, items.length]);
+    if (total) entries.unshift(["all", T("interface.messages.all_categories"), total]);
+    tabs.classList.toggle("hidden", !total);
+    tabs.setAttribute("aria-label", T("food.messages.food_categories"));
+    renderTabs(tabs, entries, foodTranslationCategory, (value) => {
+      foodTranslationCategory = value;
+      renderTranslationKeys();
+    });
+    const items = (selected ? selected.items : groups.flatMap((group) => group.items))
+      .filter((item) => matchesTranslation(search, item, "food:" + item.id + ":"));
+    if (!items.length) {
+      host.append(
+        R.dom(
+          "p",
+          { class: "muted" },
+          T("food.messages.no_matching_food_items"),
+        ),
+      );
+      return;
+    }
+    for (const item of items) {
+      const body = translationCard(host, "food:" + item.id, item.name_en);
+      renderFoodItemTranslations(body, item);
+    }
+  }
+  function translationCard(host, key, title, defaultOpen = false) {
+    return window.RSVP_ADMIN_TRANSLATION_CARDS.create(host, {
+      R: ctx.R,
+      T,
+      key,
+      title,
+      defaultOpen,
+    });
+  }
+  function matchesTranslation(search, record, prefix) {
+    return window.RSVP_ADMIN_TRANSLATION_CARDS.matches(
+      search,
+      record,
+      prefix,
+      ctx.getStore().content,
+    );
+  }
+
+  function renderFoodItemTranslations(host, item) {
+    const R = ctx.R;
+    const columns = [
+      ["Name", "food:" + item.id + ":name"],
+      ["Guest note", "food:" + item.id + ":description", "textarea"],
+    ];
+    host.append(
+      R.dom(
+        "p",
+        { class: "micro" },
+        T("interface.messages.food_translation_help"),
+      ),
+    );
+    renderTranslationRows(
+      host,
+      columns,
+      (key, language) => sourceTranslation(key)[language] || "",
+      async (changes, markSaved) => {
+        await rpc("admin_save_food_translations", {
+          p_food_item_id: item.id,
+          p_changes: changes,
+        });
+        changes.forEach(markSaved);
+      },
+    );
+  }
+  function renderFoodTypeTranslations(search) {
+    const R = ctx.R,
+      host = $("foodTranslationGrid");
+    host.replaceChildren();
+    const rows = foodTypeTranslationKeys().filter(
+      ([key, label]) =>
+        label.toLowerCase().includes(search) ||
+        ctx
+          .getStore()
+          .content.some(
+            (row) =>
+              row.content_key === key &&
+              row.content_value.toLowerCase().includes(search),
+          ),
+    );
+    if (!rows.length) {
+      host.append(
+        R.dom(
+          "p",
+          { class: "muted" },
+          T("food.messages.no_matching_food_types"),
+        ),
+      );
+      return;
+    }
+    for (const [key, title] of rows) {
+      const body = translationCard(host, key, title);
+      if (foodTypeTranslationKey === key) body.parentElement.open = true;
+      renderTranslationRows(
+        body,
+        [["Unit", key]],
+        (key, language) =>
+          key.startsWith("ui:Food type: ")
+            ? key.slice("ui:Food type: ".length)
+            : I.t(key.slice(3), {}, language),
+        saveTranslationRows,
+      );
+    }
+  }
+
+  function renderContentTranslations(category, search) {
+    const R = ctx.R,
+      s = ctx.getStore(),
+      host = $("foodTranslationGrid");
+    const groups = {
+      "food-category": {
+        label: "Food categories",
+        records: ctx.foodMenuCategories().filter((record) => record.registered),
+        fields: [["Name", "name", "name"]],
+      },
+      venue: {
+        label: "Venue",
+        records: ctx.ordered(s.locations, "name"),
+        fields: [
+          ["Name", "name", "name"],
+          ["Guest venue notes", "notes", "notes", "textarea"],
+        ],
+      },
+      session: {
+        label: "Session",
+        records: ctx.ordered(s.sessions, "name"),
+        fields: [
+          ["Name", "name", "name"],
+          ["Description", "description", "description", "textarea"],
+        ],
+      },
+    };
+    const group = groups[category];
+    const expandedByDefault = new Set(
+      ["venue", "session"].includes(category)
+        ? group.records.slice(0, 3).map((record) => record.id)
+        : [],
+    );
+    const records = group.records.filter((record) =>
+      matchesTranslation(search, record, category + ":" + record.id + ":"),
+    );
+    host.replaceChildren();
+    if (!records.length) {
+      host.append(
+        R.dom(
+          "p",
+          { class: "muted" },
+          T("interface.messages.no_matching_entries"),
+        ),
+      );
+      return;
+    }
+    for (const record of records) {
+      const body = translationCard(
+        host,
+        category + ":" + record.id,
+        record.name,
+        expandedByDefault.has(record.id),
+      );
+      const columns = group.fields.map(([label, field, source, kind]) => [
+        label,
+        category + ":" + record.id + ":" + field,
+        kind,
+      ]);
+      renderTranslationRows(
+        body,
+        columns,
+        (key, language) => {
+          const field = group.fields.find((field) =>
+            key.endsWith(":" + field[1]),
+          );
+          return language === "en" ? record[field[2]] || "" : "";
+        },
+        saveTranslationRows,
+      );
+      if (contentTranslationIds[category] === record.id)
+        body.parentElement.open = true;
+    }
+  }
+
+  async function saveTranslationRows(changes, markSaved) {
+    await rpc("admin_save_translations", { p_changes: changes });
+    changes.forEach(markSaved);
+  }
+  function renderTranslationRows(
+    host,
+    columns,
+    fallback,
+    saveChanges,
+    multiline = false,
+  ) {
+    const R = ctx.R,
+      s = ctx.getStore();
+    const form = R.dom("form", { class: "food-translation-grid" });
+    form.dataset.formKey = "translations:" + columns[0][1];
+    if (host.closest("[data-translation-record]"))
+      form.dataset.translationCard = "true";
+    const cells = [];
+    form.style.setProperty(
+      "--translation-languages",
+      Math.min(3, enabled().length),
+    );
+    for (const language of enabled()) {
+      const row = R.dom("div", {
+        class:
+          "food-translation-row" +
+          (columns.length === 1 ? " food-type-translation-row" : ""),
+      });
+      row.dataset.languageCode = language.language_code;
+      row.style.setProperty("--translation-columns", columns.length);
+      row.append(R.dom("strong", {}, language.display_name));
+      for (const [label, key, kind, choices] of columns) {
+        const wrap = R.dom("label");
+        wrap.append(R.dom("span", {}, T(label)));
+        const value =
+          s.content.find(
+            (c) =>
+              c.content_key === key &&
+              c.language_code === language.language_code,
+          )?.content_value ?? fallback(key, language.language_code);
+        const input = R.dom(kind || (multiline ? "textarea" : "input"), {
+          type: "text",
+        });
+        if (choices) for (const [code, name] of choices) input.append(R.dom("option", { value: code }, T(name)));
+        input.value = value;
+        input.maxLength = 12000;
+        if (multiline || kind === "textarea") input.rows = 2;
+        input.setAttribute(
+          "aria-label",
+          T(label) + " · " + language.display_name,
+        );
+        input.disabled = !ctx.isEditing();
+        cells.push({
+          key,
+          language: language.language_code,
+          input,
+          original: value,
+        });
+        const reading = R.dom(
+          "span",
+          { class: "translation-reading view-only" },
+          value || "—",
+        );
+        input.classList.add("translation-field");
+        wrap.append(input, reading);
+        row.append(wrap);
+        if (/^(welcome$|food-explanation$|session:.*:description$)/.test(key)) {
+          const scope = key === "welcome" ? "event" : "invitation";
+          window.RSVP_PLACEHOLDER_HELP.attach(input, { R, T, kind: "invitation", tokens: window.RSVP_PLACEHOLDERS.tokens(scope) });
+        }
+      }
+      form.append(row);
+    }
+    const save = R.dom(
+      "button",
+      { class: "btn edit-only", type: "submit" },
+      T(
+        form.dataset.translationCard
+          ? "Save"
+          : "Save",
+      ),
+    );
+    save.disabled = !ctx.isEditing();
+    const cancel = R.dom(
+      "button",
+      { type: "button", class: "btn secondary edit-only" },
+      T("Cancel"),
+    );
+    cancel.addEventListener("click", () => {
+      translationDrafts.delete(form.dataset.formKey);
+      cells.forEach((cell) => (cell.input.value = cell.original));
+      I.markClean(form);
+      ctx.formFeedback(form);
+      form.updateSaveState?.();
+    });
+    ctx.formActions(form, save, cancel);
+    const errorMessage = R.dom("p", { class: "form-feedback micro hidden" });
+    errorMessage.setAttribute("role", "alert");
+    form.append(errorMessage);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!ctx.isEditing() || save.disabled) return;
+      const changes = cells
+        .filter((c) => c.input.value !== c.original)
+        .map((c) => ({
+          key: c.key,
+          language: c.language,
+          value: c.input.value,
+        }));
+      if (!changes.length) return;
+      form.setAttribute("aria-busy", "true");
+      ctx.formFeedback(form, "saving");
+      for (const control of form.querySelectorAll("input,textarea,select,button"))
+        control.disabled = true;
+      try {
+        await saveChanges(changes, (change) => {
+          const cell = cells.find(
+            (c) => c.key === change.key && c.language === change.language,
+          );
+          cell.original = change.value;
+        });
+        translationDrafts.delete(form.dataset.formKey);
+        ctx.formFeedback(form, "saved");
+        window.RSVP_LOCAL_EDITORS?.saved(form);
+        await ctx.reload();
+        ctx.show(T("interface.messages.translation_saved"), "success");
+      } catch (error) {
+        ctx.formFeedback(form, "error", R.safeError(error));
+        ctx.show(R.safeError(error), "error");
+      } finally {
+        form.removeAttribute("aria-busy");
+        for (const control of form.querySelectorAll("input,textarea,select,button"))
+          control.disabled = !ctx.isEditing();
+        form.updateSaveState?.();
+      }
+    });
+    const draftKey = (cell) => cell.key + "\u0000" + cell.language;
+    for (const cell of cells) {
+      const draft = translationDrafts
+        .get(form.dataset.formKey)
+        ?.get(draftKey(cell));
+      if (draft !== undefined) cell.input.value = draft;
+    }
+    const rememberDraft = () => {
+      const drafts = new Map(
+        cells
+          .filter((cell) => cell.input.value !== cell.original)
+          .map((cell) => [draftKey(cell), cell.input.value]),
+      );
+      if (drafts.size) translationDrafts.set(form.dataset.formKey, drafts);
+      else translationDrafts.delete(form.dataset.formKey);
+    };
+    form.addEventListener("input", rememberDraft);
+    form.hasTranslationChanges = () =>
+      cells.some((cell) => cell.input.value !== cell.original);
+    const updateSave = () => {
+      save.disabled =
+        !ctx.isEditing() ||
+        form.getAttribute("aria-busy") === "true" ||
+        !cells.some((cell) => cell.input.value !== cell.original);
+    };
+    form.addEventListener("input", updateSave);
+    form.addEventListener("change", updateSave);
+    form.updateSaveState = updateSave;
+    updateSave();
+    host.append(form);
+    ctx.cleanSave(form);
+    for (const cell of cells) cell.input.dataset.cleanOriginal = cell.original;
+    form.cleanSaveUpdate?.();
+  }
+  async function allowTranslationNavigation() {
+    const forms = [...$("foodTranslationGrid").querySelectorAll("form")];
+    if (forms.some((form) => form.getAttribute("aria-busy") === "true"))
+      return false;
+    if (!forms.some((form) => form.hasTranslationChanges?.())) return true;
+    if (!await window.RSVP_INLINE.confirm(T("Discard unsaved translation changes?"), { action: "Discard and continue", onSave: () => window.RSVP_INLINE.saveForms(forms) })) return false;
+    translationDrafts.clear();
+    return true;
+  }
+  function renderTabs(host, entries, selected, select) {
+    const restoreFocus = host.contains(document.activeElement);
+    host.replaceChildren();
+    for (const [value, label, count] of entries) {
+      const button = ctx.R.dom("button", { type: "button" }, label);
+      if (count !== undefined) {
+        const id = host.id + "-count-" + host.childElementCount;
+        button.append(ctx.R.dom("span", { id, class: "wording-category-count" }, count));
+        button.setAttribute("aria-label", label);
+        button.setAttribute("aria-describedby", id);
+      }
+      button.setAttribute("role", "tab");
+      button.dataset.translationTab = value;
+      button.classList.toggle("active", value === selected);
+      button.setAttribute("aria-selected", String(value === selected));
+      button.tabIndex = value === selected ? 0 : -1;
+      button.addEventListener("click", async () => {
+        if (await allowTranslationNavigation()) select(value);
+      });
+      host.append(button);
+    }
+    if (restoreFocus) host.querySelector('[aria-selected="true"]')?.focus();
+  }
+  function renderWelcomeTranslations() {
+    const host = $("foodTranslationGrid");
+    host.replaceChildren();
+    host.append(
+      ctx.R.dom(
+        "p",
+        { class: "micro" },
+        T("interface.messages.appears_at_the_top_of_the_guest_invitation"),
+      ),
+    );
+    renderTranslationRows(
+      translationCard(host, "welcome", T("interface.messages.welcome_message_title"), true),
+      [["Translation", "welcome"]],
+      () => "",
+      saveTranslationRows,
+      true,
+    );
+  }
+  function renderHouseholdTranslations() {
+    const host = $("foodTranslationGrid");
+    host.replaceChildren();
+    renderTranslationRows(
+      translationCard(host, "household", T("interface.messages.event_welcome"), true),
+      [["Translation", "ui:" + householdIntroduction]],
+      (_key, language) => I.nativeWording(householdIntroduction, language),
+      saveTranslationRows,
+      true,
+    );
+  }
+  function canEditWording() {
+    return ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("languages", "edit");
+  }
+  function wordingModel(source, language, value) {
+    const id = language + "\u0000" + source;
+    let model = wordingDrafts.get(id);
+    if (
+      !model ||
+      (!model.open && !model.saving && model.value === model.original)
+    ) {
+      model = {
+        id,
+        source,
+        language,
+        value,
+        original: value,
+        open: false,
+        saving: false,
+      };
+      wordingDrafts.set(id, model);
+    }
+    return model;
+  }
+  // Classify stable English keys, never translated wording. Unmatched/new keys stay visible in General.
+  const wordingSections = [
+    ["general", "General"],
+    ["households", "Households & guests"],
+    ["invites", "Invites & RSVP"],
+    ["food", "Food & units"],
+    ["venues", "Venues & sessions"],
+    ["other", "Tasks"],
+    ["languages", "Languages"],
+    ["backups", "Backups"],
+    ["access", "Administrators & access"],
+  ];
+  function wordingSection(key) {
+    if (key.startsWith("food.") || key.startsWith("types.")) return "food";
+    const name = key.split(".").slice(2).join("_");
+    if (
+      /backup|restor|checksum|empty_destination|import_limit|destination.*(empty|populated)/.test(
+        name,
+      )
+    )
+      return "backups";
+    if (
+      /administrator|admin_invitation|password|sign_in|sign_out|signed_in|login|logout|authentication|auth_|session_logging|session_expir|account|credentials/.test(
+        name,
+      )
+    )
+      return "access";
+    if (
+      /food|recipe|unit|batch|piece|tray|packet|gram|quantity|guest_note|admin_note|user_comment|admin_comment|chilled/.test(
+        name,
+      )
+    )
+      return "food";
+    if (
+      /rsvp|invit|who_will_attend|delivery|deliveries|reminder|sent|recipient|message_(body|subject)|compose|whatsapp|sms/.test(
+        name,
+      )
+    )
+      return "invites";
+    if (
+      /venue|session|timezone|schedule|local_time|map_link|country_code|starts_at|ends_at/.test(
+        name,
+      )
+    )
+      return "venues";
+    if (
+      /household|guest|contact|parent|child|courtesy|first_name|last_name|family|relation|dietary|postal|phone/.test(
+        name,
+      )
+    )
+      return "households";
+    if (
+      /language|translation|translate|wording|fallback|catalog|english|faroese|german|csv|locale/.test(
+        name,
+      )
+    )
+      return "languages";
+    if (
+      /task|assigned|in_progress|things_to|stuff_to|^(other|item|items|save_item|new_item|add_item|edit_item|item_saved|comment|status|open|done)$/.test(
+        name,
+      )
+    )
+      return "other";
+    return "general";
+  }
+  function renderInterfaceTranslations(search) {
+    const R = ctx.R,
+      host = $("foodTranslationGrid");
+    host.replaceChildren();
+    const languages = enabled();
+    if (
+      !languages.some((language) => language.language_code === wordingLanguage)
+    )
+      wordingLanguage =
+        languages.find((language) => language.language_code === I.language)
+          ?.language_code ||
+        languages[0]?.language_code ||
+        "en";
+    renderTabs(
+      $("interfaceLanguageTabs"),
+      languages.map((language) => [
+        language.language_code,
+        language.display_name,
+      ]),
+      wordingLanguage,
+      (value) => {
+        wordingLanguage = value;
+        wordingPage = 0;
+        renderTranslationKeys();
+      },
+    );
+    const allSources = Object.keys(I.catalog).filter(
+      (source) => source !== householdIntroduction && I.catalog[source].key !== "interface.messages.venue_welcome",
+    );
+    const sectionOf = (source) => wordingSection(I.catalog[source].key);
+    const sections = allSources.reduce((counts, source) => {
+      const section = sectionOf(source);
+      counts[section] = (counts[section] || 0) + 1;
+      return counts;
+    }, {});
+    renderTabs(
+      $("wordingCategoryTabs"),
+      [
+        ["all", T("All wording"), allSources.length],
+        ...wordingSections.map(([id, label]) => [id, T(label), sections[id] || 0]),
+      ],
+      wordingCategory,
+      (value) => {
+        wordingCategory = value;
+        wordingPage = 0;
+        renderTranslationKeys();
+      },
+    );
+    const sources = allSources
+      .filter(
+        (source) =>
+          wordingCategory === "all" ||
+          sectionOf(source) === wordingCategory,
+      )
+      .filter(
+        (source) =>
+          !search ||
+          [
+            source,
+            I.catalog[source].key,
+            I.nativeWording(source, "en"),
+            I.nativeWording(source, wordingLanguage),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(search),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.toLowerCase() === search) - Number(a.toLowerCase() === search) ||
+          a.localeCompare(b),
+      );
+    const pages = Math.max(1, Math.ceil(sources.length / wordingPageSize));
+    wordingPage = Math.min(wordingPage, pages - 1);
+    const controls = R.dom("div", { class: "wording-pagination" }),
+      label = R.dom("label", {}, T("interface.messages.rows_per_page"));
+    const size = R.dom("select");
+    size.setAttribute("aria-label", T("interface.messages.rows_per_page"));
+    options(
+      size,
+      [10, 25, 50, 100].map((value) => [String(value), String(value)]),
+      String(wordingPageSize),
+    );
+    size.addEventListener("change", () => {
+      wordingPageSize = Number(size.value);
+      wordingPage = 0;
+      renderTranslationKeys();
+    });
+    label.append(size);
+    controls.append(label);
+    const previous = R.dom(
+      "button",
+      { type: "button", class: "small-tool" },
+      T("interface.messages.previous"),
+    );
+    previous.disabled = wordingPage === 0;
+    previous.addEventListener("click", () => {
+      wordingPage--;
+      renderTranslationKeys();
+    });
+    const next = R.dom(
+      "button",
+      { type: "button", class: "small-tool" },
+      T("interface.messages.next"),
+    );
+    next.disabled = wordingPage === pages - 1;
+    next.addEventListener("click", () => {
+      wordingPage++;
+      renderTranslationKeys();
+    });
+    controls.append(
+      previous,
+      R.dom(
+        "span",
+        { class: "micro" },
+        T("interface.messages.page_page_of_pages", {
+          page: wordingPage + 1,
+          pages,
+        }),
+      ),
+      next,
+    );
+    host.append(controls);
+    const heading = R.dom("div", { class: "wording-summary wording-heading" });
+    heading.append(
+      R.dom("strong", {}, T("English source")),
+      R.dom(
+        "strong",
+        {},
+        languages.find((language) => language.language_code === wordingLanguage)
+          ?.display_name || wordingLanguage,
+      ),
+    );
+    host.append(heading);
+    const list = R.dom("div", { class: "wording-list" });
+    host.append(list);
+    for (const source of sources.slice(
+      wordingPage * wordingPageSize,
+      (wordingPage + 1) * wordingPageSize,
+    )) {
+      const english = I.nativeWording(source, "en"),
+        model = wordingModel(source, wordingLanguage, I.nativeWording(source, wordingLanguage)),
+        row = R.dom("div", { class: "wording-row" });
+      row.dataset.wordingKey = I.catalog[source].key;
+      row.dataset.wordingSource = source;
+      const summary = R.dom("div", { class: "wording-summary" });
+      summary.append(
+        R.dom("span", {}, english || source),
+        R.dom(
+          "span",
+          { class: model.original ? "" : "muted" },
+          model.original || I.t(source, {}, wordingLanguage),
+        ),
+      );
+      const pencil = ctx.iconAction(
+        "edit",
+        T("interface.messages.edit_translation"),
+        () => {
+          model.open = !model.open;
+          editor.classList.toggle("hidden", !model.open);
+          pencil.setAttribute("aria-expanded", String(model.open));
+          if (model.open) input.focus();
+        },
+        false,
+        "edit-only",
+      );
+      pencil.disabled = !canEditWording();
+      pencil.setAttribute("aria-expanded", String(model.open));
+      summary.append(pencil);
+      row.append(summary);
+      const editor = R.dom("form", {
+        class:
+          "wording-edit-form" +
+          (model.open && canEditWording() ? "" : " hidden"),
+      });
+      const field = R.dom("label", {}, T("interface.messages.translation"));
+      const input = R.dom("textarea", { rows: 3, maxlength: 12000 });
+      input.value = model.value;
+      input.placeholder = I.t(source, {}, wordingLanguage);
+      input.setAttribute(
+        "aria-label",
+        T("interface.messages.translation") + " · " + source,
+      );
+      input.disabled = !canEditWording();
+      input.addEventListener("input", () => {
+        model.value = input.value;
+        editor.updateSaveState?.();
+      });
+      field.append(input);
+      editor.append(field);
+      const tokens = [
+        ...new Set(
+          (I.nativeWording(source, "en") || source).match(
+            /\{[A-Za-z][A-Za-z0-9_]*\}/g,
+          ) || [],
+        ),
+      ];
+      if (tokens.length)
+        window.RSVP_PLACEHOLDER_HELP.attach(input, {
+          R,
+          T,
+          kind: "phrase",
+          tokens,
+        });
+      const status = R.dom("p", { class: "small hidden" });
+      status.setAttribute("role", "status");
+      const save = R.dom(
+        "button",
+        { type: "submit", class: "btn" },
+        T("interface.messages.save"),
+      );
+      editor.updateSaveState = () => {
+        save.disabled =
+          !canEditWording() || model.saving || model.value === model.original;
+      };
+      editor.updateSaveState();
+      const cancel = R.dom(
+        "button",
+        { type: "button", class: "btn secondary" },
+        T("interface.messages.cancel"),
+      );
+      cancel.addEventListener("click", () => {
+        wordingDrafts.delete(model.id);
+        renderTranslationKeys();
+      });
+      ctx.formActions(editor, save, cancel);
+      status.classList.add("form-feedback");
+      editor.querySelector(".form-actions").append(status);
+      row.append(editor);
+      list.append(row);
+      editor.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!canEditWording() || model.saving) return;
+        if (model.value === model.original) {
+          model.open = false;
+          editor.classList.add("hidden");
+          pencil.setAttribute("aria-expanded", "false");
+          return;
+        }
+        model.saving = true;
+        save.disabled = true;
+        cancel.disabled = true;
+        input.disabled = true;
+        ctx.formFeedback(editor, "saving");
+        try {
+          await rpc("admin_save_translation", {
+            p_key: "ui:" + source,
+            p_language: model.language,
+            p_value: model.value,
+          });
+          ctx.formFeedback(editor, "saved");
+          wordingDrafts.delete(model.id);
+          await ctx.reload();
+          ctx.show(T("interface.messages.translation_saved"), "success");
+        } catch (error) {
+          ctx.formFeedback(editor, "error", R.safeError(error));
+        } finally {
+          model.saving = false;
+          editor.updateSaveState();
+          cancel.disabled = false;
+          input.disabled = !canEditWording();
+        }
+      });
+    }
+    if (!sources.length)
+      list.append(
+        R.dom(
+          "p",
+          { class: "muted" },
+          T("interface.messages.no_matching_entries"),
+        ),
+      );
+  }
+  let coverageMissingOnly = false, coverageCell = "";
+  // The review tracks saved content only. Ignore optional fields with no source,
+  // and report template tags separately from translated event wording.
+  function coverageRows() {
+    const store = ctx.getStore(), access = window.RSVP_ADMIN_ACCESS;
+    const translations = new Map(), sections = new Map();
+    for (const row of store.content) {
+      if (!translations.has(row.content_key)) translations.set(row.content_key, {});
+      translations.get(row.content_key)[row.language_code] = row.content_value;
+    }
+    function add(section, key, label, values, group, card, optional = true) {
+      const texts = { ...values, ...translations.get(key) };
+      if (optional && !Object.values(texts).some(value => value?.trim())) return;
+      if (!sections.has(section)) sections.set(section, []);
+      sections.get(section).push({ key, label, texts, group, card });
+    }
+    add("Invitations", "welcome", T("interface.messages.welcome_message_title"), {}, "welcome", "welcome", false);
+    if (access.can("settings") || access.can("invites")) {
+      for (const [format, name] of window.RSVP_INVITATION_TEXT.formatOptions(T)) {
+        const tags = store.invitationTemplates
+          .filter(template => window.RSVP_ADMIN_OVERVIEW.templateMatches(template.channels || [], format))
+          .flatMap(template => template.language_tags || []);
+        add("Invitation formats", "template:" + format, name,
+          Object.fromEntries(tags.map(tag => [tag, name])), "templates", "", false);
+      }
+    }
+    for (const [group, records, section, field, title] of [
+      ["venue", store.locations, "Venues", "notes", "Guest venue notes"],
+      ["session", store.sessions, "Sessions", "description", "Description"],
+    ]) {
+      for (const record of records) {
+        if (record.archived_at || record.is_active === false) continue;
+        const key = group + ":" + record.id;
+        add(section, key + ":name", record.name, { en: record.name }, group, key, false);
+        add(section, key + ":" + field, record.name + " · " + T(title),
+          { en: record[field] }, group, key);
+      }
+    }
+    if (store.settings?.food_enabled !== false) {
+      for (const item of store.food) {
+        if (item.archived_at || item.active === false) continue;
+        const key = "food:" + item.id;
+        add("Food items", key + ":name", item.name_en, { en: item.name_en }, "food", key, false);
+        if (access.can("food"))
+          add("Recipes", key + ":recipe", item.name_en, ctx.R.recipeTexts(item), "recipe", item.id);
+        add("Guest notes", key + ":description", item.name_en, { en: item.description_en }, "food", key);
+      }
+      add("Guests", "food-explanation", T("Food explanation"), store.settings?.food_introduction, "guests", "food-explanation");
+      for (const [key, label] of [["food-interest-reply", "Food Interest Reply"],
+        ["food-interest-reply-no-deadline", "Reply when no deadline is set"]]) {
+        const rows = (store.guestFoodReplies || []).filter(row => row.template_key === key);
+        add("Guests", key, T(label), Object.fromEntries(rows.map(row => [row.language_code, row.body])),
+          "guests", "food-interest-reply");
+      }
+    }
+    return sections;
+  }
+  function coverageFallback(item, code) {
+    if (item.texts[code]?.trim() || item.group === "templates") return null;
+    if (item.group === "recipe" || item.key.endsWith(":description") && item.group === "food")
+      return ctx.R.resolveRecipe(item.texts, code);
+    const lang = [I.fallbackLanguage, "en"].find(key => item.texts[key]?.trim());
+    return lang ? { code: lang, text: item.texts[lang] } : null;
+  }
+  // A local review decision applies to one source version. Keep only a change
+  // detector, never the invitation, recipe or note itself, in browser storage.
+  function coverageVersion(fallback) {
+    if (!fallback) return "";
+    let version = 0;
+    for (const char of fallback.text) version = Math.imul(version, 31) + char.codePointAt(0) | 0;
+    return fallback.code + ":" + version;
+  }
+  function coverageReviewKey() {
+    return JSON.stringify(["rsvp:translation-fallbacks", ctx.R.activeConnection()?.supabaseUrl, ctx.getActor()]);
+  }
+  function coverageChoices() {
+    try { return new Map(JSON.parse(localStorage.getItem(coverageReviewKey()))); }
+    catch { return new Map(); }
+  }
+  function persistCoverage(choices) {
+    try { localStorage.setItem(coverageReviewKey(), JSON.stringify([...choices])); }
+    catch { ctx.show(T("Could not save this choice in your browser."), "error"); }
+  }
+  function clearOutdatedChoices() {
+    if (!ctx.getActor() || !window.RSVP_ADMIN_ACCESS.can("languages")) return;
+    const choices = coverageChoices();
+    if (!choices.size) return;
+    const records = new Map([...coverageRows().values()].flat().map(item => [item.key, item]));
+    const size = choices.size;
+    for (const [id, version] of choices) {
+      const [code, key] = id.split("|"), item = records.get(key);
+      if (!item || coverageVersion(coverageFallback(item, code)) !== version) choices.delete(id);
+    }
+    if (choices.size !== size) persistCoverage(choices);
+  }
+  function openCoverageItem(item, code, trigger) {
+    if (item.group === "recipe") {
+      const dish = ctx.getStore().food.find(row => row.id === item.card);
+      if (dish) ctx.openFoodRecipe(dish, trigger, true, code);
+      return;
+    }
+    if (item.group === "templates") {
+      $("settingsToggle").click();
+      document.querySelector('[data-settings-tab="templates"]').click();
+      return;
+    }
+    contentTranslationGroup = item.group;
+    foodTranslationSection = "food";
+    foodTranslationCategory = "all";
+    $("translationSearch").value = "";
+    renderTranslationKeys();
+    const card = [...$("foodTranslationGrid").querySelectorAll("[data-translation-record]")]
+      .find(row => row.dataset.translationRecord === item.card);
+    if (!card) return;
+    card.open = true;
+    requestAnimationFrame(() => {
+      card.querySelector("summary")?.focus();
+      card.scrollIntoView({ block: "start" });
+    });
+  }
+  function renderCoverage() {
+    const R = ctx.R, host = $("foodTranslationGrid");
+    const langs = enabled(), choices = coverageChoices();
+    const heading = R.dom("div", { class: "coverage-header" });
+    const label = R.dom("label"), toggle = R.dom("input", { type: "checkbox" });
+    toggle.checked = coverageMissingOnly;
+    toggle.addEventListener("change", () => {
+      coverageMissingOnly = toggle.checked;
+      coverageCell = "";
+      renderCoverage();
+      host.querySelector(".coverage-header input").focus();
+    });
+    label.append(toggle, T("Show missing only"));
+    heading.append(R.dom("h3", {}, T("Translation coverage")), label);
+    const scroll = R.dom("div", { class: "coverage-scroll" });
+    const grid = R.dom("table", { class: "coverage-grid" });
+    grid.setAttribute("aria-label", T("Translation coverage"));
+    grid.style.minWidth = 90 + 64 * langs.length + "px";
+    const header = grid.createTHead().insertRow(), body = grid.createTBody();
+    header.append(R.dom("th", {}, T("Section")));
+    for (const lang of langs) {
+      const th = R.dom("th", { title: lang.display_name });
+      th.append(R.dom("span", { class: "language-code" }, lang.language_code.toUpperCase()),
+        R.dom("span", { class: "language-label" }, lang.display_name));
+      header.append(th);
+    }
+    scroll.append(grid);
+    const sections = coverageRows(), review = R.dom("div", { id: "coverageReview" });
+    host.replaceChildren(heading, R.dom("p", { class: "micro" }, T("Select a count to review the saved translations. Optional fields count only when at least one language has text.")), scroll, review);
+    if (sections.has("Invitation formats"))
+      host.append(R.dom("p", { class: "micro" }, T("Invitation formats are counted by their template language tags.")));
+    const editable = canEditWording();
+    for (const [section, items] of sections) {
+      const row = body.insertRow(), title = T(section);
+      row.append(R.dom("th", {}, title));
+      let unfinished = false;
+      for (const { language_code: code, display_name: name } of langs) {
+        const results = items.map(item => {
+          const id = code + "|" + item.key, present = !!item.texts[code]?.trim();
+          const source = coverageFallback(item, code);
+          const accepted = !!source && choices.get(id) === coverageVersion(source);
+          return { item, id, present, source, accepted };
+        });
+        const done = results.filter(r => r.present).length;
+        const accepted = results.filter(r => r.accepted).length;
+        const missing = results.length - done - accepted;
+        const key = code + "|" + section, active = coverageCell === key;
+        const count = R.dom("button", { type: "button", class: missing ? "needs-translation" : "" },
+          (done === results.length ? "✓ " : "") + done + "/" + results.length);
+        count.dataset.coverage = key;
+        count.setAttribute("aria-expanded", String(active));
+        count.setAttribute("aria-controls", review.id);
+        if (missing) count.append(R.dom("small", {}, T("{count} missing", { count: missing })));
+        if (accepted) count.append(R.dom("small", {}, T("{count} accepted", { count: accepted })));
+        const caption = title + " · " + name;
+        count.setAttribute("aria-label", caption + " · " + [...count.childNodes].map(node => node.textContent).join(" · "));
+        count.addEventListener("click", () => {
+          coverageCell = active ? "" : key;
+          renderCoverage();
+          const target = active ? host.querySelector('[data-coverage="' + CSS.escape(key) + '"]') : $("coverageReview").querySelector("h4");
+          target?.focus();
+        });
+        row.insertCell().append(count);
+        if (missing) unfinished = true;
+        if (!active) continue;
+        const heading = R.dom("h4", {}, caption);
+        heading.tabIndex = -1;
+        review.append(heading);
+        const shown = coverageMissingOnly ? results.filter(r => !r.present && !r.accepted) : results;
+        if (!shown.length) review.append(R.dom("p", { class: "micro" }, T("No translations need review.")));
+        if (editable && shown.some(r => r.source))
+          review.append(R.dom("p", { class: "micro" }, T("Accepted fallbacks are saved for your account in this browser only. Guest wording stays the same.")));
+        for (const { item, id, source, present, accepted } of shown) {
+          const entry = R.dom("div", { class: "coverage-entry" });
+          const text = R.dom("div", { class: "coverage-label" }, item.label);
+          const fallback = source && (langs.find(l => l.language_code === source.code)?.display_name || source.code);
+          text.append(R.dom("small", { class: "muted" }, present ? "✓ " + name :
+            source ? T("Uses {language}", { language: fallback }) : T("No translation")));
+          entry.append(text);
+          if (source && editable) {
+            const accept = R.dom("input", { type: "checkbox" });
+            accept.checked = accepted;
+            accept.addEventListener("change", () => {
+              if (!canEditWording()) return;
+              const updated = coverageChoices();
+              if (accept.checked) updated.set(id, coverageVersion(source));
+              else updated.delete(id);
+              persistCoverage(updated);
+              renderCoverage();
+              $("coverageReview").querySelector("h4")?.focus();
+            });
+            const choice = R.dom("label");
+            choice.append(accept, T("Accept fallback"));
+            entry.append(choice);
+          }
+          if (item.group !== "templates" || window.RSVP_ADMIN_ACCESS.can("settings")) {
+            const open = R.dom("button", { class: "btn secondary", type: "button" }, T("Open"));
+            open.setAttribute("aria-label", T("Open") + " · " + item.label);
+            open.addEventListener("click", () => openCoverageItem(item, code, open));
+            entry.append(open);
+          }
+          review.append(entry);
+        }
+      }
+      if (coverageMissingOnly && !unfinished) row.remove();
+    }
+    if (!body.rows.length) {
+      scroll.hidden = true;
+      host.insertBefore(R.dom("p", { class: "micro" }, T("No translations need review.")), review);
+    }
+  }
+  function renderTranslationKeys() {
+    const codes = enabled().map((row) => row.language_code),
+      signature = codes.join("|");
+    if (signature !== translationLocaleSignature) {
+      translationLocaleSignature = signature;
+      I.loadCatalogs(codes).then(() => {
+        if (translationLocaleSignature === signature) renderTranslationKeys();
+      });
+      return;
+    }
+    const content = translationScopeValue === "content";
+    $("translationEditor").querySelector(
+      ".translation-editor-heading h2",
+    ).textContent = T(content ? "Languages" : "Translations");
+    $("translationEditor").classList.toggle(
+      "content-translation-editor",
+      content,
+    );
+    $("contentTranslationTabs").classList.toggle("hidden", !content);
+    const searchable =
+      !content || !["welcome", "household", "guests", "coverage"].includes(contentTranslationGroup);
+    $("translationSearchToggle").classList.toggle("hidden", !searchable);
+    $("translationSearchPanel").classList.toggle(
+      "hidden",
+      !searchable ||
+        $("translationSearchToggle").getAttribute("aria-expanded") !== "true",
+    );
+    const food = content && contentTranslationGroup === "food";
+    $("foodTranslationTabs").classList.toggle("hidden", !food);
+    $("foodTranslationCategoryTabs").classList.toggle(
+      "hidden",
+      !food || foodTranslationSection !== "food",
+    );
+    $("interfaceLanguageTabs").classList.toggle("hidden", content);
+    $("wordingCategoryTabs").classList.toggle("hidden", content);
+    $("foodTranslationGrid").classList.remove("hidden");
+    const search = $("translationSearch").value.trim().toLowerCase();
+    if (!content) {
+      renderInterfaceTranslations(search);
+      return;
+    }
+    renderTabs(
+      $("contentTranslationTabs"),
+      [
+        ["welcome", T("interface.messages.welcome_message_title")],
+        ["household", T("Household")],
+        ["venue", T("Venues")],
+        ["session", T("interface.messages.sessions")],
+        ["guests", T("Guests")],
+        ["food", T("food.messages.food")],
+        ["coverage", T("Overview")],
+      ],
+      contentTranslationGroup,
+      (value) => {
+        contentTranslationGroup = value;
+        $("translationSearch").value = "";
+        renderTranslationKeys();
+      },
+    );
+    if (contentTranslationGroup === "coverage") return renderCoverage();
+    if (food) {
+      renderTabs(
+        $("foodTranslationTabs"),
+        [
+          ["food", T("food.messages.food")],
+          ["food-category", T("interface.messages.categories")],
+          ["food-types", T("interface.messages.types")],
+        ],
+        foodTranslationSection,
+        (value) => {
+          foodTranslationSection = value;
+          $("translationSearch").value = "";
+          renderTranslationKeys();
+        },
+      );
+      if (foodTranslationSection === "food") renderFoodTranslations(search);
+      else if (foodTranslationSection === "food-types")
+        renderFoodTypeTranslations(search);
+      else renderContentTranslations("food-category", search);
+    } else if (contentTranslationGroup === "guests") {
+      const guestWording = window.RSVP_ADMIN_GUEST_WORDING.create({
+        ctx,
+        I,
+        T,
+        rpc,
+        renderTranslationRows,
+        translationCard,
+      });
+      guestWording.renderAll();
+    } else if (contentTranslationGroup === "welcome")
+      renderWelcomeTranslations();
+    else if (contentTranslationGroup === "household")
+      renderHouseholdTranslations();
+    else renderContentTranslations(contentTranslationGroup, search);
+  }
+  function translationScope(scope) {
+    translationScopeValue = scope;
+    if (!ctx) return;
+    $(
+      scope === "content"
+        ? "contentTranslationHost"
+        : "settingsTranslationHost",
+    ).append($("translationEditor"));
+    renderTranslationKeys();
+  }
+  function sourceTranslation(key) {
+    const s = ctx.getStore(),
+      parts = key.split(":");
+    if (parts[0] === "food") {
+      const item = s.food.find((item) => item.id === parts[1]);
+      return { en: item?.[parts[2] + "_en"] || "" };
+    }
+    return {};
+  }
+  let tasks;
+  function hasUnsavedTasks() {
+    return tasks?.dirty() || [...wordingDrafts.values()].some(
+      model => model.value !== model.original,
+    );
+  }
+  function showTasks(active, scope) {
+    tasks?.show(active, scope);
+  }
+  async function exportLanguageCsv(language) {
+    await I.loadCatalogs([language, "en"]);
+    const content = ctx.getStore().content;
+    const quote = (value) => '"' + String(value).replaceAll('"', '""') + '"';
+    const contract = I.csvContract;
+    const rows = [contract.header];
+    for (const source of Object.keys(I.catalog).sort((a, b) =>
+      I.catalog[a].key.localeCompare(I.catalog[b].key),
+    )) {
+      const [category, ...key] = I.catalog[source].key.split(".");
+      const stored = content.find(
+        (row) =>
+          row.content_key === "ui:" + source && row.language_code === language,
+      )?.content_value;
+      rows.push([
+        contract.format_version,
+        contract.catalog_version,
+        language,
+        category,
+        key.join("."),
+        source,
+        stored ?? I.nativeWording(source, language),
+      ]);
+    }
+    ctx.R.dl(
+      "rsvp-locales-v2-" + language + ".csv",
+      "\uFEFF" +
+        rows.map((row) => row.map(quote).join(",")).join("\r\n") +
+        "\r\n",
+      "text/csv;charset=utf-8",
+    );
+  }
+  function render() {
+    if (!ctx) return;
+    clearOutdatedChoices();
+    tasks?.refresh();
+    const s = ctx.getStore(),
+      langs = enabled().map((l) => [l.language_code, l.display_name]);
+    options(
+      $("languageDefault"),
+      langs,
+      s.settings?.default_language || I.defaultLanguage,
+    );
+    options(
+      $("languageFallback"),
+      langs,
+      s.settings?.fallback_language || "en",
+    );
+    renderTranslationKeys();
+    const host = $("languageRows");
+    host.replaceChildren();
+    const languageRows = [
+      ...(s.languages.length ? s.languages : I.languages),
+    ].sort(
+      (a, b) =>
+        (a.sort_order || 0) - (b.sort_order || 0) ||
+        a.language_code.localeCompare(b.language_code),
+    );
+    for (const [index, l] of languageRows.entries()) {
+      const form = ctx.R.dom("form", { class: "language-row" });
+      form.dataset.languageCode = l.language_code;
+      form.dataset.formKey = "language:" + l.language_code;
+      const name = ctx.R.dom("input", { value: l.display_name });
+      name.maxLength = 80;
+      name.required = true;
+      name.setAttribute(
+        "aria-label",
+        T("interface.messages.display_name") + " · " + l.language_code,
+      );
+      const arrows = ctx.R.dom("span", { class: "language-order edit-only" });
+      for (const [direction, boundary] of [
+        [-1, index === 0],
+        [1, index === languageRows.length - 1],
+      ]) {
+        const button = ctx.iconAction(
+          direction < 0 ? "up" : "down",
+          T(direction < 0 ? "Move language up" : "Move language down") +
+            " · " +
+            l.display_name,
+          async () => {
+            await rpc("admin_move_language", {
+              p_code: l.language_code,
+              p_direction: direction,
+            });
+            await ctx.reload();
+          },
+          boundary,
+        );
+        button.dataset.orderBoundary = String(boundary);
+        arrows.append(button);
+      }
+      const active = ctx.R.dom("input", { type: "checkbox" });
+      active.checked = l.enabled !== false;
+      active.setAttribute(
+        "aria-label",
+        T("interface.messages.enabled") + " · " + l.language_code,
+      );
+      const label = ctx.R.dom("label");
+      label.className = "language-enabled";
+      label.append(
+        active,
+        ctx.R.dom("span", {}, T("interface.messages.enabled")),
+      );
+      const save = ctx.R.dom(
+        "button",
+        { type: "submit", class: "btn edit-only" },
+        T("Save"),
+      );
+      save.title =
+        T("interface.messages.save_language") + " · " + l.display_name;
+      const csv = ctx.iconAction(
+        "download",
+        T("interface.messages.export_csv") + " · " + l.display_name,
+        () => exportLanguageCsv(l.language_code),
+        false,
+        "",
+      );
+      csv.dataset.readOnlyAction = "true";
+      const cancel = ctx.R.dom(
+        "button",
+        {
+          type: "button",
+          class: "btn secondary edit-only",
+          "data-discard": "true",
+        },
+        T("Cancel"),
+      );
+      cancel.addEventListener("click", () => {
+        name.value = l.display_name;
+        active.checked = l.enabled !== false;
+        I.markClean(form);
+        ctx.formFeedback(form);
+        form.cleanSaveUpdate();
+      });
+      const actions = ctx.R.dom("span", { class: "language-row-actions" });
+      actions.append(arrows, csv, cancel, save);
+      form.append(
+        ctx.R.dom("strong", {}, l.language_code),
+        name,
+        label,
+        actions,
+      );
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!ctx.isEditing() || save.disabled) return;
+        form.setAttribute("aria-busy", "true");
+        ctx.formFeedback(form, "saving");
+        form.cleanSaveUpdate();
+        mode();
+        try {
+          await rpc("admin_save_language", {
+            p_code: l.language_code,
+            p_name: name.value.trim(),
+            p_enabled: active.checked,
+            p_order: l.sort_order || 0,
+          });
+          ctx.formFeedback(form, "saved");
+          window.RSVP_LOCAL_EDITORS?.saved(form);
+          await ctx.reload();
+          ctx.show(T("interface.messages.language_saved"), "success");
+        } catch (error) {
+          ctx.formFeedback(form, "error", ctx.R.safeError(error));
+          ctx.show(ctx.R.safeError(error), "error");
+        } finally {
+          form.removeAttribute("aria-busy");
+          mode();
+        }
+      });
+      host.append(form);
+    }
+    lastLanguageOrder = Math.max(
+      0,
+      ...languageRows.map((l) => l.sort_order || 0),
+    );
+    for (const form of document.querySelectorAll(
+      "#languageRows form,#languagePreferences",
+    ))
+      ctx.cleanSave(form);
+    mode();
+  }
+  function backupControls(exporting = false) {
+    return {
+      sections: $(
+        exporting ? "backupExportSections" : "backupTemplateSections",
+      ),
+      logs: $(exporting ? "backupExportLogs" : "backupRestoreLogs"),
+      ...(exporting
+        ? {
+            mode: $("backupExportMode"),
+            compression: $("backupExportCompressed"),
+            encryption: $("backupExportEncrypted"),
+            password: $("backupEncryptionPassword"),
+            passwordConfirm: $("backupEncryptionConfirm"),
+          }
+        : {}),
+    };
+  }
+  function backupMode(exporting = false) {
+    return (exporting ? $("backupExportMode").querySelector("input:checked")?.value : restoreFileMode()) || "backup";
+  }
+  function availableBackupSections() {
+    const payload = backup?.payload, selection = payload?.selection;
+    if (!selection) return null;
+    const sections = new Set(selection.sections);
+    if (sections.has("wording")) {
+      sections.add("language_text");
+      sections.add("invitation_templates");
+    }
+    const album = payload.tables?.["public.event_settings"]?.[0]?.invitation_picture_album;
+    if (Array.isArray(album) && album.length) sections.add("picture_album");
+    return sections;
+  }
+  function backupOptions(exporting = false) {
+    const controls = backupControls(exporting), mode = backupMode(exporting);
+    return {
+      p_mode: mode,
+      p_sections:
+        mode === "backup"
+          ? exporting
+            ? ["venues", "households", "food", "other", "wording"]
+            : backup?.payload?.selection?.sections || []
+          : Array.from(
+              controls.sections.querySelectorAll("input[value]:checked:not(:disabled)"),
+              (input) => input.value,
+            ),
+      p_include_logs:
+        mode === "backup" && controls.logs.checked,
+    };
+  }
+  function updateDraftChoice(sections, available) {
+    const drafts = sections.querySelector('input[value="drafts"]');
+    const hasHouseholds = sections.querySelector('input[value="households"]').checked;
+    sections.querySelector(".backup-drafts-help").classList.toggle("hidden", !available || hasHouseholds);
+    drafts.disabled = !available || !hasHouseholds;
+    if (drafts.disabled) drafts.checked = false;
+  }
+  function refreshCompressionHelp() {
+    $("backupCompressionHelp").textContent = window.RSVP_BACKUP_FILES.canCompress()
+      ? T("JSON or gzip (.json.gz) backups. Compression does not encrypt the file.")
+      : T("Compression is not supported in this browser. Use a JSON backup.");
+  }
+  function updateExportChoices() {
+    const controls = backupControls(true), template = backupMode(true) === "template",
+      invitationOptions = controls.sections.querySelector(".backup-invitation-options");
+    for (const label of controls.sections.querySelectorAll(":scope > label:not(.backup-log-option)"))
+      label.classList.toggle("hidden", !template);
+    invitationOptions.classList.toggle("hidden", !template);
+    controls.logs.closest("label").classList.toggle("hidden", template);
+    const supported = window.RSVP_BACKUP_FILES.canCompress();
+    controls.compression.disabled = !supported;
+    if (!supported) controls.compression.checked = false;
+    refreshCompressionHelp();
+    $("backupExportHelp").classList.toggle("hidden", !template);
+    updateDraftChoice(controls.sections, true);
+    controls.logs.disabled = template;
+    if (template) controls.logs.checked = false;
+  }
+  const sectionLabel = (input) => input.closest("label").querySelector("span").textContent;
+  const isPlanningSection = (input) => !["drafts", "code_reservations"].includes(input.value);
+  function updateRestoreChoices() {
+    const controls = backupControls(), operation = restoreOperation(), selection = backup?.payload?.selection,
+      available = availableBackupSections(), template = selection?.mode === "template",
+      sections = Array.from(controls.sections.querySelectorAll("input[value]")),
+      exposedSections = sections.filter((input) => available?.has(input.value)),
+      editableSections = operation === "clean" && template && exposedSections.length > 0,
+      editableLogs = operation === "clean" && selection?.mode === "backup" && selection.include_logs,
+      invitationOptions = controls.sections.querySelector(".backup-invitation-options"),
+      contents = $("backupRestoreContents"), fileType = $("backupFileType");
+    fileType.textContent = selection ? T(template ? "Partial backup detected" : "Full backup detected") : "";
+    fileType.classList.toggle("hidden", !selection);
+    controls.sections.classList.toggle("hidden", !editableSections && !editableLogs);
+    for (const input of sections) {
+      const visible = editableSections && available.has(input.value);
+      input.closest("label").classList.toggle("hidden", !visible);
+      input.disabled = !visible;
+    }
+    invitationOptions.classList.toggle("hidden", !editableSections || !exposedSections.some((input) => invitationOptions.contains(input)));
+    if (operation === "clean") updateDraftChoice(controls.sections, editableSections && available.has("drafts"));
+    controls.logs.disabled = !editableLogs;
+    controls.logs.closest("label").classList.toggle("hidden", !editableLogs);
+    $("backupRestoreHelp").classList.toggle("hidden", operation !== "clean" || !template);
+
+    contents.replaceChildren();
+    if (operation === "restart" && template) {
+      const items = exposedSections.filter(isPlanningSection);
+      if (items.length) {
+        const list = ctx.R.dom("ul", { class: "backup-restore-readonly-sections" });
+        for (const input of items) {
+          const item = ctx.R.dom("li"), mark = ctx.R.dom("span", { class: "check" }, "✓");
+          mark.setAttribute("aria-hidden", "true");
+          item.append(mark, sectionLabel(input));
+          list.append(item);
+        }
+        contents.append(ctx.R.dom("p", { class: "backup-restore-contents-title" }, T("Sections in this backup")), list);
+      }
+      appendClearedPlanningSections(contents, { sections: Array.from(available) });
+      contents.append(ctx.R.dom("p", { class: "micro" }, T("Active invitation codes, drafts, replies and commitments start fresh.")));
+    } else if ((operation === "replace" || operation === "wipe") && selection?.mode === "backup") {
+      contents.append(ctx.R.dom("p", { class: "micro" }, T(selection.include_logs
+        ? "Full event data and activity logs from this file." : "Full event data from this file.")));
+    }
+    contents.classList.toggle("hidden", !contents.childElementCount);
+  }
+  function initializeRestoreChoices() {
+    const available = backup.payload.selection,
+      sections = availableBackupSections(),
+      controls = backupControls();
+    for (const input of controls.sections.querySelectorAll("input[value]"))
+      input.checked = sections.has(input.value) && (input.value !== "drafts" || available.sections.includes("drafts"));
+    controls.logs.checked = available.include_logs;
+    updateRestoreChoices();
+  }
+  function clearRestorePreview() {
+    restoreSelection++;
+    replacementToken = null;
+    $("replacementSafetyStatus").textContent = "";
+    preview = null;
+    $("backupPreviewStatus").replaceChildren();
+    $("backupPreviewReport").replaceChildren();
+  }
+  function resetRestorePreview() {
+    clearRestorePreview();
+    mode();
+  }
+  async function checkRestoreOptions(revised = false) {
+    const actor = ctx.getActor(), candidate = backup;
+    if (!actor || !candidate || !canRestoreBackup()) return;
+    const check = { actor, pending: true, revised, result: null };
+    restoreEligibility = check;
+    restoreUsingImport = false;
+    clearRestorePreview();
+    mode();
+    try {
+      const source = candidate.payload.installation_id;
+      const result = await rpc("admin_backup_restore_options", {
+        p_source_installation_id: typeof source === "string" ? source : null,
+      });
+      if (["destination_empty", "destination_unpublished", "same_installation"].every(key => typeof result?.[key] === "boolean"))
+        check.result = result;
+    } catch {
+      // A failed transport or unavailable endpoint leaves every restore action locked.
+    } finally {
+      check.pending = false;
+      if (restoreEligibility === check && backup === candidate) mode();
+    }
+  }
+  function restoreDestinationChanged(reason) {
+    return typeof reason === "string" && (
+      reason === "Destination changed; validate the backup again" ||
+      reason.startsWith("Restore requires an empty application destination;") ||
+      reason.endsWith("destination must be unpublished")
+    );
+  }
+  function appendClearedPlanningSections(previewBox, selection) {
+    const imported = new Set(selection.sections);
+    if (imported.has("wording")) {
+      imported.add("language_text");
+      imported.add("invitation_templates");
+    }
+    const cleared = Array.from($("backupTemplateSections").querySelectorAll("input[value]"))
+      .filter((input) => isPlanningSection(input) && !imported.has(input.value))
+      .map(sectionLabel);
+    if (cleared.length)
+      previewBox.append(ctx.R.dom("p", { class: "micro" },
+        T("Cleared planning sections: {sections}", { sections: cleared.join(", ") })));
+  }
+  function renderRestoreCountTable(rows, compare, technical = false) {
+    const { dom } = ctx.R;
+    const number = new Intl.NumberFormat(I.locale());
+    const delta = new Intl.NumberFormat(I.locale(), { signDisplay: "exceptZero" });
+    const table = dom("table", { class: "backup-restore-counts" });
+    if (compare && !technical) table.classList.add("backup-restore-differences");
+    table.setAttribute("aria-label", T(technical ? "interface.messages.restore_all_table_counts" : compare
+      ? "interface.messages.restore_comparison_heading" : "interface.messages.restore_backup_counts_heading",
+    { count: number.format(rows.length) }));
+    const labels = ["interface.messages.restore_table_name"];
+    const differenceLabel = "interface.messages.restore_count_difference";
+    if (compare) labels.push("interface.messages.restore_current_count");
+    labels.push("interface.messages.restore_backup_count");
+    if (compare) labels.push(differenceLabel);
+    const head = table.createTHead().insertRow();
+    for (const label of labels) {
+      const cell = dom("th");
+      cell.scope = "col";
+      if (label === differenceLabel) {
+        const symbol = dom("span", { class: "backup-restore-difference-symbol" }, "±");
+        symbol.setAttribute("aria-hidden", "true");
+        cell.append(dom("span", { class: "backup-restore-difference-label" }, T(label)), symbol);
+      } else cell.textContent = T(label);
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const { name, current, count, change, preserved } of rows) {
+      const row = body.insertRow();
+      const heading = dom("th");
+      heading.scope = "row";
+      const label = Object.hasOwn(restoreTableLabels, name) && restoreTableLabels[name];
+      if (technical || !label) heading.append(dom("code", {}, name));
+      else heading.textContent = T(label);
+      row.append(heading);
+      if (compare) row.insertCell().textContent = current === undefined ? "—" : number.format(current);
+      row.insertCell().textContent = number.format(count);
+      if (compare) {
+        const cell = row.insertCell();
+        cell.textContent = preserved ? T("Preserved") : change === undefined ? "—" : delta.format(change).replace(/^-/, "−");
+        if (!preserved && change) cell.dataset.restoreDelta = change > 0 ? "increase" : "decrease";
+      }
+    }
+    return table;
+  }
+  function renderRestorePreview(result) {
+    const { dom } = ctx.R;
+    const status = $("backupPreviewStatus"), report = $("backupPreviewReport");
+    const heading = dom("h3", { class: "backup-restore-result-name" }, result.event_name);
+    if (result.can_restore) {
+      const check = dom("span", { class: "backup-restore-result-check" }, "✓");
+      check.setAttribute("aria-hidden", "true");
+      const message = dom("div");
+      message.append(dom("h4", {}, T("interface.messages.restore_rehearsal_title")),
+        dom("p", { class: "micro" }, T("interface.messages.restore_rehearsal_no_writes")));
+      const banner = dom("div", { class: "backup-restore-result-success" });
+      banner.append(check, message);
+      status.replaceChildren(heading, banner);
+    } else {
+      const reason = result.reason ? ctx.R.safeError({ message: result.reason }) : "";
+      status.replaceChildren(heading, dom("p", {}, T("interface.messages.this_destination_cannot_be_restored") + reason));
+    }
+
+    const compare = Boolean(result.can_restore && result.current_counts);
+    const kept = new Set(compare ? result.preserved_tables || [] : []);
+    const rows = Object.entries(result.counts).map(([name, count]) => {
+      const current = compare && Number.isSafeInteger(result.current_counts[name])
+        ? result.current_counts[name] : undefined;
+      return { name, count, current, change: current === undefined ? undefined : count - current, preserved: kept.has(name) };
+    });
+    if (compare) {
+      const comparable = rows.filter(row => !row.preserved && row.change !== undefined);
+      const differences = comparable.filter(row => row.change !== 0).sort((a, b) => a.change - b.change);
+      const matching = comparable.length - differences.length;
+      report.append(dom("h4", {}, T("interface.messages.restore_comparison_heading")),
+        dom("p", { class: "micro" }, T("interface.messages.restore_count_summary", { different: differences.length, matching })));
+      if (differences.length) report.append(renderRestoreCountTable(differences, true));
+      const keptCount = rows.filter(row => row.preserved).length;
+      if (keptCount) report.append(dom("p", { class: "micro" }, T("interface.messages.restore_kept_table_counts", { count: keptCount })));
+    } else {
+      report.append(dom("h4", {}, T("interface.messages.restore_backup_counts_heading")),
+        renderRestoreCountTable(rows.filter(row => row.count > 0), false));
+    }
+    if (rows.length) {
+      const details = dom("details", { class: "backup-restore-table-details" });
+      details.append(dom("summary", {}, T("interface.messages.restore_all_table_counts", { count: rows.length })),
+        renderRestoreCountTable(rows, compare, true));
+      report.append(details);
+    }
+  }
+  async function prepareRestore(download) {
+    const actor = ctx.getActor();
+    const candidate = backup, selection = restoreSelection, operation = restoreOperation(),
+      action = restoreActions[operation];
+    const stillCurrent = () =>
+      actor === ctx.getActor() && candidate === backup && selection === restoreSelection &&
+      operation === restoreOperation() && ctx.isEditing() && window.RSVP_ADMIN_ACCESS.can("restoreBackup") &&
+      (!action || window.RSVP_ADMIN_ACCESS.can("full"));
+    const previewStatus = $("backupPreviewStatus"), safetyStatus = $("replacementSafetyStatus");
+    restorePreparationPending = true;
+    replacementToken = null;
+    safetyStatus.textContent = "";
+    mode();
+    try {
+      if (download) {
+        const result = await rpc(action.prepare, {
+          p_backup: candidate, p_expected_state: preview.destination_state,
+        });
+        if (!stillCurrent()) return;
+        if (!result?.token || !result.safety_backup)
+          throw Error(T("The safety backup could not be downloaded. Review the current data and prepare again."));
+        if (!(await downloadSafetyBackup(result.safety_backup, stillCurrent)) || !stillCurrent()) return;
+        replacementToken = result.token;
+        safetyStatus.textContent = T("Safety backup downloaded. Store it privately before replacing event data.");
+        return;
+      }
+      preview = null;
+      $("backupPreviewReport").replaceChildren();
+      previewStatus.textContent = T("interface.messages.validating_backup");
+      const result = action
+        ? await rpc(action.preview, { p_backup: candidate })
+        : await rpc("admin_preview_backup", { p_backup: candidate, ...backupOptions() });
+      if (!stillCurrent()) return;
+      if (!result?.counts)
+        throw Error(T("interface.messages.backup_validation_is_unavailable"));
+      if (!result.can_restore && restoreDestinationChanged(result.reason)) {
+        await checkRestoreOptions(true);
+        return;
+      }
+      preview = result;
+      renderRestorePreview(result);
+      if (action && preview.can_restore)
+        safetyStatus.textContent = T("Save a Full copy of the current event before continuing.");
+    } catch (error) {
+      if (stillCurrent()) {
+        if (restoreDestinationChanged(error?.message)) {
+          await checkRestoreOptions(true);
+        } else {
+          if (!download) preview = null;
+          const status = download ? safetyStatus : previewStatus;
+          status.textContent = ctx.R.safeError(error);
+        }
+      }
+    } finally {
+      if (download) backupEncryption.clearPasswords();
+      restorePreparationPending = false;
+      mode();
+    }
+  }
+  function init(context) {
+    ctx = context;
+    tasks = window.RSVP_ADMIN_TASKS.create({ ...ctx, rpc: ctx.taskRpc, T });
+    backupEncryption = window.RSVP_ADMIN_BACKUP_ENCRYPTION.create({
+      R: ctx.R,
+      T,
+    });
+    window.addEventListener("beforeunload", (e) => {
+      if (!databaseChangeCompleted && hasUnsavedTasks() && !I.languageReloadApproved) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+    $("languagePreferences").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (
+        !ctx.isEditing() ||
+        e.target.querySelector("button[type=submit]").disabled
+      )
+        return;
+      e.target.setAttribute("aria-busy", "true");
+      ctx.formFeedback(e.target, "saving");
+      e.target.cleanSaveUpdate?.();
+      const values = {
+        p_default: $("languageDefault").value,
+        p_fallback: $("languageFallback").value,
+      };
+      try {
+        await rpc("admin_set_language_preferences", values);
+        ctx.formFeedback(e.target, "saved");
+        window.RSVP_LOCAL_EDITORS?.saved(e.target);
+        await ctx.reload();
+        ctx.show(T("interface.messages.language_preferences_saved"), "success");
+      } catch (error) {
+        ctx.formFeedback(e.target, "error", ctx.R.safeError(error));
+        ctx.show(ctx.R.safeError(error), "error");
+      } finally {
+        e.target.removeAttribute("aria-busy");
+        e.target.cleanSaveUpdate?.();
+      }
+    });
+    $("addLanguageForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!ctx.isEditing()) return;
+      try {
+        const code = Intl.getCanonicalLocales(
+          $("newLanguageCode").value.trim(),
+        )[0];
+        await rpc("admin_save_language", {
+          p_code: code,
+          p_name: $("newLanguageName").value.trim(),
+          p_enabled: true,
+          p_order: lastLanguageOrder + 1,
+        });
+        e.target.reset();
+        await ctx.reload();
+        ctx.show(T("interface.messages.language_saved"), "success");
+      } catch (error) {
+        ctx.show(ctx.R.safeError(error), "error");
+      }
+    });
+    $("translationSearchToggle").append(
+      ctx.iconAction("search", T("Search")).querySelector("svg"),
+    );
+    $("translationSearchClose").append(ctx.R.dom("span", {}, "×"));
+    const toggleSearch = (open) => {
+      $("translationSearchToggle").setAttribute("aria-expanded", String(open));
+      $("translationSearchPanel").classList.toggle("hidden", !open);
+      if (open) $("translationSearch").focus();
+      else {
+        $("translationSearch").value = "";
+        renderTranslationKeys();
+        $("translationSearchToggle").focus();
+      }
+    };
+    $("translationSearchToggle").addEventListener("click", async () => {
+      const open =
+        $("translationSearchToggle").getAttribute("aria-expanded") !== "true";
+      if (open || await allowTranslationNavigation()) toggleSearch(open);
+    });
+    $("translationSearchClose").addEventListener("click", async () => {
+      if (await allowTranslationNavigation()) toggleSearch(false);
+    });
+    $("translationSearch").addEventListener("keydown", async (event) => {
+      if (event.key === "Escape" && await allowTranslationNavigation())
+        toggleSearch(false);
+    });
+    $("translationSearch").addEventListener("input", () => {
+      clearTimeout(translationSearchTimer);
+      wordingPage = 0;
+      translationSearchTimer = setTimeout(async () => {
+        if (await allowTranslationNavigation()) {
+          $("translationSearch").dataset.accepted =
+            $("translationSearch").value;
+          renderTranslationKeys();
+        } else
+          $("translationSearch").value =
+            $("translationSearch").dataset.accepted || "";
+      }, 120);
+    });
+    $("exportBackup").addEventListener("click", async () => {
+      const button = $("exportBackup"),
+        options = backupOptions(true),
+        compressed = $("backupExportCompressed").checked,
+        controls = Object.values(backupControls(true));
+      button.disabled = true;
+      controls.forEach((control) => (control.disabled = true));
+      $("backupStatus").textContent = T("interface.messages.preparing_backup");
+      try {
+        const encryption = backupEncryption.exportOptions();
+        const data = await rpc("admin_export_backup", options);
+        if (!data?.payload)
+          throw Error(
+            T(
+              "interface.messages.backup_export_is_unavailable_install_the_matching_migration_first",
+            ),
+          );
+        const file = await window.RSVP_BACKUP_FILES.encode(
+          data,
+          compressed,
+          encryption,
+        );
+        ctx.R.dl(
+          "rsvp-" +
+            options.p_mode +
+            "-" +
+            new Date().toISOString().slice(0, 10) +
+            file.extension,
+          file.blob,
+          file.blob.type,
+        );
+        $("backupStatus").textContent = T(
+          "interface.messages.backup_downloaded_store_it_privately_and_rehearse_restoration",
+        );
+      } catch (error) {
+        $("backupStatus").textContent = ctx.R.safeError(error);
+      } finally {
+        backupEncryption.clearPasswords();
+        button.disabled = false;
+        controls.forEach((control) => (control.disabled = false));
+        updateExportChoices();
+        backupEncryption.update();
+      }
+    });
+    $("backupFile").addEventListener("change", async () => {
+      const generation = ++fileGeneration;
+      backupEncryption.resetImport();
+      backup = null;
+      restoreEligibility = null;
+      restoreUsingImport = false;
+      updateRestoreChoices();
+      resetRestorePreview();
+      const file = $("backupFile").files[0];
+      if (!file) return;
+      try {
+        const parsed = await window.RSVP_BACKUP_FILES.decode(file, () => {
+          if (generation !== fileGeneration) {
+            const error = Error(T("Opening encrypted backup cancelled."));
+            error.code = "BACKUP_PASSWORD_CANCELLED";
+            throw error;
+          }
+          return backupEncryption.requestPassword();
+        });
+        if (generation !== fileGeneration) return;
+        backup = parsed;
+        if (
+          backup.format !== "rsvp-application-backup" ||
+          backup.version !== 3 ||
+          !backup.payload?.selection ||
+          !["backup", "template"].includes(backup.payload.selection.mode) ||
+          !Array.isArray(backup.payload.selection.sections) ||
+          typeof backup.payload.selection.include_logs !== "boolean"
+        )
+          throw Error(
+            T("interface.messages.unsupported_backup_format_or_version"),
+          );
+        backupEncryption.opened();
+        initializeRestoreChoices();
+        await checkRestoreOptions();
+      } catch (error) {
+        if (generation === fileGeneration) {
+          backup = null;
+          $("backupPreviewStatus").textContent = ctx.R.safeError(error);
+          mode();
+        }
+      }
+    });
+    const exportControls = backupControls(true);
+    exportControls.mode.addEventListener("change", (event) => {
+      for (const input of exportControls.mode.querySelectorAll("input"))
+        input.checked = input === event.target;
+      updateExportChoices();
+      mode();
+    });
+    exportControls.sections.addEventListener("change", () => {
+      updateExportChoices();
+      mode();
+    });
+    updateExportChoices();
+    document.addEventListener("rsvp:locale-ready", refreshCompressionHelp);
+    $("backupTemplateSections").addEventListener("change", () => {
+      updateRestoreChoices();
+      resetRestorePreview();
+    });
+    $("backupRetryRestoreOptions").addEventListener("click", () => checkRestoreOptions());
+    $("backupUseAlternative").addEventListener("click", () => {
+      if (!restorePlan().alternate) return;
+      restoreUsingImport = !restoreUsingImport;
+      const alternatives = $("backupRestoreAlternatives");
+      alternatives.open = false;
+      mode();
+      alternatives.querySelector("summary").focus();
+    });
+    updateRestoreChoices();
+    const restoreForm = $("restoreBackupForm");
+    restoreForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const button = $("restoreBackupAction"), actor = ctx.getActor(), operation = restoreOperation();
+      if (!actor || !operation || button.disabled) return;
+      const step = restoreStep(operation);
+      if (step !== "restore") return prepareRestore(step === "safety");
+      const candidate = backup, checked = preview, token = replacementToken,
+        action = restoreActions[operation],
+        confirmation = (action?.confirmation || "RESTORE ") + checked.event_name;
+      restoreConfirmationPending = true;
+      button.disabled = true;
+      let approved;
+      try { approved = await window.RSVP_INLINE.confirmIrreversible(button, action?.label || "Restore backup", checked.event_name); }
+      finally { restoreConfirmationPending = false; mode(); }
+      if (!approved || button.disabled || actor !== ctx.getActor() || backup !== candidate ||
+          preview !== checked || replacementToken !== token || operation !== restoreOperation()) return;
+      const restoreOptions = action ? { p_safety_token: token } : backupOptions();
+      restoreForm.setAttribute("aria-busy", "true");
+      mode();
+      try {
+        await rpc(action?.apply || "admin_restore_backup", {
+          p_backup: candidate, p_confirmation: confirmation, ...restoreOptions,
+        });
+        if (backup === candidate) {
+          backup = null;
+          clearRestorePreview();
+          $("backupFile").value = "";
+        }
+        if (actor !== ctx.getActor()) return;
+        ctx.returnToInvitesAfterDatabaseChange(operation === "restart"
+          ? "Planning restarted. Current access and configuration are preserved; the event is unpublished."
+          : operation === "wipe" ? "Event imported. Other administrators were suspended. The event is unpublished."
+          : action ? "Event data replaced. Current access and configuration are preserved; the event is unpublished."
+            : "interface.messages.application_restored_the_event_is_unpublished_review_administrato");
+      } catch (error) {
+        if (restoreDestinationChanged(error?.message)) {
+          await checkRestoreOptions(true);
+        } else {
+          if (action) clearRestorePreview();
+          $("backupPreviewStatus").textContent = ctx.R.safeError(error);
+        }
+      } finally {
+        restoreForm.removeAttribute("aria-busy");
+        updateRestoreChoices();
+        if (!backup) $("replacementSafetyStatus").textContent = "";
+        mode();
+      }
+    });
+  }
+  async function downloadSafetyBackup(candidate, stillCurrent = () => true) {
+    if (!ctx || !backupEncryption || !window.RSVP_ADMIN_ACCESS.can("full") || !stillCurrent()) return false;
+    try {
+      const file = await window.RSVP_BACKUP_FILES.encode(candidate, $("backupExportCompressed").checked, backupEncryption.exportOptions());
+      if (!window.RSVP_ADMIN_ACCESS.can("full") || !stillCurrent()) return false;
+      ctx.R.dl("rsvp-safety-" + new Date().toISOString().slice(0, 10) + file.extension, file.blob, file.blob.type);
+      return true;
+    } finally { backupEncryption.clearPasswords(); }
+  }
+  function completeDatabaseChange() {
+    databaseChangeCompleted = true;
+    fileGeneration++;
+    backup = null; preview = null; replacementToken = null;
+    restoreEligibility = null;
+    backupEncryption?.clearPasswords();
+  }
+  window.RSVP_ADMIN_TOOLS = {
+    completeDatabaseChange,
+    downloadSafetyBackup,
+    init,
+    render,
+    mode,
+    translationScope,
+    hasUnsavedTasks,
+    showTasks,
+    selectVenue(id) {
+      contentTranslationGroup = "venue";
+      contentTranslationIds.venue = id;
+      $("translationSearch").value = "";
+      renderTranslationKeys();
+    },
+    selectFoodType(name) {
+      contentTranslationGroup = "food";
+      foodTranslationSection = "food-types";
+      foodTypeTranslationKey = ctx.R.foodTypes.includes(name)
+        ? "ui:" + I.unitSource(name)
+        : "ui:Food type: " + name;
+      $("translationSearch").value = "";
+      renderTranslationKeys();
+    },
+  };
+})();
